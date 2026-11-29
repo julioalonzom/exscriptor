@@ -99,7 +99,7 @@ from pathlib import Path
 import typer
 from typing_extensions import Annotated
 
-from exscriptor import alignment, facsimile, house, ledger, lexicon, seams
+from exscriptor import alignment, facsimile, house, ledger, lexicon, release, seams
 from exscriptor.check_markers import NOTE_CUT, note_defects
 from exscriptor.orthography_screen import failing, manifest_units, read_allow_file, screen_text
 
@@ -1780,6 +1780,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         **({"companions": {Path(p).name: hashlib.sha256(Path(p).read_bytes()).hexdigest()
                            for p in companions}} if companions else {}),
         "passed": all(g["passed"] for g in gates.values()),
+        "exscriptor": release.identity(),
         "created": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "gates": gates,
         "advisories": {k: v for k, v in (("title-in-body", advise_title_in_body(manifest)),
@@ -1830,6 +1831,8 @@ def verify(manifest_path: Path) -> str | None:
     rep = json.loads(rp.read_text(encoding="utf-8"))
     if rep.get("sha256") != hashlib.sha256(manifest_path.read_bytes()).hexdigest():
         return "the manifest changed after preflight; run preflight again"
+    if (ran := rep.get("exscriptor")) != (now := release.identity()):
+        return f"preflight ran on other exscriptor code ({ran}), this is {now}; run preflight again"
     if not rep.get("passed"):
         failed = [g for g, v in rep.get("gates", {}).items() if not v.get("passed")]
         return f"preflight failed: {', '.join(failed)}"

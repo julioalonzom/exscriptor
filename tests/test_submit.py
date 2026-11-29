@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 from typer.testing import CliRunner
 
-from exscriptor import batch_status, preflight, submit
+from exscriptor import batch_status, preflight, release, submit
 
 OURS = {"source_key": "x-en", "rights_basis": "own_contribution", "license_code": "CC-BY-4.0",
         "license_url": "https://creativecommons.org/licenses/by/4.0/",
@@ -44,6 +44,7 @@ def server(monkeypatch):
     monkeypatch.setenv("SCHOLA_API_URL", f"http://127.0.0.1:{srv.server_port}")
     monkeypatch.setenv("SCHOLA_IMPORT_TOKEN", "stci_test")
     monkeypatch.setattr(submit, "existing_authors", lambda authors, api: [])
+    monkeypatch.setattr(release, "problems", lambda: [])  # a test runs from a branch
     yield seen, reply
     srv.shutdown()
 
@@ -56,7 +57,8 @@ def staged_manifest(tmp_path, sources=(OURS,), passed=True):
          "works": [{"import_mode": "append_texts", "sections": [{"texts": [{"language": "en"}]}]}]}
     path.write_text(json.dumps(m))
     sha = hashlib.sha256(path.read_bytes()).hexdigest()
-    preflight.report_path(path).write_text(json.dumps({"sha256": sha, "passed": passed, "gates": {}}))
+    preflight.report_path(path).write_text(json.dumps({"sha256": sha, "passed": passed, "gates": {},
+                                                             "exscriptor": release.identity()}))
     return path
 
 
@@ -161,3 +163,20 @@ def test_no_answer_says_the_batch_may_be_staged(server, tmp_path, monkeypatch):
     monkeypatch.setattr(submit.https, "urlopen", slow)
     r = run(staged_manifest(tmp_path))
     assert r.exit_code != 0 and "w-v1 got no answer" in r.output and "send the same file again" in r.output
+
+
+def test_nothing_is_sent_from_code_that_is_not_origins_main(server, tmp_path, monkeypatch):
+    seen, _ = server
+    monkeypatch.setattr(release, "problems", lambda: ["exscriptor is on fix/x, not main"])
+    result = run(staged_manifest(tmp_path))
+    assert result.exit_code != 0 and "not main" in result.output
+    assert seen == []
+
+
+def test_a_report_from_other_code_is_refused(server, tmp_path, monkeypatch):
+    seen, _ = server
+    path = staged_manifest(tmp_path)
+    monkeypatch.setattr(release, "identity", lambda root=None: "0" * 40)
+    result = run(path)
+    assert result.exit_code != 0 and "other exscriptor code" in result.output
+    assert seen == []

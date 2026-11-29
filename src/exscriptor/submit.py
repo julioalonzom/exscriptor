@@ -31,7 +31,7 @@ from typing import Optional
 import typer
 from typing_extensions import Annotated
 
-from exscriptor import https, licence, preflight
+from exscriptor import https, licence, preflight, release
 from exscriptor.credentials import credential
 from exscriptor.manifest import API, existing_authors
 
@@ -105,6 +105,8 @@ def main(
     timeout: Annotated[float, typer.Option(help="Seconds to wait for the staging report")] = 120,
 ) -> None:
     """Stage the manifest as a pending batch and record it in staged.jsonl."""
+    if found := release.problems():
+        sys.exit("REFUSED:\n  " + "\n  ".join(found))
     token = credential("SCHOLA_IMPORT_TOKEN")
     if not token.startswith("stci_"):
         sys.exit("SCHOLA_IMPORT_TOKEN should start with stci_")
