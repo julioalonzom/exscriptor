@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -31,7 +32,7 @@ from pathlib import Path
 import typer
 from typing_extensions import Annotated
 
-from exscriptor import https
+from exscriptor import https, release
 from exscriptor.credentials import credential
 
 WORKERS = 4
@@ -109,6 +110,8 @@ def main(
     pages: Annotated[Path | None, typer.Option(help="Dir of the page renders (default <work>/pages)")] = None,
 ):
     """Send the facsimile pages and write their hashes into the manifest."""
+    if found := release.problems():
+        sys.exit("REFUSED:\n  " + "\n  ".join(found))
     from exscriptor.preflight import default_work_dir
     m = json.loads(manifest.read_text(encoding="utf-8"))
     if not facsimile_rows(m):
