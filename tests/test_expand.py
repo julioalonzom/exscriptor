@@ -329,3 +329,10 @@ def test_literal_exceptions_are_bound_to_their_source_page(tmp_path):
     page.write_text('¶ start. ¶ signature.\n')
     r = CliRunner().invoke(ex.app, args)
     assert r.exit_code != 0 and 'hash' in r.output.lower()
+
+
+def test_stop_space_after_a_protected_note_is_dropped():
+    # the space follows a note's closing bracket, a protected span: the stop still loses its space
+    r = run("conclusio^[⟦M⟧ Editor's note: as printed.] : Id unde")
+    assert r.text == "conclusio^[⟦M⟧ Editor's note: as printed.]: Id unde"
+    assert run("Sit^[⟦M⟧ note.] : Id").text == "Sit^[⟦M⟧ note.]: Id"

@@ -443,9 +443,12 @@ def expand_text(text: str, page: str, *, rules: list[Rule], decisions: list[Deci
         body = [(k, part if k else rule.rx.sub(text_repl, part)) for k, part in body]
     for i, (k, part) in enumerate(body):
         if not k:
-            spaced, n = house.STOP_SPACE.subn("", part)
+            # A stop after a protected span (``conclusio^[...] : Id``) needs the
+            # span's last character as context: the part itself starts at the space.
+            ctx = body[i - 1][1][-1:] if i and body[i - 1][0] and not body[i - 1][1][-1:].isspace() else ""
+            spaced, n = house.STOP_SPACE.subn("", ctx + part)
             res.changes += [(" ", "", "rule", "house:stop-spacing")] * n
-            body[i] = (k, spaced)
+            body[i] = (k, spaced[len(ctx):])
     rules = [r for r in rules if r.kind != "text-regex" and not (r.kind == "literal" and not any(c.isalpha() for c in r.pattern))]
     seen: Counter = Counter()
     by_key = {(d.page, d.token, d.occurrence): d for d in decisions}
