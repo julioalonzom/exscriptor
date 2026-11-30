@@ -85,7 +85,9 @@ _QUOTE_OPEN = re.compile(r"^\s*«")
 # A block that opens with a bare citation (`1 q. 23 de praedestinatione …`,
 # the print's `S. Theol.` left implicit) starts lowercase on the letter `q`.
 _CITE_OPEN = re.compile(r"^\s*\d+\s+q\.\s*\d")
-_TERM_OPEN = re.compile(r"^\s*\*[^*\n]{1,80}\*\s+\w")
+# An italic run-in summary (`*impugnatur*.— Opinio…`, a marginal rubric the
+# print sets lowercase) carries its boundary in the italics and the dash too.
+_TERM_OPEN = re.compile(r"^\s*\*[^*\n]{1,80}\*(?:\s+\w|[.:]?\s*[—–])")
 # Superscript ordinal marks: the Latin ordinals a print writes after a figure
 # — '1ᵐ', '3ⁱᵒ', '1ª', '2º', and Merkelbach's '1ᵘˢ est consiliari' (primus,
 # secundus). Letters by Unicode, but list labels in prose. The modifier-letter
@@ -246,6 +248,15 @@ def _markdown_table(block: str) -> bool:
     return bool(cells) and all(re.fullmatch(r":?-{3,}:?", cell.strip()) for cell in cells)
 
 
+def _attribution_line(prev: str, b: str) -> bool:
+    """A short sentence under a bold name is the print's attribution, set on
+    its own line and lowercase by the author's usage: `**LUDOVICUS MOLINA**`
+    then `e Societate Iesu.` (a dedication signature). Only a short block
+    that ends a sentence, right after a bold line, is exempt."""
+    return (prev.startswith("**") and _SHORT_BOLD.match(prev) is not None
+            and len(b.split()) <= 6 and b.endswith("."))
+
+
 def seam_violations(text: str):
     blocks = [x.strip() for x in text.split("\n\n")
               if x.strip() and not x.strip().startswith("^[")]
@@ -256,7 +267,8 @@ def seam_violations(text: str):
         # 1) lower-start
         fl = _first_letter(b)
         if fl and fl.islower() and not _ELLIPSIS.match(b) and not _QUOTE_OPEN.match(b) \
-                and not _TERM_OPEN.match(b) and not _CITE_OPEN.match(b):
+                and not _TERM_OPEN.match(b) and not _CITE_OPEN.match(b) \
+                and not _attribution_line(blocks[i - 1] if i else "", b):
             out.append((i, "LOWER-START", b[:80]))
             continue
         # 2) pair-seam: this block doesn't end with a terminal, next starts lowercase

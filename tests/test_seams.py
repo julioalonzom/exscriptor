@@ -207,3 +207,24 @@ def test_a_block_ending_on_a_hanging_conjunction_is_a_seam_even_before_a_capital
     printed = ('Pro decisione huius difficultatis sit\n\n**PRIMA CONCLUSIO.**\n\n'
                'Deus est.')
     assert seams.seam_violations(printed) == []
+
+
+def test_italic_run_in_summary_is_not_a_lowercase_seam():
+    # Molina's margin summaries become italic run-in openers: `*impugnatur*.— Opinio …`
+    text = ("Prima sententia dicit.\n\n"
+            "*impugnatur*.— Opinio haec satis impugnata est disputationibus.\n\n"
+            "*etiam materialiter*.— Credo iam nobiscum consentiet Deum.")
+    assert not [v for v in seams.seam_violations(text) if v[1] == "LOWER-START"]
+
+
+def test_short_attribution_under_a_bold_name_is_not_a_lowercase_seam():
+    # the dedication signature: **LUDOVICUS MOLINA** then `e Societate Iesu.`
+    text = ("**LUDOVICUS MOLINA**\n\ne Societate Iesu.\n\n"
+            "Si nullae rationes aliae suppeterent cur hoc tibi opus nuncuparem.")
+    assert not [v for v in seams.seam_violations(text) if v[1] == "LOWER-START"]
+
+
+def test_lowercase_continuation_after_a_long_block_is_still_flagged():
+    # the attribution exemption needs a bold name just before and a short block
+    text = ("Thesis dicit quod multa.\n\nsed ideo non est verum quod dicitur hic longe.")
+    assert [v[1] for v in seams.seam_violations(text)] == ["LOWER-START"]
