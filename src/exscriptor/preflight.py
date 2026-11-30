@@ -1578,7 +1578,8 @@ def escalations_without_note(rows, pages: dict[str, str], layers) -> list[str]:
         texts += [t for layer in layers.values() for k, t in layer.items() if ledger.unit_matches(r["unit"], k)]
         hits = [t[i:i + len(final) + 300] for t in texts for i in [t.find(final)] if i >= 0]
         # inside a footnote the note is in plain brackets at its end (check_markers: no nesting)
-        if hits and not any(re.search(r"\[Editor['’]s note", h) for h in hits):
+        # a rubric's note travels as ^[⟦R-NOTE⟧ Editor's note: ...] (expand.EDITOR_NOTE)
+        if hits and not any(re.search(r"\[(?:⟦R-NOTE⟧\s*)?Editor['’]s note", h) for h in hits):
             out.append(f"{r.get('id')}: escalated reading {final!r} has no editor's note saying what the "
                        "print has: add ^[Editor's note: the print reads ...; read ...] at the site, or, "
                        "inside a footnote, [Editor's note: ...] at the footnote's end")
