@@ -62,6 +62,9 @@ def test_spacing_keeps_markdown_tables_and_ellipses():
     t = "| a | b |\n| :--- | ---: |\nsic . . . non"
     assert house.fix_spacing(t) == (t, 0)
     assert house.fix_spacing("est : sed , non ?") == ("est: sed, non?", 3)
+    # a stop before a note or an opening quote loses its space too
+    assert house.fix_spacing("monachorum :^[⟦M⟧ note.] Non") == ("monachorum:^[⟦M⟧ note.] Non", 1)
+    assert house.fix_spacing("ait August. : « Indurare") == ("ait August.: « Indurare", 1)
 
 
 def test_english_quotes_nesting_and_apostrophes():

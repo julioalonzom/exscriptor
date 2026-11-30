@@ -56,7 +56,8 @@ from typing_extensions import Annotated
 MAP_NAME = "spelling-map.tsv"
 WORD = re.compile(r"[^\W\d_]+")
 # a spaced ellipsis (. . .) is not a stop
-STOP_SPACE = re.compile(r"(?<=\S)(?<!\.)[ \t ]+(?=(?:[,;:?!]|\.(?! ?\.))(?:[\s*_»”’)\]]|$))")
+# a stop may be followed by a note (``est :^[...]``) or an opening quote (``ait : «``)
+STOP_SPACE = re.compile(r"(?<=\S)(?:(?<=\w\.)|(?<!\.))[ \t\u00a0\u202f]+(?=(?:[,;:?!]|\.(?! ?\.))(?:[\s*_»”’)\]«‹“‘(\[]|\^\[|$))")
 
 
 @dataclass(frozen=True)
