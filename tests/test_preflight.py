@@ -134,6 +134,10 @@ def test_residue_tells_the_numeral_thirty_from_a_placeholder():
     assert not rx.search("Scripturae, *Proverb.* XXX^[Vers. 4.]: *Quod nomen eius")
     assert not rx.search("ut habes in XXX Distinctione Primi")
     assert not rx.search("as you have in the XXX Distinction of the First Book")
+    # a Roman numeral in a citation (Latin disputation or article numbers), not a placeholder
+    assert not rx.search("Praesertim quia disputatione XXX dixisse me recordor")
+    assert not rx.search("quod disputat. XXIX et XXX constituimus inter concursum")
+    assert rx.search("Dixit XXX et constituit")
     assert not rx.search("como tienes en la Distinción XXX del Primero")
     assert not rx.search("*Contra Gentiles*, chapters XXX and LV, and in")
     assert not rx.search("fue discutido en la cuestión XXX aquí")
