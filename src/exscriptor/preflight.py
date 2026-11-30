@@ -113,7 +113,7 @@ _NUMBERED = ("chapter", "chapters", "question", "questions", "cuestión", "cuest
              "number", "número", "lecture", "lección", "article", "artículo", "part", "parte",
              "disputatio", "disputatione", "disputationibus", "disputationem",
              "disputationes", "disp.", "disput.", "quaestio", "quaestione", "quaest.",
-             "articulo")
+             "articulo", "psalmo", "psalmi", "psalmus", "psalm.", "ps.")
 XXX_PLACEHOLDER = (
     "".join(f"(?<!(?i:{re.escape(w)}) )" for w in _NUMBERED)
     + r"(?<![IVXLCDM] et )"  # a numeral joined by "et" (« disput. XXIX et XXX »)
