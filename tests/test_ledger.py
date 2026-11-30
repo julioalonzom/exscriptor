@@ -263,3 +263,11 @@ def test_a_row_is_its_own_record_not_a_pointer_into_scratch():
     errs = lg.validate([dict(ok, final="see diplomatic/pg-221.md")])
     assert len(errs) == 1 and "pointer" in errs[0]
     assert lg.validate([dict(ok, evidence="OCR tmp/ocr/leaf-133.txt reads « text. »")]) == []
+
+
+def test_a_removed_stray_mark_is_a_corrected_row_with_no_final_only_when_deleted():
+    # a speck read as a mark, deleted from the text: the final reading is nothing
+    errs = lg.validate([row(verdict="corrected", final="", rung="scan", evidence="speck before the o")])
+    assert any("needs final" in e for e in errs)
+    assert lg.validate([row(verdict="corrected", final="", deleted=True, rung="scan",
+                            evidence="speck before the o")]) == []

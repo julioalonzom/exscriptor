@@ -165,8 +165,10 @@ def validate(rows: list[dict]) -> list[str]:
                 errs.append(f"{where}: decided row needs rung in {sorted(RUNGS)}")
             if not str(r.get("evidence") or "").strip():
                 errs.append(f"{where}: decided row needs evidence")
-        if r["verdict"] in ("corrected", "editorial-note") and not str(r.get("final") or "").strip():
-            errs.append(f"{where}: {r['verdict']} row needs final")
+        if r["verdict"] in ("corrected", "editorial-note") and not str(r.get("final") or "").strip() \
+                and not (r["verdict"] == "corrected" and r.get("deleted") is True):
+            # a stray mark removed from the print leaves nothing: say so with deleted: true
+            errs.append(f"{where}: {r['verdict']} row needs final (or deleted: true for a removed stray mark)")
         for f in ("quoted", "final", "evidence"):
             if m := SCRATCH.search(str(r.get(f) or "")):
                 errs.append(f"{where}: {f} cites {m.group(0)!r}, a record in scratch that is not kept: copy "
