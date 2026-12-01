@@ -180,3 +180,48 @@ def test_a_report_from_other_code_is_refused(server, tmp_path, monkeypatch):
     result = run(path)
     assert result.exit_code != 0 and "other exscriptor code" in result.output
     assert seen == []
+
+
+def test_submit_refuses_ungrouped_multi_volume_work_against_live_author(server, tmp_path, monkeypatch):
+    seen, _ = server
+    from exscriptor import manifest as bm
+
+    monkeypatch.setattr(
+        bm,
+        "fetch_json",
+        lambda url: {"slug": "billuart", "work_series": [{"slug": "billuart-summa"}], "works": []},
+    )
+    work = tmp_path / "ws"
+    (work / "manifests").mkdir(parents=True)
+    path = work / "manifests" / "ws-v1.json"
+    m = {
+        "batch_slug": "ws-v1",
+        "sources": [OURS],
+        "works": [
+            {
+                "import_mode": "create",
+                "author_slug": "billuart",
+                "title": "Summa S. Thomae, Tomus II",
+                "slug": "billuart-summa-ii",
+                "sections": [{"texts": [{"language": "la"}]}],
+            }
+        ],
+    }
+    path.write_text(json.dumps(m))
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    preflight.report_path(path).write_text(
+        json.dumps({"sha256": sha, "passed": True, "gates": {}, "exscriptor": release.identity()})
+    )
+    result = run(path)
+    assert result.exit_code != 0 and "billuart-summa" in result.output and seen == []
+
+    # Setting standalone: true clears the refusal and submits cleanly.
+    m["works"][0]["standalone"] = True
+    path.write_text(json.dumps(m))
+    sha2 = hashlib.sha256(path.read_bytes()).hexdigest()
+    preflight.report_path(path).write_text(
+        json.dumps({"sha256": sha2, "passed": True, "gates": {}, "exscriptor": release.identity()})
+    )
+    result2 = run(path)
+    assert result2.exit_code == 0, result2.output
+    assert len(seen) == 1

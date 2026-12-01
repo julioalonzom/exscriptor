@@ -51,6 +51,11 @@ Gates:
                has single spaces.
   work-title   a new work's title leaves out its author's name
                (« Theodor Meyer, Ius naturae generale »): the reader shows the author.
+  work-series  a new create work that carries multi-volume title/slug markers,
+               shares a multi-word title prefix with a sibling work, or belongs
+               to an author who already owns a work series must declare
+               series_slug / series_key (with part_title and catalogue_position)
+               or set standalone: true.
   facsimile    a batch with a facsimile: in reading order its printed page
                numbers (labels ``p. N``) never go back, leave no page out, and
                each section's offsets rise with its pages. A blank leaf (its
@@ -99,7 +104,7 @@ from pathlib import Path
 import typer
 from typing_extensions import Annotated
 
-from exscriptor import alignment, facsimile, house, ledger, lexicon, release, seams
+from exscriptor import alignment, facsimile, house, ledger, lexicon, release, seams, work_series
 from exscriptor.check_markers import NOTE_CUT, note_defects
 from exscriptor.orthography_screen import failing, manifest_units, read_allow_file, screen_text
 
@@ -234,11 +239,11 @@ def gate_residue(manifest) -> list[str]:
 SLUG = re.compile(r"^[a-z0-9-]+$")
 SLUG_PATH = re.compile(r"^[a-z0-9-]+(/[a-z0-9-]+)*$")
 KEY = re.compile(r"^[a-z0-9][a-z0-9._:-]*$")
-ID_PATTERNS = {"slug": SLUG, "author_slug": SLUG, "duplicate": SLUG, "section_path": SLUG_PATH,
-               "parent_path": SLUG_PATH, "section_key": KEY, "parent_key": KEY,
-               "source_key": KEY, "author_key": KEY}
-MAX_LEN = {"title": 500, "original_title": 500, "canonical_locus": 500, "commented_locus": 500,
-           "source_url": 1000, "license_url": 1000, "description": 10000}
+ID_PATTERNS = {"slug": SLUG, "author_slug": SLUG, "series_slug": SLUG, "duplicate": SLUG,
+               "section_path": SLUG_PATH, "parent_path": SLUG_PATH, "section_key": KEY,
+               "parent_key": KEY, "source_key": KEY, "author_key": KEY, "series_key": KEY}
+MAX_LEN = {"title": 500, "original_title": 500, "part_title": 255, "canonical_locus": 500,
+           "commented_locus": 500, "source_url": 1000, "license_url": 1000, "description": 10000}
 
 
 def identifier_findings(node, where="") -> list[str]:
@@ -287,6 +292,9 @@ def gate_prose(manifest) -> list[str]:
     for a in manifest.get("authors", []):
         fields.append((f"author {a.get('author_key') or a.get('name') or '?'}",
                        a.get("bio") or a.get("description") or ""))
+    for s in manifest.get("work_series", []):
+        fields.append((f"work_series {s.get('series_key') or s.get('slug') or '?'}",
+                       s.get("description") or ""))
     for where, text in fields:
         for pat, why in STALE_PROSE:
             for m in re.finditer(pat, text, re.I):
@@ -1714,6 +1722,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         "title-page": gate_title_page(manifest),
         "section-label": gate_section_label(manifest),
         "work-title": gate_work_title(manifest),
+        "work-series": (ws_pair := work_series.check_manifest_work_series(manifest))[0],
         "title-form": gate_title_form(manifest),
         "guillemets": gate_guillemets(manifest),
         "structure": gate_structure(manifest),
@@ -1779,6 +1788,8 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
     info = {"spelling-map": {"path": str(map_path), "sha": house.map_hash(map_path)}}
     if oov_info:
         info["oov"] = oov_info
+    if ws_pair[1]:
+        info["work-series-offline"] = ws_pair[1]
     return {
         "manifest": manifest_path.name,
         "sha256": hashlib.sha256(raw).hexdigest(),
