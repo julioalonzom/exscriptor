@@ -56,7 +56,8 @@ from typing_extensions import Annotated
 MAP_NAME = "spelling-map.tsv"
 WORD = re.compile(r"[^\W\d_]+")
 # a spaced ellipsis (. . .) is not a stop
-STOP_SPACE = re.compile(r"(?<=\S)(?<!\.)[ \t ]+(?=(?:[,;:?!]|\.(?! ?\.))(?:[\s*_»”’)\]]|$))")
+# a stop may be followed by a note (``est :^[...]``) or an opening quote (``ait : «``)
+STOP_SPACE = re.compile(r"(?<=\S)(?:(?<=\w\.)|(?<!\.))[ \t\u00a0\u202f]+(?=(?:[,;:?!]|\.(?! ?\.))(?:[\s*_»”’)\]«‹“‘(\[]|\^\[|$))")
 
 
 @dataclass(frozen=True)
@@ -232,15 +233,26 @@ def apply_spelling(text: str, rows: list[Row], keep: set[str] = frozenset()) -> 
 
 
 def fix_spacing(text: str) -> tuple[str, int]:
-    """CC [2.10]: no space before a stop (the French-style ``est :``)."""
-    n = 0
-    parts = []
+    """CC [2.10]: no space before a stop (the French-style ``est :``).
+
+    Matched on the whole text, so a stop after a protected span (a note,
+    ``conclusio^[...] : Id``) sees the span's last character; only the space
+    itself must lie outside the protected spans."""
+    protected, pos = [], 0
     for prot, s in _segments(text):
-        if not prot:
-            s, k = STOP_SPACE.subn("", s)
-            n += k
-        parts.append(s)
-    return "".join(parts), n
+        if prot:
+            protected.append((pos, pos + len(s)))
+        pos += len(s)
+    n = 0
+
+    def drop(m):
+        nonlocal n
+        if any(a <= m.start() < b for a, b in protected):
+            return m.group(0)
+        n += 1
+        return ""
+
+    return STOP_SPACE.sub(drop, text), n
 
 
 def english_quotes(text: str) -> str:
