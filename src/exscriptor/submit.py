@@ -31,7 +31,7 @@ from typing import Optional
 import typer
 from typing_extensions import Annotated
 
-from exscriptor import https, licence, preflight, release
+from exscriptor import https, licence, preflight, release, work_series
 from exscriptor.credentials import credential
 from exscriptor.manifest import API, existing_authors
 
@@ -94,6 +94,13 @@ def refusals(manifest_path: Path, manifest: dict, api: str) -> list[str]:
     except OSError as e:
         # the server merges a known author by name with a warning, which exits 2 below
         print(f"warning: could not check the declared authors against the library ({e})", file=sys.stderr)
+    ws_findings, ws_offline = work_series.check_manifest_work_series(
+        manifest, api=api, check_live=True
+    )
+    found += ws_findings
+    for note in ws_offline:
+        # the server also warns on ungrouped multi-volume works, which exits 2 below
+        print(f"warning: {note}", file=sys.stderr)
     return found
 
 

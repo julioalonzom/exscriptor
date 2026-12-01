@@ -158,6 +158,14 @@ exits 0. Draw lessons from approved batches only.
 - **Authors:** an existing author by `author_slug`; a new one in `authors`
   with supported birth and death years. An author you cannot establish
   goes to the human.
+- **Multi-volume series (`work_series`):** query `GET /api/authors/{slug}`
+  before staging a `create` work. A volume of a multi-volume edition attaches to
+  an existing series via `series_slug`, or declares a new series in top-level
+  `work_series` (linked via `series_key`), with `part_title` and
+  `catalogue_position`. A genuinely single-volume work sets `standalone: true`
+  when the author already owns a series or the title could look multi-volume.
+  Preflight's `work-series` gate, `exscriptor.submit`, and the server's staging
+  report all flag ungrouped multi-volume works.
 - **The hierarchy is the printed contents'**, as a flat section list with
   `parent_key` (inside the manifest) or `parent_path` (a live parent).
   Sections follow list order after the existing ones.

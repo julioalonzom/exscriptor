@@ -62,7 +62,7 @@ import sys
 import urllib.parse
 from pathlib import Path
 
-from exscriptor import https, licence
+from exscriptor import https, licence, work_series
 from exscriptor.credentials import credential
 
 API = "https://api.scholathomistica.com"
@@ -126,7 +126,11 @@ APPEND_WORK_KEYS = {"slug", "title", "canonical_key", "relations"}
 # and facsimile are the builder's own). The server refuses any other field; refuse it here first.
 CREATE_WORK_KEYS = {"import_mode", "author_key", "author_slug", "title", "original_title",
                     "original_language", "slug", "canonical_key", "relations", "description",
-                    "publication_year", "is_complete", "align_parallel_paragraphs"}
+                    "publication_year", "catalogue_position", "series_key", "series_slug",
+                    "part_title", "standalone", "is_complete", "align_parallel_paragraphs"}
+# CorpusWorkSeriesManifest in the platform's schema (``skills/reference/manifest-schema.json``).
+WORK_SERIES_KEYS = {"series_key", "author_key", "author_slug", "title", "slug",
+                    "description", "unit_label", "catalogue_position"}
 
 
 def attach_facsimile(work_dir: Path, m: dict, slug: str | None = None,
@@ -195,6 +199,26 @@ def build(work_dir: Path, mode: str, languages: list[str] | None, keys: list[str
             errors += existing_authors(m["authors"])
         except OSError as e:
             print(f"warning: could not check the authors against the library ({e}); exscriptor.submit checks again")
+    declared_series: list[dict] = []
+    if mode == "create" and m.get("work_series") is not None:
+        raw_series = m["work_series"]
+        if not isinstance(raw_series, list):
+            errors.append("work.json manifest.work_series must be a list of objects")
+        else:
+            for idx, entry in enumerate(raw_series):
+                if not isinstance(entry, dict):
+                    errors.append(f"work.json manifest.work_series[{idx}] must be an object")
+                    continue
+                if extra := set(entry) - WORK_SERIES_KEYS:
+                    errors.append(
+                        f"work.json manifest.work_series[{idx}] fields the platform refuses: "
+                        f"{sorted(extra)} (remove them)"
+                    )
+                declared_series.append(entry)
+    if mode == "create":
+        errors += work_series.work_series_invariant_errors(
+            {"work_series": declared_series, "works": works}
+        )
     if errors:
         print(f"REFUSED: {len(errors)} problem(s)")
         for e in errors:
@@ -221,7 +245,7 @@ def build(work_dir: Path, mode: str, languages: list[str] | None, keys: list[str
     sources = m.get("sources") or {}
     all_langs = sorted({l for spec in specs for l in spec["languages"]})
     title = m.get("title") or " + ".join(w.get("title", cfg.get("slug", work_dir.name)) for w in works)
-    return {
+    out = {
         "schema_version": 1,
         "batch_slug": m.get("batch_slug", work_dir.name),
         "title": f"{title} ({', '.join(all_langs)})",
@@ -234,6 +258,9 @@ def build(work_dir: Path, mode: str, languages: list[str] | None, keys: list[str
         "authors": m.get("authors", []) if mode == "create" else [],
         "works": works,
     }
+    if mode == "create" and declared_series:
+        out["work_series"] = declared_series
+    return out
 
 
 def fetch_json(url: str):

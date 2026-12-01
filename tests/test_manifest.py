@@ -329,6 +329,7 @@ def test_the_work_fields_are_the_platform_schemas():
     schema = json.loads((Path(__file__).parents[1] / "skills/reference/manifest-schema.json").read_text())["$defs"]
     builder_own = {"sections", "facsimile"}
     assert bm.CREATE_WORK_KEYS == set(schema["CorpusCreateWork"]["properties"]) - builder_own
+    assert bm.WORK_SERIES_KEYS == set(schema["CorpusWorkSeriesManifest"]["properties"])
     assert set(bm.FACSIMILE_KEYS) == set(schema["CorpusFacsimilePage"]["properties"]) - {"sha256"}  # upload_scans adds it
 
 
@@ -361,3 +362,59 @@ def test_builder_can_include_a_guarded_edit_to_another_work(tmp_path):
     out.unlink()
     r = subprocess.run(cmd, capture_output=True, text=True)
     assert r.returncode != 0 and not out.exists()
+
+
+def test_create_emits_work_series_and_enforces_series_invariants(tmp_path, capsys):
+    w = work(tmp_path)
+    cfg = json.loads((w / "work.json").read_text())
+    cfg["manifest"]["work_series"] = [
+        {
+            "series_key": "s1",
+            "author_slug": "a",
+            "title": "Cursus",
+            "slug": "cursus",
+            "unit_label": "volumes",
+            "catalogue_position": 1,
+        }
+    ]
+    cfg["manifest"]["work"].update(
+        {
+            "series_key": "s1",
+            "part_title": "Tomus I",
+            "catalogue_position": 1,
+        }
+    )
+    (w / "work.json").write_text(json.dumps(cfg))
+    built = bm.build(w, "create", ["la", "en"], None)
+    assert built["work_series"] == cfg["manifest"]["work_series"]
+    assert built["works"][0]["series_key"] == "s1"
+    assert built["works"][0]["part_title"] == "Tomus I"
+    assert built["works"][0]["catalogue_position"] == 1
+
+    # standalone: true without series builds cleanly and omits empty work_series
+    cfg["manifest"].pop("work_series")
+    for k in ("series_key", "part_title", "catalogue_position"):
+        cfg["manifest"]["work"].pop(k)
+    cfg["manifest"]["work"]["standalone"] = True
+    (w / "work.json").write_text(json.dumps(cfg))
+    standalone = bm.build(w, "create", ["la", "en"], None)
+    assert "work_series" not in standalone
+    assert standalone["works"][0]["standalone"] is True
+
+    # part_title without a series is refused before preflight
+    cfg["manifest"]["work"].pop("standalone")
+    cfg["manifest"]["work"]["part_title"] = "Tomus I"
+    (w / "work.json").write_text(json.dumps(cfg))
+    with pytest.raises(SystemExit):
+        bm.build(w, "create", ["la", "en"], None)
+    assert "part_title requires" in capsys.readouterr().out
+
+    # unknown work_series field is refused
+    cfg["manifest"]["work"].pop("part_title")
+    cfg["manifest"]["work_series"] = [
+        {"series_key": "s1", "author_slug": "a", "title": "Cursus", "slug": "cursus", "bogus": 1}
+    ]
+    (w / "work.json").write_text(json.dumps(cfg))
+    with pytest.raises(SystemExit):
+        bm.build(w, "create", ["la", "en"], None)
+    assert "bogus" in capsys.readouterr().out

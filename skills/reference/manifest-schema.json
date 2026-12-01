@@ -593,6 +593,8 @@
         },
         "aliases": {
           "items": {
+            "maxLength": 255,
+            "minLength": 1,
             "type": "string"
           },
           "maxItems": 20,
@@ -734,6 +736,66 @@
           ],
           "default": null,
           "title": "Publication Year"
+        },
+        "catalogue_position": {
+          "anyOf": [
+            {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Catalogue Position"
+        },
+        "series_key": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "pattern": "^[a-z0-9][a-z0-9._:-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Series Key"
+        },
+        "series_slug": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "pattern": "^[a-z0-9-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Series Slug"
+        },
+        "part_title": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Part Title"
+        },
+        "standalone": {
+          "default": false,
+          "title": "Standalone",
+          "type": "boolean"
         },
         "is_complete": {
           "default": true,
@@ -1406,6 +1468,104 @@
       "title": "CorpusWorkRelationManifest",
       "type": "object"
     },
+    "CorpusWorkSeriesManifest": {
+      "additionalProperties": false,
+      "description": "A NEW multi-volume work series. A work names an existing one by `series_slug`.",
+      "properties": {
+        "series_key": {
+          "maxLength": 255,
+          "minLength": 1,
+          "pattern": "^[a-z0-9][a-z0-9._:-]*$",
+          "title": "Series Key",
+          "type": "string"
+        },
+        "author_key": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "pattern": "^[a-z0-9][a-z0-9._:-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Author Key"
+        },
+        "author_slug": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "pattern": "^[a-z0-9-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Author Slug"
+        },
+        "title": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "slug": {
+          "maxLength": 255,
+          "minLength": 1,
+          "pattern": "^[a-z0-9-]+$",
+          "title": "Slug",
+          "type": "string"
+        },
+        "unit_label": {
+          "default": "volumes",
+          "enum": [
+            "parts",
+            "books",
+            "volumes"
+          ],
+          "title": "Unit Label",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 10000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "catalogue_position": {
+          "anyOf": [
+            {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Catalogue Position"
+        }
+      },
+      "required": [
+        "series_key",
+        "title",
+        "slug"
+      ],
+      "title": "CorpusWorkSeriesManifest",
+      "type": "object"
+    },
     "DeleteSectionOperation": {
       "additionalProperties": false,
       "description": "Remove a section with no children, no facsimile page and no\ncanonical_locus.\n\nA section with text is refused unless `delete_texts` is set; then every\ntext of the section, in every language and version, is deleted with it.\n`expected_text_ids` names the section's current texts, one per language,\nso approval refuses if a version or language was added since. The batch\nis the record of what was deleted.",
@@ -1862,6 +2022,14 @@
       },
       "maxItems": 100,
       "title": "Authors",
+      "type": "array"
+    },
+    "work_series": {
+      "items": {
+        "$ref": "#/$defs/CorpusWorkSeriesManifest"
+      },
+      "maxItems": 50,
+      "title": "Work Series",
       "type": "array"
     },
     "works": {

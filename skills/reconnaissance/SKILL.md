@@ -45,6 +45,13 @@ Record, before anything else:
 - **The item and the edition.** The item you are reading (host, identifier,
   download URL), and the edition itself: author, title, printer or publisher,
   place, year, volume.
+- **Series membership.** Before transcribing, check whether this work is one
+  volume or part of a multi-volume work, and query `GET /api/authors/{slug}` for
+  the author's existing `work_series`. Record the decision in `SCOUT.md` and
+  `work.json`'s `manifest` block: attach to an existing series (`series_slug`),
+  declare a new series in `manifest.work_series` (referenced by `series_key`)
+  with `part_title` and `catalogue_position`, or set `standalone: true` when
+  the work is genuinely standalone.
 - **The rights basis for the edition.** A public-domain claim is about the
   *edition*, not the author's dates. A critical edition, introduction,
   apparatus or modern translation can carry its own live right.
@@ -287,10 +294,11 @@ Done when `SCOUT.md` states the u/v practice with its sample and the era.
   candidates and adjudicated by hand against the scan
   (`scan-transcription`, "The reader"); a paid route follows
   `../README.md`, "Money".
-- **`manifest`** (`work`, `authors`, `sources` keyed by language, `batch_slug`)
-  is what `python3 -m exscriptor.manifest` builds the batch from; its
-  `--help` has the contract. Fill it here, while the rights are in front of
-  you.
+- **`manifest`** (`work`, `authors`, `work_series`, `sources` keyed by
+  language, `batch_slug`) is what `python3 -m exscriptor.manifest` builds the
+  batch from; its `--help` has the contract. Fill it here, while the rights and
+  series membership (`series_slug` / `series_key` + `part_title` +
+  `catalogue_position`, or `standalone: true`) are in front of you.
 
 Done when `python3 -m exscriptor.status <work>` reads it and names the next
 step.
