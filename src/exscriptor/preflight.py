@@ -110,9 +110,13 @@ from exscriptor.orthography_screen import failing, manifest_units, read_allow_fi
 # « Distinction » (« in XXX Distinctione »). A placeholder XXX has none of these.
 _NUMBERED = ("chapter", "chapters", "question", "questions", "cuestión", "cuestiones",
              "capítulo", "capítulos", "distinction", "distinción", "book", "libro",
-             "number", "número", "lecture", "lección", "article", "artículo", "part", "parte")
+             "number", "número", "lecture", "lección", "article", "artículo", "part", "parte",
+             "disputatio", "disputatione", "disputationibus", "disputationem",
+             "disputationes", "disp.", "disput.", "quaestio", "quaestione", "quaest.",
+             "articulo", "psalmo", "psalmi", "psalmus", "psalm.", "ps.")
 XXX_PLACEHOLDER = (
-    "".join(f"(?<!(?i:{w}) )" for w in _NUMBERED)
+    "".join(f"(?<!(?i:{re.escape(w)}) )" for w in _NUMBERED)
+    + r"(?<![IVXLCDM] et )"  # a numeral joined by "et" (« disput. XXIX et XXX »)
     + r"(?<![.*,] )\bXXX\b(?![.,;:)\]^])"
     + r"(?!\s+(?:and|et|y|e|ac|atque|vel|or|o)\s+[IVXLCDM]+\b)(?!\s+Distinc)"
 )
