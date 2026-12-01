@@ -32,6 +32,9 @@ import typer
 from typing_extensions import Annotated
 
 PROBE = 60
+# the print's margin rubric can sit in the section's text inside the leaf's first
+# line, so the long probe crosses it and finds nothing; the short one still finds the leaf
+PROBE_SHORT = 30
 
 
 def _norm(text: str) -> tuple[str, list[int]]:
@@ -72,12 +75,19 @@ def locate(section: str, page: str, near: int = 0) -> int | None:
     if not probe:
         hits = [m.start() for m in re.finditer(re.escape(first), s)]
         return min((sidx[h] for h in hits), key=lambda o: abs(o - near), default=None)
+    cands = _hits(s, first, probe)
+    if not cands:
+        cands = _hits(s, first, rest[:PROBE_SHORT])
+    return min((sidx[c] for c in cands), key=lambda o: abs(o - near), default=None)
+
+
+def _hits(s: str, first: str, probe: str) -> list[int]:
     cands = []
     for m in re.finditer(re.escape(" " + probe), s):
         head = s[:m.start()]
         if head.endswith(first):          # « first rest », or « …first rest » mid-word
             cands.append(m.start() - len(first))
-    return min((sidx[c] for c in cands), key=lambda o: abs(o - near), default=None)
+    return cands
 
 
 def _source_texts(work: dict, language: str) -> dict[str, str]:
