@@ -49,6 +49,11 @@ from typing_extensions import Annotated
 # A sentence may end inside emphasis or a quotation: `…Anno Domini 1585.*`.
 _TERMINAL = re.compile(r"[.!?…][\s'\"”’»)\]*_]*$")
 _FN = re.compile(r"\^\[[^\]]*\]\s*$")
+# A footnote *definition* block (`[^4]:	*I. Cor.* 14, 38; vgl. …`) is the
+# print's apparatus, not prose: its body legitimately opens with a lower-case
+# lemma, a Greek term or a bare citation, and it takes no part in the
+# paragraph flow the seam gate measures. Skipped like an inline `^[…]` note.
+_NOTE_DEF = re.compile(r"^\[\^[^\]\n]+\]:")
 _COLON = re.compile(r":\s*$")
 # A block that ends on a word that cannot end a sentence was cut mid-sentence,
 # whatever the next block opens with: « infert, quod || Mysterium … » (Bañez
@@ -262,7 +267,7 @@ def seam_violations(text: str):
               if x.strip() and not x.strip().startswith("^[")]
     out = []
     for i, b in enumerate(blocks):
-        if not b or _LIST.match(b) or _heading(b) or _markdown_table(b):
+        if not b or _LIST.match(b) or _heading(b) or _markdown_table(b) or _NOTE_DEF.match(b):
             continue
         # 1) lower-start
         fl = _first_letter(b)
@@ -310,7 +315,7 @@ def paragraph_boundary_findings(text: str):
               if x.strip() and not x.strip().startswith("^[")]
     out = []
     for i, block in enumerate(blocks):
-        if _LIST.match(block) or _heading(block) or _markdown_table(block):
+        if _LIST.match(block) or _heading(block) or _markdown_table(block) or _NOTE_DEF.match(block):
             continue
         first = _first_letter(block)
         digest = hashlib.sha256(block.encode("utf-8")).hexdigest()

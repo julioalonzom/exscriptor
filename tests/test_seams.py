@@ -58,6 +58,22 @@ def test_lowercase_continuation_still_flagged():
     assert any(v[1] == "LOWER-START" for v in seams.seam_violations(text))
 
 
+def test_footnote_definition_block_is_not_prose():
+    # A note-definition block is apparatus, not a paragraph of the argument:
+    # its body may open with a lower-case lemma or a Greek term, and it must
+    # not be reported as a lowercase start (Giles of Rome, Theoremata 11766).
+    text = ("Dicitur quod esse participatum. [^5]\n"
+            "\n"
+            "[^5]:\ttí ἦν εἶναι. ARISTOTE, *Phys.* l. II, c. 4, n° 2.\n"
+            "\n"
+            "[^6]:\t*Met.* l. VII, c. 4.")
+    assert not [v for v in seams.seam_violations(text) if v[1] == "LOWER-START"]
+    from exscriptor.seams import paragraph_boundary_findings as f
+    assert not [x for x in f(text) if x["kind"] == "LOWER-START"]
+    # a real prose continuation is still caught
+    assert any(v[1] == "LOWER-START" for v in seams.seam_violations("Et ideo sequitur\n\nsed continuatio."))
+
+
 def test_etc_before_a_capital_closes_the_paragraph():
     from exscriptor.seams import paragraph_boundary_findings as f
     assert not f("Sic dicit, ergo etc.\n\nTertio sic. Aliud.")
