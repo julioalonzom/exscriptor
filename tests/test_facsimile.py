@@ -63,3 +63,19 @@ def test_a_late_offset_past_an_inline_note_is_found(tmp_path):
     late = S1.index("Secundum")
     wd, m = work(tmp_path, [row("pg-1.jpg", "s1", 0), row("pg-1.jpg", "s1", late, 1)], pages)
     assert fx.gate(m, wd) == ["s1 pg-1.jpg: offset %d, the leaf opens at 0" % late]
+
+
+def test_a_margin_rubric_run_into_the_leaf_opening_does_not_hide_the_leaf(tmp_path):
+    # the print's margin rubric sits in the section's text inside the leaf's first
+    # line, so the 60-character probe crosses it; the leaf's first 30 characters still locate it
+    s3 = ("Hoc argumentum incipit in pagina sequenti manifeste ostenditur. Rubrica intrusa hic.— "
+          "Ex priori parte huius ortum habuit in multis locis.")
+    wd = tmp_path / "w"
+    (wd / "edition").mkdir(parents=True)
+    (wd / "edition" / "pg-5.md").write_text(
+        "argumentum incipit in pagina sequenti manifeste ostenditur. Ex priori parte huius ortum habuit in multis locis.")
+    rows = [row("pg-5.jpg", "s3", s3.index("argumentum"), 1)]
+    (wd / "facsimile-manifest.json").write_text(json.dumps(rows))
+    m = {"works": [{"sections": [{"slug": "s3", "texts": [{"language": "la", "role": "transcription", "content": s3}]}],
+                    "facsimile": rows}]}
+    assert fx.gate(m, wd) == []
