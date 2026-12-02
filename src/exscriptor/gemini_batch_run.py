@@ -46,13 +46,15 @@ def api_key() -> str:
     return credential("GEMINI_API_KEY")
 
 
-def call(path: str, payload: dict | None = None, method: str = "GET", timeout: int = 300):
+def call(path: str, payload: dict | None = None, method: str | None = None, timeout: int = 300):
     """One Gemini API call, transported through `curl`.
 
     urllib and the google-genai SDK hang (or fail TLS) in several of the
     environments this library runs in, while curl works everywhere; the
     key travels in a header, never in argv or the URL.
     """
+    if method is None:
+        method = "POST" if payload is not None else "GET"
     url = f"{BASE}/{path}"
     body_path = None
     cmd = ["curl", "-sS", "--max-time", str(timeout),
@@ -67,9 +69,15 @@ def call(path: str, payload: dict | None = None, method: str = "GET", timeout: i
     if body_path:
         os.unlink(body_path)
     out = proc.stdout.decode(errors="replace")
+    err = proc.stderr.decode(errors="replace").strip()
     head, _, code = out.rpartition("\n")
-    if proc.returncode != 0 or code.strip() != "200":
-        msg = f"HTTP {code.strip() or '?'} {head[:300]}"
+    status = code.strip()
+    if proc.returncode != 0 or status != "200":
+        detail = head[:300] or err[:300]
+        if err and head[:300]:
+            detail = f"{head[:300]} (curl stderr: {err[:150]})"
+        prefix = "BILLING/QUOTA " if (status in ("402", "429") or "RESOURCE_EXHAUSTED" in head) else ""
+        msg = f"{prefix}HTTP {status or '?'} {detail}".strip()
         print(msg)
         raise RuntimeError(msg)
     return json.loads(head)

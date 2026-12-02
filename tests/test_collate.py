@@ -271,6 +271,15 @@ def test_tiebreak_joins_a_line_end_hyphen_from_the_crop():
     assert tiebreak_verdict(site, {"found": True, "word": "con-siderantur", "confidence": "high"})[0] == "considerantur"
 
 
+def test_tiebreak_keeps_a_on_inline_html_tag_divergence():
+    """Inline small-cap tags (P<small>RAETEREA</small>) are notation, not a reading error:
+    returning =a avoids replacing across tag boundaries and leaving orphan </small>."""
+    from exscriptor.collate import tiebreak_verdict
+    site = _site(a="P RAETEREA", a_text="P<small>RAETEREA</small>", ocr="PRAETEREA")
+    verdict = tiebreak_verdict(site, {"found": True, "word": "PRAETEREA", "confidence": "high"})
+    assert verdict is not None and verdict[0] == "=a"
+
+
 def test_a_span_across_a_note_boundary_is_not_one_run():
     """«1149.], inquantum»: replacing it would break the note's bracket (tome V p. 81)."""
     text = "ad materiam^[⟦M⟧ D. 471, 1149.], inquantum in ipso"

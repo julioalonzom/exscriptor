@@ -865,7 +865,11 @@ def tiebreak_verdict(site: dict, reading: dict | None) -> tuple[str, str] | None
     if not word or not norm(word):
         return None
     how = "adjudicated on crop and page, both readings shown" if reading.get("adjudicated") else "crop read blind"
-    if norm(word) == norm(re.sub(r"⟦|\?⟧", "", a)):
+    # Strip reader doubt brackets AND inline HTML tags (e.g. P<small>RAETEREA</small>)
+    # so a notation-only divergence returns =a instead of replacing across tags and
+    # leaving orphaned closing tags behind.
+    plain_a = re.sub(r"</?[a-zA-Z][^>]*>", "", re.sub(r"⟦|\?⟧", "", a))
+    if norm(word) == norm(plain_a):
         if site["kind"] == "flag":  # the reader's doubt, confirmed: drop the brackets
             return word, f"{how} ({reading.get('model', 'gemini')}): print reads {word}; reader's doubt confirmed"
         other = (f"the keyed witness has {site.get('b')!r}" if site.get("kind") == "witness"
