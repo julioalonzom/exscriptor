@@ -443,6 +443,7 @@ def test_locator_uses_printed_start_when_printed_end_missing():
 
 def test_missing_recorded_allow_file_is_refused_cleanly(tmp_path):
     w = work(tmp_path)
+    (w / "edition").mkdir(exist_ok=True)
     (w / "edition" / "EXPAND.json").write_text(json.dumps({"allow_file": "missing-allow.txt"}))
     with pytest.raises(SystemExit, match="recorded allow-file"):
         bm.house_titles(w)
@@ -459,7 +460,7 @@ def test_two_work_create_with_facsimile_is_refused(tmp_path, capsys):
     s = json.loads((w / "structure.json").read_text())
     for sec in s["sections"]:
         sec["work"] = "w1"
-    s["sections"].append({"key": "w2-s1", "slug": "w2-s1", "title": "W2", "section_type": "chapter", "work": "w2"})
+    s["sections"].append({"key": "w2-s1", "slug": "w2-s1", "title": "W2", "type": "chapter", "work": "w2"})
     (w / "structure.json").write_text(json.dumps(s))
     (w / "assembled" / "w2-s1.md").write_text("Textus alter.\n")
     (w / "facsimile-manifest.json").write_text(json.dumps([
