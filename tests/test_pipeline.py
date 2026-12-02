@@ -48,7 +48,9 @@ CREDIT = "English translation by Vetera Novis (veteranovis.org)"
 def run(work: Path, *args: str) -> str:
     # No network: a proxy that refuses every connection, so a command that
     # would call the platform fails here instead of reaching production.
-    env = {**os.environ, "HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9",
+    src_dir = str(Path(__file__).resolve().parents[1] / "src")
+    py_path = f"{src_dir}{os.pathsep}{os.environ['PYTHONPATH']}" if os.environ.get("PYTHONPATH") else src_dir
+    env = {**os.environ, "PYTHONPATH": py_path, "HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9",
            "NO_PROXY": "", "SCHOLA_IMPORT_TOKEN": "", "SCHOLA_CORPUS_IMPORT_TOKEN": ""}
     r = subprocess.run([sys.executable, "-m", *args], cwd=work, env=env, capture_output=True, text=True)
     assert r.returncode == 0, f"{' '.join(args[:2])} exited {r.returncode}:\n{r.stdout}\n{r.stderr}"
