@@ -1355,3 +1355,20 @@ def test_seams_checks_the_source_a_translation_is_read_against():
     both = {"works": [{"slug": "w", "sections": [{"section_key": "q1", "texts": [
         {"language": "la", "content": la.replace("\n\n", " ")}, {"language": "es", "content": es}]}]}]}
     assert pf.gate_seams(both, [live]) == []  # the batch's own Latin replaces the source's
+
+
+def test_preflight_facsimile_coverage_gate_catches_unfiled_middle_leaf(tmp_path):
+    """Issue #1: preflight.run() reports an unfiled middle leaf under facsimile-coverage
+    unless its edition page is blank."""
+    m = manifest(en=None)
+    m["works"][0]["facsimile"] = [
+        {"filename": "pg-010.jpg", "section_path": "s1", "sequence": 0, "text_offset": 0, "sha256": "a" * 64},
+        {"filename": "pg-012.jpg", "section_path": "s1", "sequence": 1, "text_offset": 5, "sha256": "b" * 64},
+    ]
+    wd, path = make_work(tmp_path, m)
+    rep = pf.run(path, work_dir=wd)
+    cov = rep["gates"]["facsimile-coverage"]
+    assert not cov["passed"] and any("pg-011" in f for f in cov["findings"])
+    (wd / "edition").mkdir(exist_ok=True)
+    (wd / "edition" / "pg-011.md").write_text("<!-- blank -->\n")
+    assert pf.run(path, work_dir=wd)["gates"]["facsimile-coverage"]["passed"]

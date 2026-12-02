@@ -135,3 +135,59 @@ def test_validate_rows_catches_flat_slugs_textless_offsets_and_missing_sha256():
          "text_offset": 0, "sha256": "a" * 64},
     ]
     assert fx.validate_rows(work, require_sha256=True) == []
+
+
+def test_coverage_errors_catches_unfiled_middle_leaf_unless_declared_blank():
+    """Issue #1: every leaf between first and last filed leaf must have a row or be declared blank."""
+    work = {
+        "facsimile": [
+            {"filename": "pg-010.jpg", "section_path": "s1", "sequence": 0, "text_offset": 0},
+            {"filename": "pg-012.jpg", "section_path": "s1", "sequence": 1, "text_offset": 50},
+        ]
+    }
+    errs = fx.coverage_errors(work)
+    assert len(errs) == 1 and "pg-011" in errs[0]
+    assert fx.coverage_errors(work, blank={"pg-011"}) == []
+
+
+def test_align_pages_joins_two_column_ocr_in_order_and_reports_unplaced_leaves(tmp_path):
+    """Issues #1, #4, #15: public aligner handles two-column <stem>-c1/-c2 OCR in column order,
+    writes full hierarchical section_paths, and explicitly reports unplaced text leaves."""
+    from typer.testing import CliRunner
+    s1_a = "Primum argumentum de natura principiorum in philosophia naturali docetur aperte ab Aristotele "
+    s1_b = "Secunda columna eiusdem paginae explicat causas motus et generationis omnium corporum."
+    s2_a = "Caput alterum de anima rationali et intellectu agente disserit per multas quaestiones."
+    m = {
+        "works": [{
+            "slug": "w",
+            "original_language": "la",
+            "sections": [
+                {"section_key": "p1", "parent_key": None, "slug": "pars-1", "texts": []},
+                {"section_key": "c1", "parent_key": "p1", "slug": "caput-1",
+                 "texts": [{"language": "la", "role": "transcription", "content": s1_a + s1_b}]},
+                {"section_key": "c2", "parent_key": "p1", "slug": "caput-2",
+                 "texts": [{"language": "la", "role": "transcription", "content": s2_a}]},
+            ],
+        }]
+    }
+    ocr = {
+        "pg-001-c1": s1_a,
+        "pg-001-c2": s1_b,
+        "pg-002-c1": s2_a,
+        "pg-002-c2": "Finis huius capitis.",
+        "pg-003-c1": "Index alphabeticus omnium rerum quae in hoc volumine continentur a littera prima usque ad ultimam.",
+    }
+    mp = tmp_path / "manifests" / "w-v1.json"
+    mp.parent.mkdir(parents=True)
+    mp.write_text(json.dumps(m))
+    ocr_p = tmp_path / "tmp" / "facsimile-ocr.json"
+    ocr_p.parent.mkdir(parents=True)
+    ocr_p.write_text(json.dumps(ocr))
+    r = CliRunner().invoke(fx.app, [str(mp), "--align", str(ocr_p), "--page-offset", "0"])
+    assert r.exit_code == 0, r.output
+    assert "INSPECT (1 unplaced" in r.output and "pg-003.jpg" in r.output
+    entries = json.loads((tmp_path / "facsimile-manifest.json").read_text())
+    assert [(e["filename"], e["section_path"], e["page_label"], e["text_offset"]) for e in entries] == [
+        ("pg-001.jpg", "pars-1/caput-1", "p. 1", 0),
+        ("pg-002.jpg", "pars-1/caput-2", "p. 2", 0),
+    ]
