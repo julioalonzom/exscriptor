@@ -196,3 +196,35 @@ def test_poll_once_harvests_terminal_and_counts_running(tmp_path, monkeypatch):
     assert gbr.poll_once(jobs_path, tmp_path / "out") == 1
     assert (tmp_path / "out" / "pg-007.md").read_text().strip() == "pagina septima"
     assert json.loads(jobs_path.read_text())[1]["state"] == "BATCH_STATE_RUNNING"
+
+
+def test_call_defaults_to_post_with_payload_surfaces_stderr_and_tags_billing(monkeypatch):
+    import pytest
+    import exscriptor.gemini_batch_run as gbr
+
+    seen = []
+
+    class Proc:
+        def __init__(self, rc, stdout, stderr=b""):
+            self.returncode, self.stdout, self.stderr = rc, stdout, stderr
+
+    monkeypatch.setattr(gbr, "api_key", lambda: "k")
+
+    def fake_run(cmd, **kw):
+        seen.append(cmd)
+        return Proc(0, b'{"ok": true}\n200')
+
+    monkeypatch.setattr(gbr.subprocess, "run", fake_run)
+    assert gbr.call("m:generateContent", {"contents": []}) == {"ok": True}
+    assert seen[0][seen[0].index("-X") + 1] == "POST"
+
+    monkeypatch.setattr(gbr.subprocess, "run", lambda cmd, **kw: Proc(28, b"\n000", b"Operation timed out"))
+    with pytest.raises(RuntimeError, match="Operation timed out"):
+        gbr.call("batches/1")
+
+    monkeypatch.setattr(
+        gbr.subprocess, "run",
+        lambda cmd, **kw: Proc(0, b'{"error": {"status": "RESOURCE_EXHAUSTED"}}\n402'),
+    )
+    with pytest.raises(RuntimeError, match="BILLING/QUOTA HTTP 402"):
+        gbr.call("m:batchGenerateContent", {"batch": {}})
