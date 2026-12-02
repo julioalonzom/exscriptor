@@ -24,10 +24,11 @@ Then rebuild the manifest and rerun preflight.
 """
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 import json
 import re
 from pathlib import Path
+import unicodedata
 
 import typer
 from typing_extensions import Annotated
@@ -152,6 +153,221 @@ def _source_texts(work: dict, language: str) -> dict[str, str]:
         if content is not None:
             out[path] = content
     return out
+
+
+LEAF_NUM = re.compile(r"^(.*?)(\d+)(\.[A-Za-z0-9]+)?$")
+COL_KEY = re.compile(r"^(.*?)(?:-c(\d+))?(?:\.(?:jpe?g|png|webp|tif|tiff))?$", re.I)
+
+
+def coverage_errors(work: dict, blank: set[str] = frozenset()) -> list[str]:
+    """Sequence completeness for filed facsimile leaves (#1).
+
+    Between the first and last filed leaf number in a contiguous numeric leaf
+    series (e.g. ``pg-011.jpg`` .. ``pg-020.jpg``), every intermediate leaf must
+    either have a row or be declared in ``blank`` (blank leaves).
+    """
+    rows = list(work.get("facsimile") or [])
+    for op in work.get("operations") or []:
+        if op.get("op") == "set_facsimile":
+            rows.extend(op.get("pages") or [])
+    if not rows:
+        return []
+    by_prefix: dict[tuple[str, int], set[int]] = defaultdict(set)
+    for r in rows:
+        fn = str(r.get("filename") or "")
+        m = LEAF_NUM.match(fn)
+        if not m:
+            continue
+        prefix, num_s, _ = m.groups()
+        by_prefix[(prefix, len(num_s))].add(int(num_s))
+    out: list[str] = []
+    for (prefix, width), nums in sorted(by_prefix.items()):
+        if len(nums) < 2:
+            continue
+        lo, hi = min(nums), max(nums)
+        missing = [
+            f"{prefix}{k:0{width}d}"
+            for k in range(lo + 1, hi)
+            if k not in nums and f"{prefix}{k:0{width}d}" not in blank
+        ]
+        if missing:
+            sample = ", ".join(missing[:10]) + (" …" if len(missing) > 10 else "")
+            out.append(
+                f"facsimile coverage gap: {len(missing)} unfiled leaf/leaves between "
+                f"{prefix}{lo:0{width}d} and {prefix}{hi:0{width}d} ({sample}); "
+                "align them or declare blank leaves in work.json"
+            )
+    return out
+
+
+def _group_ocr_leaves(ocr: dict[str, str], *, default_ext: str = ".jpg") -> list[tuple[str, str]]:
+    """Group leaf OCR entries (including two-column ``<stem>-c1``/``-c2`` keys)
+    into ordered ``(filename, joined_text)`` pairs so columns are never interleaved (#4)."""
+    grouped: dict[str, list[tuple[int, str, str]]] = defaultdict(list)
+    for raw_key, text in ocr.items():
+        m = COL_KEY.match(raw_key)
+        if not m:
+            continue
+        stem, col = m.group(1), int(m.group(2) or 0)
+        ext = Path(raw_key).suffix if not col and Path(raw_key).suffix else default_ext
+        grouped[stem].append((col, ext, str(text or "")))
+    out: list[tuple[str, str]] = []
+    for stem in sorted(grouped):
+        parts = sorted(grouped[stem], key=lambda x: x[0])
+        ext = parts[0][1] or default_ext
+        out.append((f"{stem}{ext}", "\n".join(t for _, _, t in parts)))
+    return out
+
+
+def _word_fold(word: str) -> str:
+    chars = []
+    for ch in unicodedata.normalize("NFKD", word.lower()):
+        ch = {"v": "u", "j": "i", "ſ": "s"}.get(ch, ch)
+        if "a" <= ch <= "z":
+            chars.append(ch)
+    return "".join(chars)
+
+
+def _tokenize_with_offsets(text: str) -> list[tuple[str, int]]:
+    out: list[tuple[str, int]] = []
+    for m in re.finditer(r"[^\W\d_]+", text):
+        w = _word_fold(m.group(0))
+        if w:
+            out.append((w, m.start()))
+    return out
+
+
+def align_pages(
+    manifest: dict,
+    ocr: dict[str, str],
+    *,
+    language: str = "la",
+    page_offset: int | None = None,
+    blank: set[str] = frozenset(),
+    min_score: float = 0.35,
+    min_words: int = 12,
+) -> dict:
+    """Align leaf OCR (single- or multi-column ``<stem>-c1``/``-c2``) to a manifest's
+    text-bearing sections in reading order, producing full hierarchical ``section_path``
+    rows plus an explicit ``unplaced`` report (#1, #4, #15)."""
+    works = manifest.get("works") or []
+    if not works:
+        return {"entries": [], "unplaced": [], "placed_leaves": 0, "total_leaves": 0}
+    work = works[0]
+    by_path, _ = section_paths(work.get("sections") or [])
+    # Build ordered corpus stream of (word, sec_idx, raw_offset) across text-bearing sections.
+    sec_list: list[tuple[str, str]] = []
+    for s in work.get("sections") or []:
+        # Find this section's resolved full path
+        path = next((p for p, node in by_path.items() if node is s), None)
+        if not path:
+            continue
+        content = _section_source_text(s, language)
+        if content and content.strip():
+            sec_list.append((path, content))
+
+    corpus: list[tuple[str, int, int]] = []
+    sec_word_bounds: list[tuple[int, int]] = []
+    for s_idx, (_, content) in enumerate(sec_list):
+        start_w = len(corpus)
+        for w, off in _tokenize_with_offsets(content):
+            corpus.append((w, s_idx, off))
+        sec_word_bounds.append((start_w, len(corpus)))
+
+    # 3-word shingle index into corpus word positions
+    shingle_idx: dict[tuple[str, str, str], list[int]] = defaultdict(list)
+    for pos in range(max(0, len(corpus) - 2)):
+        shingle_idx[(corpus[pos][0], corpus[pos + 1][0], corpus[pos + 2][0])].append(pos)
+
+    leaves = _group_ocr_leaves(ocr)
+    entries: list[dict] = []
+    unplaced: list[dict] = []
+    seq_by_path: dict[str, int] = defaultdict(int)
+    cursor = 0
+    placed_count = 0
+
+    for filename, leaf_text in leaves:
+        stem = Path(filename).stem
+        if stem in blank:
+            continue
+        words = [w for w, _ in _tokenize_with_offsets(leaf_text)]
+        if len(words) < min_words:
+            continue
+        # Find candidate start positions using 3-word shingles from the leaf's opening window
+        probe = words[:min(len(words), 60)]
+        votes: Counter[int] = Counter()
+        for i in range(max(0, len(probe) - 2)):
+            for cpos in shingle_idx.get((probe[i], probe[i + 1], probe[i + 2]), ()):
+                est = max(0, cpos - i)
+                bucket = (est // 8) * 8
+                votes[bucket] += 1
+        best_pos: int | None = None
+        best_score = 0.0
+        for bucket, _ in votes.most_common(8):
+            # Refine exact start near bucket and score overlap over probe words
+            lo = max(0, bucket - 8)
+            hi = min(len(corpus), bucket + len(probe) + 20)
+            window_words = {corpus[k][0] for k in range(lo, hi)}
+            score = sum(1 for w in probe if w in window_words) / max(len(probe), 1)
+            # Slight preference for monotonic forward progress
+            adj = score + (0.05 if bucket >= cursor - 20 else 0.0)
+            if score >= min_score and adj > best_score:
+                best_score = adj
+                # Snap to first matching shingle inside [lo, hi]
+                snapped = lo
+                for i in range(max(0, len(probe) - 2)):
+                    hits = [c for c in shingle_idx.get((probe[i], probe[i + 1], probe[i + 2]), ()) if lo <= c <= hi]
+                    if hits:
+                        snapped = max(0, hits[0] - i)
+                        break
+                best_pos = snapped
+
+        if best_pos is None or best_pos >= len(corpus):
+            unplaced.append({
+                "filename": filename,
+                "words": len(words),
+                "sample": " ".join(words[:12]),
+            })
+            continue
+
+        placed_count += 1
+        cursor = best_pos
+        end_pos = min(len(corpus) - 1, best_pos + len(words) - 1)
+        # Determine page_label if page_offset is supplied
+        label: str | None = None
+        if page_offset is not None:
+            nums = re.findall(r"\d+", stem)
+            if nums:
+                label = f"p. {int(nums[-1]) - page_offset}"
+
+        # File this leaf under every section whose span overlaps [best_pos, end_pos]
+        start_sec = corpus[best_pos][1]
+        end_sec = corpus[end_pos][1]
+        for s_idx in range(start_sec, end_sec + 1):
+            path = sec_list[s_idx][0]
+            if s_idx == start_sec:
+                off = corpus[best_pos][2]
+                # Snap opening of section to 0 when within the first 5 words of the section
+                if best_pos - sec_word_bounds[s_idx][0] <= 5:
+                    off = 0
+            else:
+                off = 0
+            seq = seq_by_path[path]
+            seq_by_path[path] = seq + 1
+            entries.append({
+                "filename": filename,
+                "section_path": path,
+                "sequence": seq,
+                "page_label": label,
+                "text_offset": off,
+            })
+
+    return {
+        "entries": entries,
+        "unplaced": unplaced,
+        "placed_leaves": placed_count,
+        "total_leaves": len(leaves),
+    }
 
 
 def validate_rows(work: dict, *, language: str | None = None,
@@ -284,15 +500,33 @@ def key_dict(r: dict) -> dict:
 
 
 def main(
-    manifest: Annotated[Path, typer.Argument(help="The built manifest carrying the facsimile")],
+    manifest: Annotated[Path, typer.Argument(help="The built manifest carrying (or receiving) the facsimile")],
     work_dir: Annotated[Path | None, typer.Option(help="Work dir (default: the manifests dir's parent)")] = None,
     language: Annotated[str, typer.Option(help="Source language of the offsets")] = "la",
     do_fix: Annotated[bool, typer.Option("--fix", help="Rewrite <work>/facsimile-manifest.json")] = False,
+    align_ocr: Annotated[Path | None, typer.Option("--align", help="Leaf OCR JSON from exscriptor.shared ocr; writes <work>/facsimile-manifest.json")] = None,
+    page_offset: Annotated[int | None, typer.Option("--page-offset", help="file_number - printed_page_number (used with --align)")] = None,
+    out: Annotated[Path | None, typer.Option("--out", help="Output path for --align (default <work>/facsimile-manifest.json)")] = None,
 ):
-    """Check (or fix) every facsimile offset against the leaf's page file."""
-    from exscriptor.preflight import default_work_dir
+    """Check, fix, or align facsimile entries against page files or leaf OCR."""
+    from exscriptor.preflight import blank_leaves, default_work_dir
+    if not manifest.is_file():
+        raise SystemExit(f"REFUSED: no such manifest: {manifest}")
     wd = work_dir or default_work_dir(manifest)
     m = json.loads(manifest.read_text(encoding="utf-8"))
+    if align_ocr is not None:
+        if not align_ocr.is_file():
+            raise SystemExit(f"REFUSED: no such leaf OCR file: {align_ocr}")
+        ocr = json.loads(align_ocr.read_text(encoding="utf-8"))
+        rep = align_pages(m, ocr, language=language, page_offset=page_offset, blank=blank_leaves(wd))
+        dest = out or (wd / "facsimile-manifest.json")
+        dest.write_text(json.dumps(rep["entries"], ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        print(f"aligned {rep['placed_leaves']}/{rep['total_leaves']} leaves -> {len(rep['entries'])} entries in {dest}")
+        if rep["unplaced"]:
+            print(f"INSPECT ({len(rep['unplaced'])} unplaced leaf/leaves):")
+            for u in rep["unplaced"][:20]:
+                print(f"  {u['filename']} ({u['words']} words): {u['sample']}")
+        raise typer.Exit(0)
     if do_fix:
         rep = fix(m, wd, language)
         print(f"moved {len(rep['moved'])}, dropped {len(rep['dropped_misfiled'])} misfiled, "

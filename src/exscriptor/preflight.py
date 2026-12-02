@@ -1907,6 +1907,8 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         ) + unread_sites(
             site_reading_files(work_dir), [r for p in ledgers if Path(p).exists() for r in ledger.load(Path(p))]),
         "facsimile": gate_facsimile(manifest, blank_leaves(work_dir), require_sha256=True),
+        "facsimile-coverage": [e for w in manifest.get("works") or []
+                               for e in facsimile.coverage_errors(w, blank=blank_leaves(work_dir))],
         "facsimile-offsets": facsimile.gate(manifest, work_dir, source_language),
         "facsimile-start": gate_facsimile_start(manifest, _leaf_ocr(leaf_ocr or work_dir / "tmp" / "facsimile-ocr.json"),
                                                 source_language),
