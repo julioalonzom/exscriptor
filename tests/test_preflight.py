@@ -188,6 +188,40 @@ def test_main_prints_non_string_site_reader_values_without_crashing(tmp_path, mo
     assert r.exit_code == 1 and "site reader read 'fooo'" in r.output
 
 
+def test_duplicate_pages_catches_copied_neighbor_and_offset_block_without_false_positives(tmp_path):
+    """Issue #2: a page file copying another page's text (adjacent or offset-6 block like
+    scotus-academicus-t9) is flagged; distinct pages and short/blank pages stay clean."""
+    wd = tmp_path / "work"
+    (wd / "edition").mkdir(parents=True)
+    body = " ".join(f"verbum{chr(97 + i % 26)}{chr(97 + i // 26)}" for i in range(60))
+    other = " ".join(f"alterum{chr(97 + i % 26)}{chr(97 + i // 26)}" for i in range(60))
+    (wd / "edition" / "pg-202.md").write_text(body + ".\n")
+    (wd / "edition" / "pg-203.md").write_text(other + ".\n")
+    (wd / "edition" / "pg-204.md").write_text("Titulus brevis.\n")  # short page skipped
+    assert pf.duplicate_pages(wd) == []
+    # Offset copy (pg-208 copying pg-202)
+    (wd / "edition" / "pg-208.md").write_text(body + ".\n")
+    hits = pf.duplicate_pages(wd)
+    assert len(hits) == 1 and "pg-208.md duplicates" in hits[0] and "pg-202.md" in hits[0]
+
+
+def test_preflight_scan_checks_workspace_without_manifest_and_marks_manifest_gates_skipped(tmp_path):
+    """Issue #3: preflight --scan checks assembled sections and page files without staging."""
+    wd = tmp_path / "work"
+    (wd / "assembled").mkdir(parents=True)
+    (wd / "assembled" / "q1.md").write_text("Primum argumentum est hoc.\n")
+    r_ok = CliRunner().invoke(pf.app, [str(wd), "--scan", "--json"])
+    assert r_ok.exit_code == 0, r_ok.output
+    rep = json.loads(r_ok.output)
+    assert rep["passed"] and rep["scan"] is True and rep["sections_scanned"] == 1
+    assert rep["gates"]["facsimile"].get("skipped")
+    # Introduce a seam defect and re-scan: fails without needing a manifest.
+    (wd / "assembled" / "q1.md").write_text("Primum argumentum est hoc\n\nsecundum continuat.\n")
+    r_bad = CliRunner().invoke(pf.app, [str(wd), "--scan", "--json"])
+    assert r_bad.exit_code == 1
+    assert not json.loads(r_bad.output)["gates"]["seams"]["passed"]
+
+
 def test_parity_and_alignment_gate(tmp_path):
     wd, path = make_work(tmp_path, manifest(en=EN.replace("^[1. Arist.]", "")))
     rep = pf.run(path, work_dir=wd)
