@@ -141,6 +141,7 @@ EDITOR_PREFIX = re.compile(r"(?:\d+\.\s*)?Editor['’]s note\b", re.I)
 NOTES_COMMENT = re.compile(rf"<!--\s*(?:{'|'.join(check_markers.COMMENT_KEYS)}):\s*(.*?)-->", re.S)
 ANY_COMMENT = re.compile(r"<!--.*?-->", re.S)
 JOINS = re.compile(r"joins-next:\s*(hyphen|space|para)\b")
+JOINS_ANY = re.compile(r"joins-next:\s*(\S+)")
 FN_ANY = re.compile(r"\^\[(?:\d+\.\s*(?:Editor's note:\s)?|Editor's note:\s)")
 TERMINAL = re.compile(r"[.!?…]\s*['\"”’»)\]*_]*\s*$")
 LIST_MARK = re.compile(r"[*_]*[a-zα-ωά-ώ]\)[*_]*\s")
@@ -201,9 +202,12 @@ def load_page(path: Path, n: int, *, check_wrap: bool = True) -> tuple[Page, lis
     notes = [m.group(1).strip() for m in NOTES_COMMENT.finditer(raw)]
     declared = None
     for note in notes:
-        m = JOINS.search(note)
-        if m:
-            declared = m.group(1)
+        for jm in JOINS_ANY.finditer(note):
+            val = jm.group(1).rstrip(".,;)")
+            if val in ("hyphen", "space", "para"):
+                declared = val
+            else:
+                problems.append(f"{name}: invalid joins-next value {val!r} (expected hyphen, space, or para)")
     body = ANY_COMMENT.sub("", raw).strip()
     page = Page(name, n, path, body, notes, declared,
                 hashlib.sha256(raw.encode("utf-8")).hexdigest())
@@ -891,7 +895,10 @@ def assemble(pages: list[Page], *, structure: dict | None = None, zones: tuple[s
         if key in non_prose:
             report.append(f"{key}: declared non-prose; no sentence-terminal stop required")
         child = emitted_keys[index + 1] if index + 1 < len(emitted_keys) else None
-        introduces_child = (body.rstrip().endswith(":") and child is not None
+        has_child = any(s.get("parent") == key for s in section_meta.values())
+        if not body.strip() and has_child:
+            continue  # node-only parent section (e.g. a single-article quaestio)
+        introduces_child = (body.rstrip().endswith((":", ",")) and child is not None
                             and section_meta.get(child, {}).get("parent") == key)
         errors += invariants(key, body, allow_open_tail=(key == cut or introduces_child),
                              non_prose=key in non_prose)
@@ -988,6 +995,7 @@ def main(
         (out_dir / f"{key}.md").write_text(body.strip() + "\n", encoding="utf-8")
     record = {
         "pages": [{"name": p.name, "path": str(p.path), "sha256": p.sha256} for p in result.pages],
+        **({"skipped_pages": sorted(skipped)} if skipped else {}),
         "sections": {k: {"words": len(v.split()),
                          "sha256": hashlib.sha256(v.strip().encode("utf-8")).hexdigest()}
                      for k, v in result.sections.items()},

@@ -131,3 +131,35 @@ def test_pending_batch_waits_for_approval(tmp_path):
     (tmp_path / 'manifests/book-v1.preflight.json').write_text(json.dumps({'passed':True,'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'exscriptor':release.identity()}))
     (tmp_path / 'staged.jsonl').write_text(json.dumps({'status':'pending','batch_id':880,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()})+'\n')
     assert 'await approval' in status.compute(tmp_path)['next']
+
+
+def test_translate_only_uses_targets_tsv_and_ignores_part_fragments(tmp_path):
+    (tmp_path / "work.json").write_text(json.dumps({"mode": "translate-only", "languages": ["la", "en"], "scouted_in": "README.md"}))
+    (tmp_path / "targets.tsv").write_text("section_id\tslug\n101\tq1\n102\tq2\n")
+    (tmp_path / "translation-en").mkdir()
+    (tmp_path / "translation-en" / "101.md").write_text("Done.")
+    (tmp_path / "translation-en" / "102.part-01.md").write_text("Draft fragment.")
+    st = status.compute(tmp_path)
+    assert st["translation-en"]["done"] == 1
+    assert st["translation-en"]["todo"] == 1
+    assert st["next"] == "translate en: 1 section(s) untranslated"
+
+
+def test_status_honors_excluded_pages_for_transcribe_and_assemble(tmp_path):
+    import hashlib
+    (tmp_path / "work.json").write_text(json.dumps({
+        "track": "modern", "languages": ["la"], "scouted_in": "SCOUT.md",
+        "pages": {"first": 1, "last": 4, "blank_pdf": [[2, 2]], "excluded_contents_pdf": [[3, 3]]},
+    }))
+    (tmp_path / "transcription").mkdir()
+    (tmp_path / "assembled").mkdir()
+    pages_rec = []
+    for n in (1, 4):
+        p = tmp_path / "transcription" / f"pg-{n:03d}.md"
+        p.write_text("Textus.")
+        pages_rec.append({"name": f"pg-{n:03d}", "path": f"transcription/pg-{n:03d}.md",
+                          "sha256": hashlib.sha256(p.read_bytes()).hexdigest()})
+    (tmp_path / "assembled" / "ASSEMBLY.json").write_text(json.dumps({"sections": {"s1": {}}, "pages": pages_rec}))
+    st = status.compute(tmp_path)
+    assert st["pages"] == {"have": 2, "of": 2, "missing": ""}
+    assert st["next"] == "build the manifest"
