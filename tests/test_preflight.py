@@ -1406,3 +1406,26 @@ def test_preflight_spot_check_gate_enforces_blind_verification(tmp_path):
     rep_ok = pf.run(path, work_dir=wd, require_spot_check=True)
     assert rep_ok["gates"]["spot-check"]["passed"]
     assert "PASSED (0.00% WER" in rep_ok["info"]["spot-check"]
+
+
+def test_preflight_spot_check_translation_gate_enforces_semantic_reviews(tmp_path):
+    from exscriptor import spotcheck as sc
+
+    m = manifest(
+        la="Ad primum dicendum quod potentia non est actus, sed gratia efficax movet voluntatem suaviter ad finem ultimum.",
+        en="To the first it must be said that potency is not act, but efficacious grace moves the will sweetly toward its ultimate end.",
+    )
+    wd, path = make_work(tmp_path, m)
+    rec = sc.sample_translation(path, target="en", count=1)
+    # Manifest sampled without reviews -> fails preflight spot-check-translation automatically
+    assert not pf.run(path, work_dir=wd)["gates"]["spot-check-translation"]["passed"]
+
+    t0 = rec["tasks"][0]
+    (wd / "spotcheck" / "translation-en.reviews.jsonl").write_text(json.dumps({
+        "id": t0["id"], "pair_sha256": t0["pair_sha256"], "critic": "critic-en",
+        "verdict": "faithful", "negation_ok": True, "completeness_ok": True, "terminology_ok": True,
+        "note": "Checked potency/act negation and efficacious grace clause; all terms faithful.",
+    }) + "\n")
+    rep_ok = pf.run(path, work_dir=wd)
+    assert rep_ok["gates"]["spot-check-translation"]["passed"]
+    assert rep_ok["info"]["spot-check-translation"]["en"] == "PASSED (0/1 defects)"

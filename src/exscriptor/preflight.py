@@ -1894,9 +1894,13 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
     sc_max_wer = spot_check_max_wer if spot_check_max_wer is not None else sc_wer_cfg
     if edit_only:
         spot_check_findings, spot_check_info = [], ""
+        spot_check_tr_findings, spot_check_tr_info = [], {}
     else:
         spot_check_findings, spot_check_info = spotcheck.findings_for_preflight(
             work_dir, require=sc_require, max_wer=sc_max_wer
+        )
+        spot_check_tr_findings, spot_check_tr_info = spotcheck.translation_findings_for_preflight(
+            manifest, work_dir, src_docs, source_language=source_language, require=sc_require
         )
     findings = {
         "residue": gate_residue(manifest),
@@ -1942,6 +1946,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         "print-reads": gate_print_reads(manifest, src_docs),
         "translation-avoid": gate_translation_avoid(manifest, read_avoid(work_dir / "translation-avoid.tsv")),
         "spot-check": spot_check_findings,
+        "spot-check-translation": spot_check_tr_findings,
         "ledger": gate_ledger(manifest, ledgers, ledger.read_layer(str(work_dir / "diplomatic" / "*.md"))),
     }
     readings = site_readings(site_reading_files(work_dir))
@@ -1990,6 +1995,8 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         info["oov"] = oov_info
     if spot_check_info:
         info["spot-check"] = spot_check_info
+    if spot_check_tr_info:
+        info["spot-check-translation"] = spot_check_tr_info
     if ws_pair[1]:
         info["work-series-offline"] = ws_pair[1]
     return {
@@ -2205,6 +2212,9 @@ def main(
               f"  info oov          {o['forms']} forms / {o['tokens']} tokens unknown to the lexicon")
     if "spot-check" in rep["info"]:
         print(f"  info spot-check   {rep['info']['spot-check']}")
+    if "spot-check-translation" in rep["info"]:
+        for lang, summary in rep["info"]["spot-check-translation"].items():
+            print(f"  info spot-check[{lang}] {summary}")
     for name, items in (rep.get("advisories") or {}).items():
         print(f"  warn {name:12s} {len(items)} to review (not a failure)")
         for f in items[:12]:

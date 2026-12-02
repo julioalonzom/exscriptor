@@ -132,3 +132,102 @@ def test_grade_fails_when_sampled_wer_exceeds_threshold(tmp_path):
     _write_clean_readings(wd, override={manifest["tasks"][0]["id"]: {"reading": bad_text}})
     rep = sc.verify(wd, max_wer=0.02)
     assert not rep["passed"] and rep["sampled_wer"] > 0.20
+
+
+def _make_translated_manifest(tmp_path: Path) -> tuple[Path, Path, dict]:
+    wd = tmp_path / "twork"
+    (wd / "manifests").mkdir(parents=True)
+    m = {
+        "works": [{
+            "slug": "w",
+            "original_language": "la",
+            "sections": [
+                {
+                    "section_key": "q1-a1",
+                    "slug": "q1-a1",
+                    "texts": [
+                        {
+                            "language": "la",
+                            "role": "transcription",
+                            "content": (
+                                "Ad primum dicendum quod potentia non est actus, sed gratia efficax movet voluntatem "
+                                "suaviter ad finem ultimum sine coactione ulla.\n\n"
+                                "Secundo probatur quia essentia rei creatae realiter distinguitur ab esse proprio eiusdem "
+                                "secundum doctrinam sancti Thomae in omnibus operibus."
+                            ),
+                        },
+                        {
+                            "language": "en",
+                            "role": "translation",
+                            "content": (
+                                "To the first it must be said that potency is not act, but efficacious grace moves the will "
+                                "sweetly toward its ultimate end without any coercion.\n\n"
+                                "Second it is proved because the essence of a created thing is really distinguished from its "
+                                "own act of being according to the teaching of St. Thomas in all his works."
+                            ),
+                        },
+                    ],
+                },
+            ],
+        }]
+    }
+    mp = wd / "manifests" / "w-v1.json"
+    mp.write_text(json.dumps(m), encoding="utf-8")
+    return wd, mp, m
+
+
+def test_translation_spotcheck_samples_verifies_and_catches_gaming_and_defects(tmp_path):
+    wd, mp, m = _make_translated_manifest(tmp_path)
+    rec = sc.sample_translation(mp, target="en", count=2)
+    assert rec["count"] == 2
+    assert any(t["kind"] != "random" for t in rec["tasks"])
+
+    # Clean critic reviews pass
+    reviews_path = wd / "spotcheck" / "translation-en.reviews.jsonl"
+    def write_reviews(overrides: dict | None = None):
+        rows = []
+        for idx, t in enumerate(rec["tasks"], 1):
+            row = {
+                "id": t["id"],
+                "pair_sha256": t["pair_sha256"],
+                "critic": "independent-critic-1",
+                "verdict": "faithful",
+                "negation_ok": True,
+                "completeness_ok": True,
+                "terminology_ok": True,
+                "note": f"Compared pair {idx} clause by clause: Latin terms and negations preserved accurately.",
+            }
+            if overrides and t["id"] in overrides:
+                row.update(overrides[t["id"]])
+            rows.append(json.dumps(row))
+        reviews_path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    write_reviews()
+    r_ok = CliRunner().invoke(sc.app, ["grade-translation", str(wd), "--target", "en", "--manifest", str(mp), "--json"])
+    assert r_ok.exit_code == 0, r_ok.output
+    assert json.loads(r_ok.output)["passed"] is True
+    assert (wd / "spotcheck" / "translation-en.report.json").is_file()
+
+    # Contradictory verdict ('faithful' while negation_ok=False) -> fails integrity
+    t0_id = rec["tasks"][0]["id"]
+    write_reviews({t0_id: {"negation_ok": False}})
+    rep_contra = sc.verify_translation(wd, target="en", manifest=m)
+    assert not rep_contra["passed"] and any("contradicts failed checks" in e for e in rep_contra["integrity_errors"])
+
+    # Copy-pasted boilerplate note across two pairs -> fails integrity
+    same_note = "Everything looks completely faithful and accurate across all clauses here."
+    write_reviews({rec["tasks"][0]["id"]: {"note": same_note}, rec["tasks"][1]["id"]: {"note": same_note}})
+    rep_dup = sc.verify_translation(wd, target="en", manifest=m)
+    assert not rep_dup["passed"] and any("boilerplate note repeated" in e for e in rep_dup["integrity_errors"])
+
+    # Real defect reported -> fails gate
+    write_reviews({t0_id: {"verdict": "defect", "negation_ok": False, "defect_summary": "dropped 'non' in potentia non est actus"}})
+    rep_def = sc.verify_translation(wd, target="en", manifest=m)
+    assert not rep_def["passed"] and rep_def["defect_count"] == 1
+
+    # Stale manifest (translation edited after sampling) -> fails integrity
+    write_reviews()
+    m_mut = json.loads(json.dumps(m))
+    m_mut["works"][0]["sections"][0]["texts"][1]["content"] += " Extra."
+    rep_stale = sc.verify_translation(wd, target="en", manifest=m_mut)
+    assert not rep_stale["passed"] and any("stale translation spotcheck" in e for e in rep_stale["integrity_errors"])
