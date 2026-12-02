@@ -92,3 +92,41 @@ def test_an_echoed_template_line_is_not_a_second_verdict():
 def test_the_verdict_list_is_one_list():
     doc = (SCRIPTS.parent / "docs/review.md").read_text()
     assert f"Verdict: <{' | '.join(review.VERDICTS)}>" in doc
+
+
+def test_bulleted_and_numbered_verdict_lines_are_accepted():
+    for raw in (
+        "- **Verdict:** No blocking issues\n- **Door:** two-way\n",
+        "1. **Verdict:** Changes requested\n2. **Door:** one-way\n",
+    ):
+        norm = review.normalize(raw)
+        assert norm.startswith("Verdict: ") and "\nDoor: " in norm
+
+
+def test_sanitize_redacts_machine_paths_while_keeping_secret_guard():
+    body = review.sanitize("Verdict: No blocking issues\nDoor: two-way\nFound /Users/alice/code/x in skills/\n")
+    assert "/Users/alice/" not in body and "<home-path>/" in body
+    assert review.postable(body, "KEY123")
+
+
+def test_wait_for_head_retries_push_race_and_last_review_comment_finds_sha():
+    seq = iter(["old", "old", HEAD])
+    assert review.wait_for_head(lambda: next(seq), HEAD, attempts=4, delay=0, sleep=lambda _: None) == HEAD
+    comments = [
+        {"body": "unrelated"},
+        {"body": f"## Review\nReviewer: Pi CLI, m (read-only, scripts/review.py)\nReviewed: {HEAD}\nVerdict: Changes requested\n"},
+    ]
+    found = review.last_review_comment(comments)
+    assert found is not None and found[0] == HEAD
+
+
+def test_isolated_home_excludes_ssh_and_env_files(tmp_path):
+    fake_home = tmp_path / "real-home"
+    (fake_home / ".ssh").mkdir(parents=True)
+    (fake_home / ".ssh" / "id_rsa").write_text("SECRET")
+    (fake_home / ".env").write_text("API_KEY=123")
+    (fake_home / ".pi").mkdir()
+    (fake_home / ".pi" / "settings.json").write_text("{}")
+    iso = review.isolated_home(tmp_path / "work", real_home=fake_home)
+    assert (iso / ".pi" / "settings.json").is_file()
+    assert not (iso / ".ssh").exists() and not (iso / ".env").exists()

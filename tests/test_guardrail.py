@@ -15,6 +15,7 @@ def test_what_the_checks_stand_on_is_a_guardrail():
     held = [".github/workflows/tests.yml", "scripts/prove.py", "scripts/review.py", "AGENTS.md",
             "CONTRIBUTING.md", "docs/review.md", "pyproject.toml", "tests/conftest.py",
             "tests/test_pipeline.py", "tests/test_prove.py", "tests/test_guardrail.py", "tests/test_house.py",
+            "tests/test_skills.py",
             "tests/fixtures/sample-work/decisions.tsv", "src/exscriptor/spelling-map.tsv"]
     assert guardrail.touched(held) == sorted(held)
 
