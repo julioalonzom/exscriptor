@@ -49,6 +49,7 @@ Usage:
 from __future__ import annotations
 
 import datetime as dt
+import fcntl
 import json
 import re
 from collections import defaultdict
@@ -114,31 +115,43 @@ def problems(row: dict) -> list[str]:
 
 
 def add(path: Path, row: dict) -> dict:
-    """Append ``row``; an auto incident whose signature is already open bumps its count."""
-    rows = read(path)
-    row = {k: v for k, v in row.items() if v not in (None, "", [], {})}
-    row.setdefault("ts", dt.datetime.now().isoformat(timespec="seconds"))
-    row.setdefault("status", "open")
-    row.setdefault("source", "human")
-    row["signature"] = row.get("signature") or signature(row)
-    if row["source"] == "auto":
-        for r in rows:
-            if r.get("signature") == row["signature"] and r.get("status", "open") == "open":
-                r["count"] = r.get("count", 1) + 1
-                r["last_ts"] = row["ts"]
-                _write(path, rows)
-                return r
-    if "id" not in row:
-        day = row["ts"][:10]
-        n = sum(1 for r in rows if r.get("id", "").startswith(f"pc-{day}-")) + 1
-        row["id"] = f"pc-{day}-{n}"
-    bad = problems(row)
-    if bad:
-        raise ValueError("; ".join(bad))
+    """Append ``row``; an auto incident whose signature is already open bumps its count.
+
+    Holds an advisory file lock on ``path`` so parallel callers never mint duplicate ids."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a") as f:
-        f.write(json.dumps(row, ensure_ascii=False) + "\n")
-    return row
+    with path.open("a+", encoding="utf-8") as lock_fh:
+        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+        try:
+            rows = read(path)
+            row = {k: v for k, v in row.items() if v not in (None, "", [], {})}
+            row.setdefault("ts", dt.datetime.now().isoformat(timespec="seconds"))
+            row.setdefault("status", "open")
+            row.setdefault("source", "human")
+            row["signature"] = row.get("signature") or signature(row)
+            if row["source"] == "auto":
+                for r in rows:
+                    if r.get("signature") == row["signature"] and r.get("status", "open") == "open":
+                        r["count"] = r.get("count", 1) + 1
+                        r["last_ts"] = row["ts"]
+                        _write(path, rows)
+                        return r
+            if "id" not in row:
+                day = row["ts"][:10]
+                prefix = f"pc-{day}-"
+                existing = {r.get("id") for r in rows}
+                n = sum(1 for r in rows if str(r.get("id") or "").startswith(prefix)) + 1
+                while f"{prefix}{n}" in existing:
+                    n += 1
+                row["id"] = f"{prefix}{n}"
+            bad = problems(row)
+            if bad:
+                raise ValueError("; ".join(bad))
+            lock_fh.seek(0, 2)
+            lock_fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+            lock_fh.flush()
+            return row
+        finally:
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
 
 
 def cluster(rows: list[dict], status: str | None = "open") -> list[dict]:
@@ -155,7 +168,7 @@ def cluster(rows: list[dict], status: str | None = "open") -> list[dict]:
             "signature": sig,
             "count": sum(r.get("count", 1) for r in rs),
             "works": works,
-            "ids": [r["id"] for r in rs],
+            "ids": [r.get("id") or "(missing-id)" for r in rs],
             "fix": sorted({r["fix"] for r in rs if r.get("fix")}),
             "with_cause": sum(1 for r in rs if r.get("why")),
             "with_repro": sum(1 for r in rs if r.get("repro")),
