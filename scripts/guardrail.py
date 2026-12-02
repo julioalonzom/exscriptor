@@ -26,14 +26,19 @@ a pull request cannot loosen the check that judges it.
 """
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import sys
+from pathlib import Path
+
+MAINTAINER = "julioalonzom"
+APPROVAL_LABEL = "maintainer-approved"
 
 GUARDRAILS = re.compile(
     r"^(\.github/|scripts/|AGENTS\.md$|CONTRIBUTING\.md$|docs/review\.md$"
     r"|pyproject\.toml$|uv\.lock$|(.*/)?(conftest\.py|pytest\.ini|tox\.ini|setup\.cfg)$"
-    r"|tests/test_(prove|guardrail|pipeline|review|house|skills)\.py$|tests/fixtures/sample-work/"
+    r"|tests/test_(prove|guardrail|pipeline|review|house|skills|app_token)\.py$|tests/fixtures/sample-work/"
     r"|src/exscriptor/spelling-map\.tsv$)")
 
 
@@ -60,8 +65,39 @@ def removed_tests(files: list[dict]) -> list[str]:
     return out
 
 
+def approved_by_maintainer(events: list[dict], maintainer: str = MAINTAINER) -> tuple[bool, str]:
+    """Verify the latest `maintainer-approved` label event was performed by `maintainer` (#30)."""
+    for ev in reversed(events):
+        kind = ev.get("event")
+        if kind not in ("labeled", "unlabeled"):
+            continue
+        if (ev.get("label") or {}).get("name") != APPROVAL_LABEL:
+            continue
+        if kind == "unlabeled":
+            return False, f"label {APPROVAL_LABEL!r} was removed"
+        actor = (ev.get("actor") or {}).get("login") or ""
+        if actor == maintainer:
+            return True, actor
+        return False, f"label {APPROVAL_LABEL!r} was added by {actor!r}, not maintainer {maintainer!r}"
+    return False, f"label {APPROVAL_LABEL!r} is not present"
+
+
+def _load_events(path: Path) -> list[dict]:
+    raw = path.read_text(encoding="utf-8").strip()
+    if not raw:
+        return []
+    if raw.startswith("["):
+        return json.loads(raw)
+    return [json.loads(line) for line in raw.splitlines() if line.strip()]
+
+
 def main() -> None:
-    approved = "--approved" in sys.argv[1:]
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--approved", action="store_true", help="legacy flag: maintainer-approved label present")
+    ap.add_argument("--events", type=Path, help="PR issue events JSON/JSONL to verify label actor (#30)")
+    ap.add_argument("--maintainer", default=MAINTAINER, help="GitHub login allowed to approve guardrails")
+    args = ap.parse_args()
+
     files = [json.loads(line) for line in sys.stdin if line.strip()]
     paths = [p for f in files for p in (f["filename"], f.get("previous_filename")) if p]
     hits = touched(paths) + removed_tests(files)
@@ -69,7 +105,14 @@ def main() -> None:
         print("PASS: touches no guardrail; it merges when its checks are green.")
         return
     listing = "\n  ".join(hits)
-    if approved:
+    if args.events is not None:
+        ok, detail = approved_by_maintainer(_load_events(args.events), args.maintainer)
+        if ok:
+            print(f"PASS: maintainer {detail!r} approved this head. Guardrails touched:\n  {listing}")
+            return
+        sys.exit(f"WAIT FOR THE MAINTAINER ({detail}): this pull request touches guardrails:\n  {listing}\n"
+                 f"Only {args.maintainer!r} may add the {APPROVAL_LABEL!r} label.")
+    if args.approved:
         print(f"PASS: the maintainer approved this head. Guardrails touched:\n  {listing}")
         return
     sys.exit(f"WAIT FOR THE MAINTAINER: this pull request touches guardrails:\n  {listing}\n"
