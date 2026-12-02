@@ -562,6 +562,72 @@ def words(text: str) -> list[str]:
 DUPLICATE_MIN_WORDS = 12
 
 
+def duplicate_pages(work_dir: Path, *, min_words: int = 40, threshold: float = 0.85) -> list[str]:
+    """Detect page files whose normalized text copies another page file (#2).
+
+    A pasted/duplicated page creates both a duplicate passage and a missing-page
+    hole elsewhere. Uses 5-word shingles across all pages in O(N) time so both
+    adjacent and block-offset copies (e.g. p208-212 copying p202-206) are caught
+    with zero external dependencies. Legitimate repeated tables/indices can be
+    waived in ``preflight-waivers.json``.
+    """
+    candidates: list[Path] = []
+    try:
+        cfg = json.loads((work_dir / "work.json").read_text(encoding="utf-8"))
+        pf_dir = (cfg.get("page_files") or {}).get("dir")
+        if pf_dir:
+            candidates.append(work_dir / pf_dir)
+    except (OSError, ValueError):
+        pass
+    for name in ("edition", "diplomatic", "transcription", "cleanup"):
+        p = work_dir / name
+        if p not in candidates:
+            candidates.append(p)
+    page_dir = next((d for d in candidates if d.is_dir() and any(d.glob("*.md"))), None)
+    if page_dir is None:
+        return []
+    files = sorted(page_dir.glob("*.md"))
+    shingle_size = 5
+    pages_data: list[tuple[str, int, set[tuple[str, ...]]]] = []
+    index: dict[tuple[str, ...], list[int]] = defaultdict(list)
+    for f in files:
+        raw = re.sub(r"<!--.*?-->", " ", f.read_text(encoding="utf-8"), flags=re.S)
+        words = re.findall(r"[^\W\d_]+", raw.lower())
+        if len(words) < min_words:
+            continue
+        shingles = {tuple(words[i:i + shingle_size]) for i in range(len(words) - shingle_size + 1)}
+        if not shingles:
+            continue
+        idx = len(pages_data)
+        pages_data.append((f.name, len(words), shingles))
+        for sh in shingles:
+            index[sh].append(idx)
+
+    pair_hits: dict[tuple[int, int], int] = defaultdict(int)
+    for posting in index.values():
+        if len(posting) < 2 or len(posting) > 20:
+            continue  # skip boilerplate shingles repeated across >20 pages (running heads)
+        for a_i in range(len(posting)):
+            for b_i in range(a_i + 1, len(posting)):
+                pair_hits[(posting[a_i], posting[b_i])] += 1
+
+    out: list[str] = []
+    for (i, j), shared in sorted(pair_hits.items()):
+        if shared < 10:
+            continue
+        name_i, words_i, sh_i = pages_data[i]
+        name_j, words_j, sh_j = pages_data[j]
+        denom = min(len(sh_i), len(sh_j))
+        ratio = len(sh_i & sh_j) / denom if denom else 0.0
+        if ratio >= threshold:
+            out.append(
+                f"{page_dir.name}/{name_j} duplicates {page_dir.name}/{name_i} "
+                f"({ratio:.0%} overlap across {min(words_i, words_j)} words): "
+                "one page file copied another instead of reading its own scan"
+            )
+    return out
+
+
 def gate_duplicates(manifest) -> list[str]:
     seen: dict[tuple[str, str], str] = {}
     out = []
@@ -1816,6 +1882,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         "parity": gate_parity(manifest, src_docs),
         "alignment": gate_alignment(manifest, alignment_report, src_docs, source_language),
         "duplicates": gate_duplicates(manifest),
+        "duplicate-pages": [] if edit_only else duplicate_pages(work_dir),
         "source-order": gate_source_order(
             with_companions(manifest, others), read_source_flow(list(source_flow) or
                                        [p for p in [work_dir / "source-flow"] if p.is_dir()]),
@@ -1965,8 +2032,79 @@ def default_work_dir(manifest_path: Path) -> Path:
     return p
 
 
+def scan(work_dir: Path, *, source_language: str = "la", lexicon_path: Path | None = None) -> dict:
+    """Check a workspace's assembled sections and page files without staging or requiring a manifest (#3).
+
+    Manifest-only gates (metadata, facsimile, alignment, work-series, revision) are
+    reported as skipped rather than failed.
+    """
+    assembled = work_dir / "assembled"
+    parent_by_key: dict[str, str | None] = {}
+    struct_path = work_dir / "structure.json"
+    if struct_path.is_file():
+        try:
+            struct = json.loads(struct_path.read_text(encoding="utf-8"))
+            for s in struct.get("sections") or []:
+                if s.get("key"):
+                    parent_by_key[s["key"]] = s.get("parent")
+        except (OSError, ValueError):
+            pass
+
+    sections: list[dict] = []
+    if assembled.is_dir():
+        trans_dirs = sorted(
+            (p.name.removeprefix("translation-"), p)
+            for p in work_dir.iterdir()
+            if p.is_dir() and p.name.startswith("translation-")
+        )
+        for p in sorted(assembled.glob("*.md")):
+            key = p.stem
+            texts = [{"language": source_language, "role": "transcription", "content": p.read_text(encoding="utf-8")}]
+            for lang, tdir in trans_dirs:
+                tf = tdir / f"{key}.md"
+                if tf.is_file():
+                    texts.append({"language": lang, "role": "translation", "content": tf.read_text(encoding="utf-8")})
+            sections.append({
+                "section_key": key,
+                "parent_key": parent_by_key.get(key),
+                "slug": key,
+                "texts": texts,
+            })
+
+    synthetic = {"works": [{"slug": work_dir.name, "original_language": source_language, "sections": sections}]}
+    allow = read_allow_file(work_dir / "orthography-allow.txt") if (work_dir / "orthography-allow.txt").exists() else set()
+    spelling = house.work_rows(house.default_map(), [t for _, t in manifest_units(synthetic, source_language)])[0]
+    ledgers = [work_dir / "ledger.jsonl"] if (work_dir / "ledger.jsonl").is_file() else []
+    checked = {
+        "residue": gate_residue(synthetic),
+        "orthography": gate_orthography(synthetic, allow, source_language),
+        "spelling": gate_spelling(synthetic, spelling, allow, source_language),
+        "quotes": gate_quotes(synthetic),
+        "seams": gate_seams(synthetic),
+        "parity": gate_parity(synthetic),
+        "duplicates": gate_duplicates(synthetic),
+        "duplicate-pages": duplicate_pages(work_dir),
+        "guillemets": gate_guillemets(synthetic),
+        "ledger": gate_ledger(synthetic, ledgers, ledger.read_layer(str(work_dir / "diplomatic" / "*.md"))),
+    }
+    gates: dict[str, dict] = {
+        g: {"passed": not items, "findings": items, "waived": []}
+        for g, items in checked.items()
+    }
+    for skipped_gate in ("metadata", "alignment", "facsimile", "facsimile-offsets", "facsimile-start", "work-series", "revision"):
+        gates[skipped_gate] = {"passed": True, "skipped": "scan mode (no manifest)", "findings": [], "waived": []}
+    return {
+        "work": work_dir.name,
+        "scan": True,
+        "sections_scanned": len(sections),
+        "exscriptor": release.identity(),
+        "passed": all(g["passed"] for g in gates.values()),
+        "gates": gates,
+    }
+
+
 def main(
-    manifest: Annotated[Path, typer.Argument(help="The manifest that will be submitted")],
+    manifest: Annotated[Path, typer.Argument(help="The manifest that will be submitted (or work dir with --scan)")],
     work_dir: Annotated[Path | None, typer.Option(help="Work dir (default: the manifests dir's parent)")] = None,
     alignment_report: Annotated[list[Path], typer.Option("--alignment", help="Alignment report JSON, one per target language (repeatable)")] = None,
     source: Annotated[list[Path], typer.Option(help="Live snapshot with the source text (translate-only)")] = None,
@@ -1976,8 +2114,30 @@ def main(
     source_language: Annotated[str, typer.Option(help="Language of the transcription the source flow checks")] = "la",
     companion: Annotated[list[Path], typer.Option("--with", help="A companion batch staged with this one; source order is checked over both (repeatable)")] = None,
     leaf_ocr: Annotated[Path | None, typer.Option(help="OCR of the facsimile leaves, {filename: text} (default <work>/tmp/facsimile-ocr.json)")] = None,
+    scan_mode: Annotated[bool, typer.Option("--scan", help="Read-only scan of a workspace dir without building or staging a manifest")] = False,
+    as_json: Annotated[bool, typer.Option("--json", help="Print JSON report (used with --scan)")] = False,
 ):
     """Run every pre-staging gate; write the hash-bound report."""
+    if scan_mode:
+        wd = work_dir or manifest
+        if not wd.is_dir():
+            raise SystemExit(f"REFUSED: --scan expects a work directory: {wd}")
+        rep = scan(wd, source_language=source_language, lexicon_path=lexicon_path)
+        if as_json:
+            print(json.dumps(rep, ensure_ascii=False, indent=1))
+        else:
+            for gate, g in rep["gates"].items():
+                if g.get("skipped"):
+                    print(f"  skip {gate:15s} {g['skipped']}")
+                    continue
+                mark = "pass" if g["passed"] else "FAIL"
+                print(f"  {mark} {gate:15s} {len(g['findings'])} finding(s)")
+                for f in g["findings"][:12]:
+                    print(f"       {f[:150]}")
+            print(("PASSED" if rep["passed"] else "FAILED") + f" (scan: {rep['sections_scanned']} section(s))")
+        if not rep["passed"]:
+            raise typer.Exit(1)
+        return
     if not manifest.is_file():
         raise SystemExit(f"REFUSED: no such manifest: {manifest}")
     wd = work_dir or default_work_dir(manifest)
