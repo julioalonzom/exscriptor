@@ -418,3 +418,54 @@ def test_create_emits_work_series_and_enforces_series_invariants(tmp_path, capsy
     with pytest.raises(SystemExit):
         bm.build(w, "create", ["la", "en"], None)
     assert "bogus" in capsys.readouterr().out
+
+
+def test_public_domain_life_70_requires_exemption_and_never_offers_cc_by():
+    from exscriptor import licence
+    src = {
+        "source_key": "third-party-1900",
+        "rights_basis": "public_domain_life_70",
+        "license_code": licence.CODE,
+        "license_url": licence.URL,
+        "attribution_text": f"By {licence.CREDIT}",
+    }
+    probs = licence.problems(src)
+    assert len(probs) == 1 and "metadata.schola_license_exempt" in probs[0]
+    assert "CC-BY-4.0" not in probs[0]
+    src["metadata"] = {"schola_license_exempt": "Author died 1920; public domain"}
+    assert licence.problems(src) == []
+
+
+def test_locator_uses_printed_start_when_printed_end_missing():
+    sec = {"key": "s1", "printed_start": 42}
+    assert bm.locator(sec, {"s1": sec}) == "p. 42"
+
+
+def test_missing_recorded_allow_file_is_refused_cleanly(tmp_path):
+    w = work(tmp_path)
+    (w / "edition").mkdir(exist_ok=True)
+    (w / "edition" / "EXPAND.json").write_text(json.dumps({"allow_file": "missing-allow.txt"}))
+    with pytest.raises(SystemExit, match="recorded allow-file"):
+        bm.house_titles(w)
+
+
+def test_two_work_create_with_facsimile_is_refused(tmp_path, capsys):
+    w = work(tmp_path)
+    cfg = json.loads((w / "work.json").read_text())
+    cfg["manifest"]["works"] = [
+        {"id": "w1", "work": {**cfg["manifest"]["work"], "slug": "x1"}, "languages": ["la"]},
+        {"id": "w2", "work": {**cfg["manifest"]["work"], "slug": "x2"}, "languages": ["la"]},
+    ]
+    (w / "work.json").write_text(json.dumps(cfg))
+    s = json.loads((w / "structure.json").read_text())
+    for sec in s["sections"]:
+        sec["work"] = "w1"
+    s["sections"].append({"key": "w2-s1", "slug": "w2-s1", "title": "W2", "type": "chapter", "work": "w2"})
+    (w / "structure.json").write_text(json.dumps(s))
+    (w / "assembled" / "w2-s1.md").write_text("Textus alter.\n")
+    (w / "facsimile-manifest.json").write_text(json.dumps([
+        {"filename": "pg-001.jpg", "section_path": "p1/c1", "sequence": 0, "page_label": "p. 1", "text_offset": 0}
+    ]))
+    with pytest.raises(SystemExit):
+        bm.build(w, "create", ["la"], None)
+    assert "cannot be carried on a 2-work create batch" in capsys.readouterr().out
