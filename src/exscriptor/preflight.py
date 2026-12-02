@@ -482,23 +482,38 @@ def gate_alignment(manifest, reports, sources: list[dict], source_language: str 
         return []
     if isinstance(reports, (str, Path)) or reports is None:
         reports = [reports] if reports else []
-    by_target = {}
+    by_target: dict[str, list[dict]] = defaultdict(list)
     for path in reports:
         if path is not None and Path(path).exists():
             rep = json.loads(Path(path).read_text(encoding="utf-8"))
-            by_target[rep.get("target")] = rep
+            by_target[rep.get("target")].append(rep)
     out = []
     for target in targets:
-        rep = by_target.get(target)
-        if rep is None and not alignment.pairs_by_section(manifest, "la", target, sources):
-            continue  # a reconcile that changes nothing in this language
-        if rep is None:
+        reps = by_target.get(target) or []
+        if not reps:
+            if not alignment.pairs_by_section(manifest, source_language, target, sources):
+                continue  # a reconcile that changes nothing in this language
             out.append(f"batch carries {target!r} and no alignment report for it among "
                        f"{[str(p) for p in reports] or 'none'} "
                        f"(python3 -m exscriptor.alignment screen ... --target {target})")
             continue
-        pairs = alignment.pairs_by_section(manifest, rep.get("source_language", "la"), target, sources)
-        out += alignment.check(pairs, rep)
+        if len(reps) == 1:
+            rep = reps[0]
+            src_lang = rep.get("source_language", source_language)
+            pairs = alignment.pairs_by_section(manifest, src_lang, target, sources)
+            out += alignment.check(pairs, rep)
+            continue
+        all_keys: set[str] = set()
+        covered_keys: set[str] = set()
+        for rep in reps:
+            src_lang = rep.get("source_language", source_language)
+            raw_pairs = alignment.pairs_by_section(manifest, src_lang, target, sources)
+            all_keys |= set(raw_pairs)
+            matched = {k: v for k, v in raw_pairs.items() if v[0]}
+            covered_keys |= set(matched)
+            out += alignment.check(matched, rep)
+        for missing_key in sorted(all_keys - covered_keys):
+            out.append(f"{missing_key}: no source text for this section (pass --source)")
     return out
 
 
@@ -1686,16 +1701,27 @@ PRINT_READS = re.compile(r"Editor['’]s note:\s*the print reads\s+([^;\]]+?)\s*
 NOTE_READS = re.compile(r"the print reads\s+([^;\]]+?)\s*;\s*read\s+([^\]]+)", re.I)
 
 
+def _norm_quote_style(text: str) -> str:
+    """Normalize quotation mark styles («» / “” / ") so a translated note whose
+    guillemets were converted to target-language quotes still matches the Latin note."""
+    text = re.sub(r"[«»“”]", '"', text)
+    text = re.sub(r"[‹›‘’]", "'", text)
+    text = re.sub(r'"\s+', '"', text)
+    text = re.sub(r'\s+"', '"', text)
+    return " ".join(text.split())
+
+
 def gate_print_reads(manifest, sources=()) -> list[str]:
     """A translation's note on what the print reads quotes the Latin's own note: a copy
     left stale names a reading the print never had (Hurtado p3-014: the English said
     'testimonnio' after the Latin note was corrected to teſtimomnio)."""
-    latin = {m for doc in (manifest, *sources) for _, t in manifest_units(doc, "la") for m in PRINT_READS.findall(t)}
+    latin = {_norm_quote_style(m) for doc in (manifest, *sources)
+             for _, t in manifest_units(doc, "la") for m in PRINT_READS.findall(t)}
     out = []
     for lang in {l for _, langs in sections_by_key(manifest).items() for l in langs} - {"la"}:
         for label, t in manifest_units(manifest, lang):
             out += [f"{label}: its note says the print reads {m!r}, which no Latin note says: copy the Latin note's reading"
-                    for m in PRINT_READS.findall(t) if m not in latin]
+                    for m in PRINT_READS.findall(t) if _norm_quote_style(m) not in latin]
     # A note whose reading is the print's form says nothing (Hurtado p3-021: 'the print
     # reads ſecunda; read ſecunda' covered a site the reader never found).
     for lang in {l for _, langs in sections_by_key(manifest).items() for l in langs}:
@@ -1968,7 +1994,11 @@ def main(
         for f in g["findings"][:12]:
             print(f"       {f[:150]}")
         for form, words in g.get("site_reader_read", {}).items():
-            print(f"       site reader read {form!r} as {', '.join(word for _, word in words)}: fix the page or note a printer's error")
+            rendered = ", ".join(
+                str(entry[1] if isinstance(entry, (list, tuple)) and len(entry) >= 2 else entry)
+                for entry in words
+            )
+            print(f"       site reader read {form!r} as {rendered}: fix the page or note a printer's error")
         if len(g["findings"]) > 12:
             print(f"       … {len(g['findings']) - 12} more in {out.name}")
     if "oov" in rep["info"]:
