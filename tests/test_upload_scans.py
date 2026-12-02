@@ -81,3 +81,9 @@ def test_put_scan_sends_the_key_and_reports_the_servers_reason(tmp_path):
             up.put_scan(api, "tok", "ab" * 32, b"junk")
     finally:
         server.shutdown()
+
+
+def test_upload_scans_missing_manifest_refuses_cleanly(tmp_path):
+    from typer.testing import CliRunner
+    r = CliRunner().invoke(up.app, [str(tmp_path / "does-not-exist.json")])
+    assert r.exit_code != 0 and "no such manifest" in (r.output + str(r.exception))

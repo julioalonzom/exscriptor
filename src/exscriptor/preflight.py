@@ -663,9 +663,14 @@ def _leaves_between(a: str, b: str) -> set[str]:
     return {f"{ma[1]}{k:0{width}d}" for k in range(int(ma[2]) + 1, int(mb[2]))}
 
 
-def gate_facsimile(manifest, blank: set[str] = frozenset()) -> list[str]:
+def gate_facsimile(manifest, blank: set[str] = frozenset(), *, require_sha256: bool = False) -> list[str]:
     """Pages in reading order: no step back, no gap, offsets rising per
     section from 0 (a first page at a later offset leaves the opening on none).
+
+    Also enforces the server import contract via ``facsimile.validate_rows``:
+    valid hierarchical ``section_path``s, non-null ``text_offset`` only on
+    sections with original-language text and within length, unique sequences,
+    and ``sha256`` hashes when ``require_sha256`` is set.
 
     A page may be listed twice in a row (it ends one section and opens the
     next); a page listed earlier than its predecessor, or a page number
@@ -675,6 +680,7 @@ def gate_facsimile(manifest, blank: set[str] = frozenset()) -> list[str]:
     refused, and the gap it leaves is not."""
     out = []
     for w in manifest.get("works") or []:
+        out.extend(facsimile.validate_rows(w, require_sha256=require_sha256))
         rows = w.get("facsimile") or []
         order = {}
         for r in rows:
@@ -1489,12 +1495,23 @@ def gate_facsimile_start(manifest, ocr: dict[str, str] | None, language: str = "
         m = re.match(r"(.*?)(?:-c(\d+))?$", IMAGE_EXT.sub("", k))
         cols[m.group(1)].append((int(m.group(2) or 0), v))
     leaves = {k: [t for _, v in sorted(cs) for t in map(norm, v.split()) if t] for k, cs in cols.items()}
-    texts = {k: langs.get(language) or next(iter(langs.values()), "") for k, langs in sections_by_key(manifest).items()}
-    titles = {}
-    for sec in _sections(manifest):
-        for k in (sec.get("section_key"), sec.get("slug")):
-            if k and isinstance(sec.get("title"), str):
-                titles[k] = sec["title"]
+    by_path_texts: dict[str, str] = {}
+    by_path_titles: dict[str, str] = {}
+    slug_counts: dict[str, int] = defaultdict(int)
+    slug_texts: dict[str, str] = {}
+    slug_titles: dict[str, str] = {}
+    for w in manifest.get("works") or []:
+        sec_map, _ = facsimile.section_paths(w.get("sections") or [])
+        for path, sec in sec_map.items():
+            langs = {t.get("language"): t.get("content", "") for t in sec.get("texts") or [] if t.get("language")}
+            content = langs.get(language) or next(iter(langs.values()), "")
+            title = sec["title"] if isinstance(sec.get("title"), str) else ""
+            by_path_texts[path] = content
+            by_path_titles[path] = title
+            leaf = path.split("/")[-1]
+            slug_counts[leaf] += 1
+            slug_texts[leaf] = content
+            slug_titles[leaf] = title
 
     def near(a: str, b: str) -> bool:
         return a == b or (abs(len(a) - len(b)) <= 1 and a[0] == b[0]
@@ -1513,12 +1530,18 @@ def gate_facsimile_start(manifest, ocr: dict[str, str] | None, language: str = "
         by[r.get("section_path")].append(r)
     out = []
     for path, rs in by.items():
-        key = str(path).split("/")[-1]
-        content = texts.get(key)
+        path_str = str(path or "")
+        leaf = path_str.split("/")[-1]
+        if path_str in by_path_texts:
+            content, title = by_path_texts[path_str], by_path_titles.get(path_str, "")
+        elif slug_counts.get(leaf) == 1:
+            content, title = slug_texts[leaf], slug_titles.get(leaf, "")
+        else:
+            continue
         if not content:
             continue  # a section whose text is not in this batch
         rs.sort(key=lambda r: r.get("sequence") or 0)
-        lines = [titles.get(key, "")] + [ln for ln in strip_notes(content).splitlines() if not ln.startswith("#")]
+        lines = [title] + [ln for ln in strip_notes(content).splitlines() if not ln.startswith("#")]
         probe = [w for w in (norm(x) for ln in lines for x in ln.split()) if len(w) >= 5][:START_WORDS]
         first = rs[0]["filename"]
         nxt = next((r["filename"] for r in rs[1:] if r["filename"] != first), None)
@@ -1736,7 +1759,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
             site_pages(work_dir), {p.stem: p.read_text(encoding="utf-8") for p in (work_dir / "diplomatic").glob("*.md")}
         ) + unread_sites(
             site_reading_files(work_dir), [r for p in ledgers if Path(p).exists() for r in ledger.load(Path(p))]),
-        "facsimile": gate_facsimile(manifest, blank_leaves(work_dir)),
+        "facsimile": gate_facsimile(manifest, blank_leaves(work_dir), require_sha256=True),
         "facsimile-offsets": facsimile.gate(manifest, work_dir, source_language),
         "facsimile-start": gate_facsimile_start(manifest, _leaf_ocr(leaf_ocr or work_dir / "tmp" / "facsimile-ocr.json"),
                                                 source_language),
@@ -1875,6 +1898,8 @@ def main(
     leaf_ocr: Annotated[Path | None, typer.Option(help="OCR of the facsimile leaves, {filename: text} (default <work>/tmp/facsimile-ocr.json)")] = None,
 ):
     """Run every pre-staging gate; write the hash-bound report."""
+    if not manifest.is_file():
+        raise SystemExit(f"REFUSED: no such manifest: {manifest}")
     wd = work_dir or default_work_dir(manifest)
     rep = run(manifest, work_dir=wd, alignment_report=alignment_report, sources=source or [],
               ledgers=ledger_path or [], lexicon_path=lexicon_path,

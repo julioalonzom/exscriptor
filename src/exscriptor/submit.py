@@ -31,7 +31,7 @@ from typing import Optional
 import typer
 from typing_extensions import Annotated
 
-from exscriptor import https, licence, preflight, release, work_series
+from exscriptor import facsimile, https, licence, preflight, release, work_series
 from exscriptor.credentials import credential
 from exscriptor.manifest import API, existing_authors
 
@@ -89,6 +89,8 @@ def refusals(manifest_path: Path, manifest: dict, api: str) -> list[str]:
     if refusal := preflight.verify(manifest_path):
         return [refusal]
     found = licence.manifest_problems(manifest)
+    for w in manifest.get("works") or []:
+        found += facsimile.validate_rows(w, require_sha256=True)
     try:
         found += existing_authors(manifest.get("authors") or [], api)
     except OSError as e:
@@ -112,6 +114,8 @@ def main(
     timeout: Annotated[float, typer.Option(help="Seconds to wait for the staging report")] = 120,
 ) -> None:
     """Stage the manifest as a pending batch and record it in staged.jsonl."""
+    if not manifest.is_file():
+        sys.exit(f"REFUSED: no such manifest: {manifest}")
     if found := release.problems():
         sys.exit("REFUSED:\n  " + "\n  ".join(found))
     token = credential("SCHOLA_IMPORT_TOKEN")

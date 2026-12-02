@@ -24,6 +24,7 @@ Then rebuild the manifest and rerun preflight.
 """
 from __future__ import annotations
 
+from collections import Counter
 import json
 import re
 from pathlib import Path
@@ -90,13 +91,126 @@ def _hits(s: str, first: str, probe: str) -> list[int]:
     return cands
 
 
+def section_paths(sections: list[dict]) -> tuple[dict[str, dict], set[str]]:
+    """Map every section to its full slash-joined ``section_path`` (``parent/slug``).
+
+    Accepts both built-manifest sections (``section_key`` / ``parent_key``) and
+    ``structure.json`` nodes (``key`` / ``parent``, honoring ``live_path``).
+    Mirrors the platform import engine's path resolution: returns ``(by_path, ambiguous)``.
+    """
+    by_key: dict[str, dict] = {}
+    for s in sections:
+        k = s.get("section_key") or s.get("key") or s.get("slug")
+        if k is not None:
+            by_key[str(k)] = s
+
+    memo: dict[str, str] = {}
+
+    def resolve(sec: dict, seen: set[str]) -> str:
+        k = str(sec.get("section_key") or sec.get("key") or sec.get("slug") or "")
+        if k in memo:
+            return memo[k]
+        if sec.get("live_path"):
+            path = str(sec["live_path"])
+            memo[k] = path
+            return path
+        slug = str(sec.get("slug") or sec.get("key") or sec.get("section_key") or "")
+        parent_key = sec.get("parent_key") if "parent_key" in sec else sec.get("parent")
+        if parent_key and str(parent_key) in by_key and str(parent_key) not in seen:
+            parent_path = resolve(by_key[str(parent_key)], seen | {k})
+            path = f"{parent_path}/{slug}" if parent_path else slug
+        else:
+            path = slug
+        memo[k] = path
+        return path
+
+    by_path: dict[str, dict] = {}
+    ambiguous: set[str] = set()
+    for s in sections:
+        path = resolve(s, set())
+        if path in by_path:
+            ambiguous.add(path)
+        else:
+            by_path[path] = s
+    for p in ambiguous:
+        by_path.pop(p, None)
+    return by_path, ambiguous
+
+
+def _section_source_text(sec: dict, language: str) -> str | None:
+    for t in sec.get("texts") or []:
+        if t.get("language") == language and t.get("role") != "translation":
+            return t.get("content", "")
+    return None
+
+
 def _source_texts(work: dict, language: str) -> dict[str, str]:
-    out = {}
-    for s in work.get("sections") or []:
-        for t in s.get("texts") or []:
-            if t.get("language") == language and t.get("role") != "translation":
-                out[s["slug"]] = t["content"]
+    by_path, _ = section_paths(work.get("sections") or [])
+    out: dict[str, str] = {}
+    for path, sec in by_path.items():
+        content = _section_source_text(sec, language)
+        if content is not None:
+            out[path] = content
     return out
+
+
+def validate_rows(work: dict, *, language: str | None = None,
+                  require_sha256: bool = False) -> list[str]:
+    """Check one work's facsimile rows against its sections and server contract.
+
+    Checks section_path existence/uniqueness (when the work carries its section
+    tree, i.e. ``create``), non-null ``text_offset`` against sections that
+    actually carry original-language text and within their length, duplicate
+    ``(section_path, sequence)`` pairs, and required ``sha256`` hashes when
+    ``require_sha256`` is set.
+    """
+    rows = list(work.get("facsimile") or [])
+    for op in work.get("operations") or []:
+        if op.get("op") == "set_facsimile":
+            rows.extend(op.get("pages") or [])
+    if not rows:
+        return []
+    errors: list[str] = []
+    mode = work.get("import_mode")
+    sections = work.get("sections") or []
+    lang = language or work.get("original_language") or "la"
+    by_path, ambiguous = section_paths(sections) if sections else ({}, set())
+
+    seq_counts = Counter((r.get("section_path"), r.get("sequence")) for r in rows if r.get("sequence") is not None)
+    for (path, seq), count in seq_counts.items():
+        if count > 1:
+            errors.append(f"facsimile {path} has {count} pages at sequence {seq}")
+
+    missing_sha = [r.get("filename") for r in rows if not r.get("sha256")]
+    if require_sha256 and missing_sha:
+        sample = ", ".join(str(f) for f in dict.fromkeys(missing_sha) if f)[:120]
+        errors.append(
+            f"facsimile has {len(missing_sha)} row(s) without sha256 ({sample}): "
+            "run python3 -m exscriptor.upload_scans <manifest> before preflight and submit"
+        )
+
+    if sections:
+        check_missing_path = mode in (None, "create")
+        for r in rows:
+            path = str(r.get("section_path") or "")
+            if path in ambiguous:
+                errors.append(f"facsimile section path is ambiguous: {path}")
+                continue
+            sec = by_path.get(path)
+            if sec is None:
+                if check_missing_path:
+                    errors.append(f"facsimile section path does not exist: {path}")
+                continue
+            off = r.get("text_offset")
+            if off is not None:
+                content = _section_source_text(sec, lang)
+                if content is None:
+                    errors.append(f"facsimile {path} has no {lang} text for text_offset {off}")
+                elif off < 0 or off > len(content):
+                    errors.append(
+                        f"facsimile {path} text_offset {off} is past the end of its {lang} text ({len(content)} characters)"
+                    )
+    return errors
 
 
 def audit(manifest: dict, work_dir: Path, language: str = "la") -> list[dict]:
@@ -111,10 +225,10 @@ def audit(manifest: dict, work_dir: Path, language: str = "la") -> list[dict]:
         for r in w.get("facsimile") or []:
             off = r.get("text_offset")
             page = pages / (Path(r["filename"]).stem + ".md")
-            slug = str(r.get("section_path") or "").split("/")[-1]
-            if off is None or not page.exists() or slug not in texts:
+            path = str(r.get("section_path") or "")
+            if off is None or not page.exists() or path not in texts:
                 continue
-            found = locate(texts[slug], page.read_text(encoding="utf-8"), off)
+            found = locate(texts[path], page.read_text(encoding="utf-8"), off)
             if off == 0 and found != 0:
                 continue                    # section begins lower on this leaf
             if found == off:

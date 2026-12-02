@@ -79,3 +79,59 @@ def test_a_margin_rubric_run_into_the_leaf_opening_does_not_hide_the_leaf(tmp_pa
     m = {"works": [{"sections": [{"slug": "s3", "texts": [{"language": "la", "role": "transcription", "content": s3}]}],
                     "facsimile": rows}]}
     assert fx.gate(m, wd) == []
+
+
+def test_facsimile_keys_by_full_section_path_not_flat_leaf_slug(tmp_path):
+    """Two branches sharing a leaf slug (e.g. vindiciae-3/caput-2 and vindiciae-4/caput-2)
+    must resolve to their own texts rather than colliding on the last segment (#19)."""
+    wd = tmp_path / "w"
+    (wd / "edition").mkdir(parents=True)
+    (wd / "edition" / "pg-1.md").write_text(S1)
+    (wd / "edition" / "pg-2.md").write_text(S2)
+    sections = [
+        {"section_key": "b3", "parent_key": None, "slug": "vindiciae-3", "texts": []},
+        {"section_key": "b3-c2", "parent_key": "b3", "slug": "caput-2",
+         "texts": [{"language": "la", "role": "transcription", "content": S1}]},
+        {"section_key": "b4", "parent_key": None, "slug": "vindiciae-4", "texts": []},
+        {"section_key": "b4-c2", "parent_key": "b4", "slug": "caput-2",
+         "texts": [{"language": "la", "role": "transcription", "content": S2}]},
+    ]
+    rows = [
+        row("pg-1.jpg", "vindiciae-3/caput-2", 0),
+        row("pg-2.jpg", "vindiciae-4/caput-2", 0),
+    ]
+    m = {"works": [{"sections": sections, "facsimile": rows}]}
+    assert fx.gate(m, wd) == []
+    # Swapping leaves into the wrong branch's caput-2 is caught immediately.
+    swapped = {"works": [{"sections": sections, "facsimile": [
+        row("pg-1.jpg", "vindiciae-3/caput-2", 5),
+        row("pg-2.jpg", "vindiciae-4/caput-2", 0),
+    ]}]}
+    assert fx.gate(swapped, wd) == ["vindiciae-3/caput-2 pg-1.jpg: offset 5, the leaf opens at 0"]
+
+
+def test_validate_rows_catches_flat_slugs_textless_offsets_and_missing_sha256():
+    """Exact Molina failure modes (pc-2026-12-01-1 and pc-2026-12-01-2)."""
+    work = {
+        "import_mode": "create",
+        "original_language": "la",
+        "sections": [
+            {"section_key": "pars-1", "parent_key": None, "slug": "pars-1", "texts": []},
+            {"section_key": "disp-1-1", "parent_key": "pars-1", "slug": "disp-1-1",
+             "texts": [{"language": "la", "role": "transcription", "content": "Brevis textus."}]},
+        ],
+        "facsimile": [
+            {"filename": "pg-019.jpg", "section_path": "pars-1", "sequence": 0, "text_offset": 0},
+            {"filename": "pg-019.jpg", "section_path": "disp-1-1", "sequence": 0, "text_offset": 0},
+        ],
+    }
+    errs = fx.validate_rows(work, require_sha256=True)
+    assert any("facsimile section path does not exist: disp-1-1" in e for e in errs)
+    assert any("facsimile pars-1 has no la text for text_offset 0" in e for e in errs)
+    assert any("without sha256" in e for e in errs)
+    # Fixed rows pass cleanly.
+    work["facsimile"] = [
+        {"filename": "pg-019.jpg", "section_path": "pars-1/disp-1-1", "sequence": 0,
+         "text_offset": 0, "sha256": "a" * 64},
+    ]
+    assert fx.validate_rows(work, require_sha256=True) == []

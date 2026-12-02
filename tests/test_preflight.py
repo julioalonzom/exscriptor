@@ -387,6 +387,20 @@ def test_facsimile_start_gate_finds_a_section_filed_a_leaf_early():
     assert pf.gate_facsimile_start(m, ocr, "la") == []
 
 
+def test_preflight_facsimile_gate_catches_missing_sha256_and_bad_paths_and_missing_manifest(tmp_path):
+    from typer.testing import CliRunner
+    m = manifest()
+    m["works"][0]["facsimile"] = [
+        {"filename": "pg-001.jpg", "section_path": "q1", "sequence": 0, "page_label": "p. 1", "text_offset": 0},
+    ]
+    wd, path = make_work(tmp_path, m)
+    rep = pf.run(path, work_dir=wd)
+    fac_findings = rep["gates"]["facsimile"]["findings"]
+    assert any("without sha256" in f for f in fac_findings)
+    r = CliRunner().invoke(pf.app, [str(tmp_path / "missing.json")])
+    assert r.exit_code != 0 and "no such manifest" in (r.output + str(r.exception))
+
+
 def test_edit_batch_put_text_is_gated():
     def edit(content, expected_text_id=7, **extra):
         return {"title": "X", "summary": "Corrections.", "works": [{"slug": "w", "import_mode": "edit",
