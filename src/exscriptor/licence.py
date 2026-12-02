@@ -16,18 +16,26 @@ CODE = "CC-BY-4.0"
 URL = "https://creativecommons.org/licenses/by/4.0/"
 CREDIT = "Vetera Novis (veteranovis.org)"
 # A text under these bases is ours to license: made here from public-domain
-# material, or our own translation.
-OWN_BASES = {"public_domain_edition", "public_domain_life_70", "own_contribution"}
+# material, or our own translation. A third party's out-of-copyright text
+# (``public_domain_life_70``) is never ours: it keeps its own licence and
+# must declare ``metadata.schola_license_exempt``.
+OWN_BASES = {"public_domain_edition", "own_contribution"}
+THIRD_PARTY_PD_BASES = {"public_domain_life_70"}
 
 
 def problems(source: dict) -> list[str]:
-    if source.get("rights_basis") not in OWN_BASES:
+    basis = source.get("rights_basis")
+    if basis not in OWN_BASES and basis not in THIRD_PARTY_PD_BASES:
         return []
     if (source.get("metadata") or {}).get("schola_license_exempt"):
         return []
-    name = f"source {source.get('source_key')} ({source.get('rights_basis')})"
-    found = [f"{name}: a third party's text (a public-domain translation or edition taken as is) "
-             "keeps its own licence: say whose it is in metadata.schola_license_exempt. Otherwise:"]
+    name = f"source {source.get('source_key')} ({basis})"
+    if basis in THIRD_PARTY_PD_BASES:
+        return [
+            f"{name}: a third party's out-of-copyright text is not ours to license; "
+            "keep its own licence and say whose it is in metadata.schola_license_exempt"
+        ]
+    found: list[str] = []
     if source.get("license_code") != CODE or source.get("license_url") != URL:
         found.append(
             f"{name}: if we made this text it is {CODE}; set license_code "
@@ -36,7 +44,13 @@ def problems(source: dict) -> list[str]:
         )
     if CREDIT not in (source.get("attribution_text") or ""):
         found.append(f"{name}: if we made this text, attribution_text must credit {CREDIT!r}")
-    return found if len(found) > 1 else []
+    if not found:
+        return []
+    return [
+        f"{name}: a third party's text (a public-domain translation or edition taken as is) "
+        "keeps its own licence: say whose it is in metadata.schola_license_exempt. Otherwise:",
+        *found,
+    ]
 
 
 def manifest_problems(manifest: dict) -> list[str]:

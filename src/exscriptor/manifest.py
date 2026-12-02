@@ -63,10 +63,10 @@ import urllib.parse
 from pathlib import Path
 
 from exscriptor import https, licence, work_series
+from exscriptor.alignment import blocks
 from exscriptor.credentials import credential
 
 API = "https://api.scholathomistica.com"
-
 
 
 def house_titles(work_dir: Path):
@@ -80,16 +80,21 @@ def house_titles(work_dir: Path):
     rows = house.work_rows(house.default_map(), [p.read_text(encoding="utf-8") for p in pages])[0]
     flags = work_dir / "edition" / "EXPAND.json"
     allow_file = json.loads(flags.read_text(encoding="utf-8")).get("allow_file") if flags.exists() else None
-    allow = read_allow_file(work_dir / allow_file) if allow_file else set()
+    if allow_file:
+        allow_path = work_dir / allow_file
+        if not allow_path.is_file():
+            sys.exit(f"REFUSED: recorded allow-file {allow_path} does not exist (from {flags})")
+        allow = read_allow_file(allow_path)
+    else:
+        allow = set()
     return lambda t: house.fix_spacing(house.apply_spelling(t, rows, allow)[0])[0]
-
-def blocks(text: str) -> list[str]:
-    return [b.strip() for b in re.split(r"\n\s*\n+", text.strip()) if b.strip()]
 
 
 def locator(sec: dict, by_key: dict) -> str | None:
     s, e = sec.get("printed_start"), sec.get("printed_end")
-    if s is None or e is None:
+    if s is not None:
+        e = s if e is None else e
+    else:
         kids = [x for x in by_key.values() if x.get("parent") == sec["key"]]
         spans = [(locator_span(k, by_key)) for k in kids]
         spans = [x for x in spans if x[0] is not None]
@@ -226,7 +231,11 @@ def build(work_dir: Path, mode: str, languages: list[str] | None, keys: list[str
         sys.exit(1)
 
     pages = facsimile(work_dir)
-    if pages and mode == "create" and len(works) == 1:  # ponytail: one facsimile file per work dir; split it per work when a two-work dir needs scans
+    if pages and mode == "create":
+        if len(works) > 1:
+            print(f"REFUSED: {work_dir / 'facsimile-manifest.json'} cannot be carried on a "
+                  f"{len(works)}-work create batch; attach each work's facsimile separately")
+            sys.exit(1)
         works[0]["facsimile"] = pages
     if with_facsimile:
         # a facsimile replaces ALL the work's scans: it must file every leaf of the

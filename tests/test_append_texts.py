@@ -141,3 +141,32 @@ def test_a_latin_editors_note_translated_with_its_label_is_not_an_extra():
     numbered = ["Non enim definit.^[2. Editor's note: the print reads definiit.]"]
     assert at.structure_errors(numbered, ["Pues no define.^[Nota del editor: la impresión dice definiit.]"]) == []
     assert at.editor_notes("^[52. Editor's note: x] ^[Nota del editor: y] ^[note]") == 2
+
+
+def test_non_numeric_translation_files_are_refused(tmp_path):
+    tdir = tmp_path / "en"
+    tdir.mkdir()
+    (tdir / "notes.md").write_text("stray file")
+    r, out = run(tmp_path, {2: "*First* is.\n\nSecond ^[note]."})
+    assert r.exit_code != 0 and "notes.md" in str(r.exception) + r.output and not out.exists()
+
+
+def test_source_title_defaults_to_translation_of_work_or_live_source(tmp_path):
+    r, out = run(tmp_path, {2: "*First* is.\n\nSecond ^[note]."})
+    assert r.exit_code == 0, r.output
+    m = json.loads(out.read_text())
+    assert m["title"] == "X (en)"
+    assert m["sources"][0]["title"] == "English translation of X"
+    # Live source title matching source_key wins over the generated default.
+    snap = tmp_path / "work-live.json"
+    with_live = {**WORK, "sources": [{"source_key": "x-en", "title": "Existing Live Title"}]}
+    snap.write_text(json.dumps(with_live))
+    out2 = tmp_path / "m2.json"
+    r2 = CliRunner().invoke(at.app, [
+        str(snap), str(tmp_path / "en"), "--title-translations", str(tmp_path / "titles.json"),
+        "--source-key", "x-en", "--source-url", "https://veteranovis.org/x",
+        "--batch-slug", "x-en-v2", "--title", "X Part 2 (en)", "--attribution", CREDIT,
+        "--out", str(out2),
+    ])
+    assert r2.exit_code == 0, r2.output
+    assert json.loads(out2.read_text())["sources"][0]["title"] == "Existing Live Title"

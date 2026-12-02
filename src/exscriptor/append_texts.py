@@ -35,12 +35,9 @@ import typer
 from typing_extensions import Annotated
 
 from exscriptor import licence
+from exscriptor.alignment import blocks
 
 app = typer.Typer(add_completion=False)
-
-
-def blocks(content: str) -> list[str]:
-    return [b.strip() for b in re.split(r"\n\s*\n+", content.strip()) if b.strip()]
 
 
 def markdown_signature(text: str) -> dict[str, int]:
@@ -201,6 +198,8 @@ def main(
     attribution: Annotated[str, typer.Option(help="Must credit Vetera Novis for our own translation")],
     out: Annotated[Path, typer.Option()],
     language: Annotated[str, typer.Option()] = "en",
+    source_title: Annotated[Optional[str], typer.Option(
+        help="Title for the translation source record (defaults to live source title if present, else '<Language> translation of <work>')")] = None,
     translator_name: Annotated[Optional[str], typer.Option()] = None,
     format_reviews: Annotated[Optional[Path], typer.Option(help="Hash-bound reviews of italic-count differences")] = None,
     metadata: Annotated[Optional[Path], typer.Option(help="JSON merged into the source's metadata (provenance)")] = None,
@@ -212,10 +211,22 @@ def main(
     extra = json.loads(metadata.read_text(encoding="utf-8")) if metadata else {}
     if "schola_license_exempt" in extra:
         sys.exit("--metadata cannot exempt the licence: this builder stages our own translation")
-    texts = {int(p.stem): p.read_text(encoding="utf-8").strip()
-             for p in sorted(translations.glob("*.md")) if p.stem.isdigit()}
+    md_files = sorted(translations.glob("*.md"))
+    non_numeric = [p.name for p in md_files if not p.stem.isdigit()]
+    if non_numeric:
+        sys.exit(f"non-numeric translation files in {translations}: {non_numeric} (expected <section_id>.md)")
+    texts = {int(p.stem): p.read_text(encoding="utf-8").strip() for p in md_files}
+    live_title = next(
+        (src.get("title") for src in work.get("sources") or []
+         if src.get("source_key") == source_key and isinstance(src.get("title"), str) and src["title"].strip()),
+        None,
+    )
+    resolved_source_title = (
+        source_title.strip() if source_title and source_title.strip()
+        else live_title or f"{LANGUAGE_NAMES.get(language, language)} translation of {work['title']}"
+    )
     source = {
-        "source_key": source_key, "title": title, "source_url": source_url,
+        "source_key": source_key, "title": resolved_source_title, "source_url": source_url,
         "license_code": licence.CODE, "license_url": licence.URL, "rights_basis": "own_contribution",
         "attribution_text": attribution,
         # extra provenance first: it may add fields, never replace these or exempt the licence
