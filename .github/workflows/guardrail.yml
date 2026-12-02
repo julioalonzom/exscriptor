@@ -29,11 +29,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           ACTION: ${{ github.event.action }}
+          MAINTAINER: ${{ github.repository_owner }}
         run: |
-          approved=""
-          labels=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json labels -q '.labels[].name')
-          if [ "$ACTION" != "synchronize" ] && printf '%s\n' "$labels" | grep -qx maintainer-approved; then
-            approved="--approved"
+          args=(--maintainer "$MAINTAINER")
+          if [ "$ACTION" != "synchronize" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/events" --paginate --jq '.[]' > events.jsonl
+            args+=(--events events.jsonl)
           fi
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[]' \
-            | python3 scripts/guardrail.py $approved
+            | python3 scripts/guardrail.py "${args[@]}"

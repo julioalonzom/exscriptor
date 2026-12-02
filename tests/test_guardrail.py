@@ -62,3 +62,35 @@ def test_a_guardrail_waits_until_approved():
     assert run("--approved", files=[agents]).returncode == 0
     gone = run(files=[{"filename": "tests/test_alignment.py", "status": "removed"}])
     assert gone.returncode == 1 and "tests/test_alignment.py (removed)" in gone.stderr
+
+
+def test_guardrail_enforces_maintainer_actor_on_approval_label(tmp_path):
+    """Issue #30: a bot adding maintainer-approved is rejected; only the maintainer passes."""
+    agents = {"filename": "AGENTS.md", "status": "modified"}
+    bot_events = tmp_path / "bot.jsonl"
+    bot_events.write_text(json.dumps({
+        "event": "labeled",
+        "label": {"name": "maintainer-approved"},
+        "actor": {"login": "exscriptor-agent[bot]"},
+    }) + "\n")
+    res_bot = run("--events", str(bot_events), "--maintainer", "julioalonzom", files=[agents])
+    assert res_bot.returncode == 1 and "exscriptor-agent[bot]" in res_bot.stderr
+
+    # Bot added it, then removed, then maintainer added it -> PASS.
+    ok_events = tmp_path / "ok.jsonl"
+    ok_events.write_text("\n".join(json.dumps(e) for e in [
+        {"event": "labeled", "label": {"name": "maintainer-approved"}, "actor": {"login": "exscriptor-agent[bot]"}},
+        {"event": "unlabeled", "label": {"name": "maintainer-approved"}, "actor": {"login": "julioalonzom"}},
+        {"event": "labeled", "label": {"name": "maintainer-approved"}, "actor": {"login": "julioalonzom"}},
+    ]) + "\n")
+    res_ok = run("--events", str(ok_events), "--maintainer", "julioalonzom", files=[agents])
+    assert res_ok.returncode == 0 and "julioalonzom" in res_ok.stdout
+
+    # Maintainer removed it -> WAIT.
+    removed = tmp_path / "removed.jsonl"
+    removed.write_text("\n".join(json.dumps(e) for e in [
+        {"event": "labeled", "label": {"name": "maintainer-approved"}, "actor": {"login": "julioalonzom"}},
+        {"event": "unlabeled", "label": {"name": "maintainer-approved"}, "actor": {"login": "julioalonzom"}},
+    ]) + "\n")
+    res_rem = run("--events", str(removed), "--maintainer", "julioalonzom", files=[agents])
+    assert res_rem.returncode == 1 and "was removed" in res_rem.stderr
