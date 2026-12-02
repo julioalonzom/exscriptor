@@ -167,8 +167,28 @@ RESIDUE = {
 # A space before a mark of punctuation (« sine causa ; tum »). Latin only:
 # French sets a space before ; : ! ? by rule.
 SPACE_BEFORE = re.compile(r"(?<=[^\s\"'“‘«(\[{—–-])[ \t]+[,;:!?](?=\s|$)", re.M)
-HANDOFF = re.compile(r"\b(?:TODO|TBD|needs? (?:Julio|(?:human )?review)|for (?:Julio|the human)|"
-                     r"flagged for|left for a later|later pass|fix (?:it )?in the UI|spot-check)\b", re.I)
+HANDOFF = re.compile(
+    r"\b(?:TODO|TBD|needs? (?:(?:human|editorial|maintainer|\w+['’]s) )?review|"
+    r"for (?:the )?(?:human|editor|maintainer|reviewer)|"
+    r"flagged for|left for a later|later pass|fix (?:it )?in the UI|spot-check)\b",
+    re.I,
+)
+_ROMAN_FULL = re.compile(r"^M{0,4}(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$")
+_ROMAN_TOKEN = re.compile(r"\b[IVXLCDMivxlcdm]{2,}\b")
+
+
+def _mixed_case_romans(text: str) -> list[tuple[int, int]]:
+    """Roman numerals in mixed case (`xvI`, `vIII`, `XLIv`): OCR small-caps debris
+    also flagged by the platform's mechanical screen. Capitalised words (`Mix`, `Vi`, `Ii`)
+    are skipped."""
+    spans = []
+    for m in _ROMAN_TOKEN.finditer(text):
+        word = m.group(0)
+        if word.isupper() or word.islower() or (word[0].isupper() and word[1:].islower()):
+            continue
+        if _ROMAN_FULL.match(word.upper()):
+            spans.append(m.span())
+    return spans
 FOOTNOTE = re.compile(r"\^\[")
 # The one note allowed in one language only (schola-translate, "Footnotes"):
 # parity counts the print's apparatus, not the editor's. Editor's notes are
@@ -226,6 +246,11 @@ def gate_residue(manifest) -> list[str]:
                     out.append(f"{key} [{lang}]: {n} × {label} near {text[max(0, m.start() - 30):m.end() + 30]!r}")
             for kind, at in note_defects(content):
                 out.append(f"{key} [{lang}]: {kind} inline note near {content[max(0, at - 30):at + 50]!r}")
+            romans = _mixed_case_romans(content)
+            if romans:
+                s0, e0 = romans[0]
+                out.append(f"{key} [{lang}]: {len(romans)} × mixed-case roman numeral near "
+                           f"{content[max(0, s0 - 25):e0 + 25]!r}")
     if isinstance(manifest, dict):
         for field in ("title", "summary"):
             v = manifest.get(field)
@@ -269,7 +294,7 @@ def identifier_findings(node, where="") -> list[str]:
 # next, an inventory of what else the platform holds, a count of tomes. The description describes
 # the work; the bio describes the person. Nobody comes back to edit them: the flag is_complete stayed
 # false on a finished part, and a bio said its author had no works here the week one was staged
-# (Julio, 2026-11-23). Only the prose fields are read, never a text: a quoted author may say anything.
+# Only the prose fields are read, never a text: a quoted author may say anything.
 STALE_PROSE = (
     (r"\btranslations? (?:will )?follow", "a promise about translations to come"),
     (r"\bwill be (?:added|published|translated|completed|staged)\b", "a promise about the future"),
@@ -364,6 +389,22 @@ def gate_quotes(manifest) -> list[str]:
     return out
 
 
+def _parent_keys(manifest) -> set[str]:
+    """Section keys (qualified as in ``sections_by_key``) that have child sections."""
+    works = manifest.get("works") if isinstance(manifest, dict) else None
+    if not isinstance(works, list):
+        return set()
+    multi = len(works) > 1
+    out: set[str] = set()
+    for w in works:
+        slug = w.get("slug") or ""
+        for s in w.get("sections") or []:
+            pk = s.get("parent_key")
+            if pk:
+                out.add(f"{slug}/{pk}" if multi else pk)
+    return out
+
+
 def gate_seams(manifest, sources: list[dict] = ()) -> list[str]:
     """Paragraphs cut mid-sentence. ``sources``: the live texts a translation
     batch is read against (``--source``). Their languages the batch does not
@@ -371,24 +412,30 @@ def gate_seams(manifest, sources: list[dict] = ()) -> list[str]:
     cut source mirrors the cut, and the finding must name the source, which
     is corrected live first (an ``edit`` batch), then the translation."""
     secs = sections_by_key(manifest)
+    parents = _parent_keys(manifest)
+    for doc in sources:
+        parents |= _parent_keys(doc)
     out = []
     for key, langs in secs.items():
         for lang, content in langs.items():
-            out += _seam_findings(key, lang, content)
+            out += _seam_findings(key, lang, content, has_children=key in parents)
     seen = {(k, l) for k, langs in secs.items() for l in langs}
     for doc in sources:
         for key, langs in sections_by_key(doc).items():
             for lang, content in langs.items() if key in secs else ():
                 if (key, lang) not in seen:
                     seen.add((key, lang))
-                    out += _seam_findings(key, f"{lang}, source", content)
+                    out += _seam_findings(key, f"{lang}, source", content, has_children=key in parents)
     return out
 
 
-def _seam_findings(key: str, lang: str, content: str) -> list[str]:
-    return [f"{key} [{lang}] block {idx + 1}: {kind}: {snip[:90]!r}"
-            for check in (seams.seam_violations, seams.note_violations)
-            for idx, kind, snip in check(content)]
+def _seam_findings(key: str, lang: str, content: str, *, has_children: bool = False) -> list[str]:
+    return (
+        [f"{key} [{lang}] block {idx + 1}: {kind}: {snip[:90]!r}"
+         for idx, kind, snip in seams.seam_violations(content, has_children=has_children)]
+        + [f"{key} [{lang}] block {idx + 1}: {kind}: {snip[:90]!r}"
+           for idx, kind, snip in seams.note_violations(content)]
+    )
 
 
 def parity(langs: dict[str, str]) -> list[str]:
@@ -722,7 +769,7 @@ TITLE_PAGE = re.compile(r"(titulus|title[- ]?page|frontispi\w*)", re.I)
 
 
 def gate_title_page(manifest) -> list[str]:
-    """The title page is front matter, not the work's body (Julio, 2026-10-30)."""
+    """The title page is front matter, not the work's body."""
     out = []
     for w in manifest.get("works") or []:
         for s in w.get("sections") or []:
@@ -924,8 +971,9 @@ def gate_guillemets(manifest) -> list[str]:
                 try:
                     english_quotes(t.get("content") or "")
                 except ValueError as e:
-                    out.append(f"{s.get('section_key')} [{t.get('language')}]: {str(e).split(':')[0]}: drop the "
-                               "line-start repetition marks in the page files (diplomatic §5), or place a lost one")
+                    out.append(f"{s.get('section_key')} [{t.get('language')}]: {str(e).split(':')[0]}: drop "
+                               "line-start repetition marks in the page files (diplomatic §5), close a lost mark, "
+                               "or waive a print-omitted closer in preflight-waivers.json with scan evidence")
     return out
 
 
@@ -1489,7 +1537,9 @@ def gate_facsimile_start(manifest, ocr: dict[str, str] | None, language: str = "
         return []
     if ocr is None:
         return ["facsimile rows but no leaf OCR to check section starts against "
-                "(<work>/tmp/facsimile-ocr.json, or --leaf-ocr)"]
+                "(<work>/tmp/facsimile-ocr.json, or --leaf-ocr). Generate it with: "
+                "python3 -m exscriptor.shared ocr <work>/pages/*.jpg --engine tesseract "
+                "--out <work>/tmp/facsimile-ocr.json (add --columns 2 for two-column prints)"]
     cols: dict[str, list] = defaultdict(list)
     for k, v in ocr.items():
         m = re.match(r"(.*?)(?:-c(\d+))?$", IMAGE_EXT.sub("", k))
@@ -1727,6 +1777,8 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
                        "preflight-waivers.json with 'blind read: <its reading>' in the reason (requires two "
                        "distinct recorded blind reads in tmp/**/readings.jsonl or qa-reports/blind-readings.jsonl)"
                        for w, near in lexicon.near_misses(found, lex)]
+    works_list = manifest.get("works") if isinstance(manifest, dict) else []
+    edit_only = bool(works_list) and all(w.get("import_mode") == "edit" for w in works_list)
     findings = {
         "residue": gate_residue(manifest),
         "metadata": gate_metadata(manifest),
@@ -1750,10 +1802,12 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         "guillemets": gate_guillemets(manifest),
         "structure": gate_structure(manifest),
         "revision": gate_revision(manifest_path, raw, work_dir),
-        "long-s": gate_long_s(work_dir) + gate_long_s_decisions(work_dir, lex),
-        "long-s-witness": gate_long_s_witness(work_dir, lex),
-        "long-s-swap": gate_long_s_swap(work_dir, lex, [r for p in ledgers if Path(p).exists() for r in ledger.load(Path(p))]),
-        "omission": gate_omission(work_dir, lex),
+        # An edit-only batch patches live sections directly and must not be blocked on
+        # untouched work-wide diplomatic/decisions debt (#39).
+        "long-s": [] if edit_only else gate_long_s(work_dir) + gate_long_s_decisions(work_dir, lex),
+        "long-s-witness": [] if edit_only else gate_long_s_witness(work_dir, lex),
+        "long-s-swap": [] if edit_only else gate_long_s_swap(work_dir, lex, [r for p in ledgers if Path(p).exists() for r in ledger.load(Path(p))]),
+        "omission": [] if edit_only else gate_omission(work_dir, lex),
         "misreadings": misreadings + unreconciled_sites(
             site_reading_files(work_dir), [t for label, t in manifest_units(manifest, "la") if label.startswith("text:")],
             site_pages(work_dir), {p.stem: p.read_text(encoding="utf-8") for p in (work_dir / "diplomatic").glob("*.md")}

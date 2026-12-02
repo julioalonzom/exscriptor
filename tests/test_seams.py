@@ -172,6 +172,18 @@ def test_malformed_table_does_not_hide_incomplete_prose():
     assert seams.seam_violations(text)
 
 
+def test_parent_transitional_lead_in_ending_with_comma_or_colon_passes():
+    lead_comma = "Differt poena damnatorum a purgatorii poena. His praemissis,"
+    lead_colon = "Sequuntur quaestiones:"
+    # Without children, both are unfinished tails.
+    assert any(kind == "TAIL-TERMINAL" for _, kind, _ in seams.seam_violations(lead_comma))
+    assert any(kind == "TAIL-TERMINAL" for _, kind, _ in seams.seam_violations(lead_colon))
+    # With children, transitional lead-ins ending in ',' or ':' pass, while a bare cut still fails.
+    assert seams.seam_violations(lead_comma, has_children=True) == []
+    assert seams.seam_violations(lead_colon, has_children=True) == []
+    assert any(kind == "TAIL-TERMINAL" for _, kind, _ in seams.seam_violations("His praemissis", has_children=True))
+
+
 def test_markdown_table_with_lowercase_cells_is_not_lowercase_prose():
     text = 'Figura sequitur.\n\n| a | b |\n|---|---|\n| c | d |\n\nConclusio sequitur.'
     assert seams.seam_violations(text) == []

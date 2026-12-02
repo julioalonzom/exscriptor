@@ -50,10 +50,81 @@ def test_latin_only_clean_manifest_passes_and_binds_hash(tmp_path):
 
 def test_each_gate_catches_its_defect(tmp_path):
     bad = manifest(la="Primum ⟦?⟧ argumentum est quòd hoc.^[1. Arist.]\n\nsecundum sic procedit",
-                   summary="Some sites need Julio's review.")
+                   summary="Some sites need human review.")
     rep = pf.run(make_work(tmp_path, bad)[1], work_dir=tmp_path / "work")
     failed = {g for g, v in rep["gates"].items() if not v["passed"]}
     assert {"residue", "orthography", "seams", "alignment"} <= failed
+
+
+def test_handoff_is_role_neutral_and_mixed_case_romans_are_caught(tmp_path):
+    m = manifest(la="Caput vIII et lib. XLIv.", en=None,
+                 summary="Left for the maintainer.")
+    findings = pf.gate_residue(m)
+    assert any("2 × mixed-case roman numeral" in f and "vIII" in f for f in findings)
+    assert any("hands work to a person" in f for f in findings)
+    assert pf._mixed_case_romans("Mix et Vi et Ii et VIII et viii manent.") == []
+
+
+def test_parent_section_lead_in_passes_seams_gate_while_leaf_fails():
+    m = {
+        "works": [{
+            "slug": "w",
+            "sections": [
+                {"section_key": "caput-8", "parent_key": None, "slug": "caput-8",
+                 "texts": [{"language": "la", "content": "Respondeo. His praemissis,"}]},
+                {"section_key": "caput-8-p1", "parent_key": "caput-8", "slug": "paragraphus-1",
+                 "texts": [{"language": "la", "content": "Primum argumentum solvitur."}]},
+            ],
+        }],
+    }
+    assert pf.gate_seams(m) == []
+    # Without the child section, the trailing comma is still caught.
+    m["works"][0]["sections"] = m["works"][0]["sections"][:1]
+    assert any("TAIL-TERMINAL" in f for f in pf.gate_seams(m))
+
+
+def test_edit_batch_is_not_blocked_by_work_wide_long_s_debt(tmp_path):
+    """Issue #39: an edit-only batch patches live sections and must not be blocked on
+    untouched diplomatic pages or legacy decisions.tsv rows."""
+    wd = tmp_path / "work"
+    (wd / "diplomatic").mkdir(parents=True)
+    (wd / "manifests").mkdir()
+    (wd / "work.json").write_text(json.dumps({
+        "page_files": {"print": "old", "dir": "diplomatic"},
+        "pages": {"first": 1, "last": 1},
+    }))
+    # Untouched diplomatic page with all-s (would normally fail gate_long_s_decisions without lexicon)
+    (wd / "diplomatic" / "pg-001.md").write_text("Hoc eſt textus qui habet multos defectus.\n")
+    edit_manifest = {
+        "title": "Fix typo",
+        "summary": "Correct one word.",
+        "works": [{
+            "slug": "w",
+            "import_mode": "edit",
+            "operations": [{
+                "op": "put_text",
+                "section_id": 12,
+                "language": "la",
+                "content": "Textus emendatus est.",
+                "expected_text_id": 7,
+            }],
+        }],
+    }
+    mp = wd / "manifests" / "fix-v1.json"
+    mp.write_text(json.dumps(edit_manifest))
+    rep = pf.run(mp, work_dir=wd)
+    assert rep["gates"]["long-s"]["passed"]
+    assert rep["gates"]["long-s-witness"]["passed"]
+    assert rep["gates"]["long-s-swap"]["passed"]
+    assert rep["gates"]["omission"]["passed"]
+    assert rep["passed"]
+
+
+def test_facsimile_start_missing_ocr_names_public_shared_ocr_command():
+    m = manifest(en=None)
+    m["works"][0]["facsimile"] = [{"filename": "pg-1.jpg", "section_path": "q1", "sequence": 0, "text_offset": 0}]
+    found = pf.gate_facsimile_start(m, None)
+    assert len(found) == 1 and "exscriptor.shared ocr" in found[0] and "--engine tesseract" in found[0]
 
 
 def test_parity_and_alignment_gate(tmp_path):
