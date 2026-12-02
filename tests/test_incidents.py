@@ -45,3 +45,24 @@ def test_cluster_ranks_cross_work_patterns_first(tmp_path):
     cl = inc.cluster(inc.read(a) + inc.read(b))
     assert cl[0]["works"] == ["a", "b"] and cl[0]["count"] == 2
     assert cl[1]["count"] == 2 and cl[1]["works"] == ["a"]
+
+
+def test_cluster_tolerates_rows_missing_id(tmp_path):
+    p = tmp_path / "w" / "papercuts.jsonl"
+    p.parent.mkdir(parents=True)
+    p.write_text('{"kind": "tool-error", "what": "missing id row", "status": "open"}\n')
+    cl = inc.cluster(inc.read(p))
+    assert len(cl) == 1 and cl[0]["ids"] == ["(missing-id)"]
+
+
+def test_concurrent_add_mints_unique_ids(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    p = tmp_path / "papercuts.jsonl"
+
+    def add_one(i: int) -> str:
+        return inc.add(p, {"kind": "tool-error", "what": f"item {i}"})["id"]
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        ids = list(pool.map(add_one, range(16)))
+    assert len(set(ids)) == 16
+    assert len(inc.read(p)) == 16

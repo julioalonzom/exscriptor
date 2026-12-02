@@ -33,10 +33,15 @@ def ssl_context() -> ssl.SSLContext:
     for path in SYSTEM_BUNDLES:
         if os.path.exists(path):
             try:
-                return ssl.create_default_context(cafile=path)
-            except ssl.SSLError:
+                candidate = ssl.create_default_context(cafile=path)
+            except (ssl.SSLError, OSError):
                 continue  # present but unloadable: try the next
-    return ctx
+            if candidate.cert_store_stats().get("x509_ca"):
+                return candidate
+    raise RuntimeError(
+        "No usable CA certificate store found (default store is empty and none of "
+        f"{', '.join(SYSTEM_BUNDLES)} loaded any CA certificates)."
+    )
 
 
 def urlopen(request: urllib.request.Request | str, timeout: float = 120):
