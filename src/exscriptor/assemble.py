@@ -939,6 +939,7 @@ def main(
     unnumbered_author_notes: Annotated[bool, typer.Option(help="Preserve leading citation numerals; renumber only editor notes")] = False,
     no_wrap_check: Annotated[bool, typer.Option(help="Skip the hard-wrap check (verse, tables)")] = False,
     join_decisions: Annotated[Path | None, typer.Option(help="Hash-bound scan join decisions; refuse unadjudicated declared mismatches")] = None,
+    record_name: Annotated[str, typer.Option("--record", help="Assembly record filename under out_dir (default: ASSEMBLY.json)")] = "ASSEMBLY.json",
 ):
     """Assemble page files into section texts; refuse on any seam or shape defect."""
     first, last = parse_range(range_)
@@ -1002,14 +1003,12 @@ def main(
         "report": result.report,
         "drop_layers": list(drop_layer or ()),
     }
-    if skipped:
-        record["skipped_pages"] = sorted(skipped)
     if result.truncated_tail:
         record["truncated_tail"] = result.truncated_tail
     if join_decisions is not None:
         record["join_decisions"] = decisions
-    (out_dir / "ASSEMBLY.json").write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n",
-                                           encoding="utf-8")
+    (out_dir / record_name).write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n",
+                                       encoding="utf-8")
     words = sum(s["words"] for s in record["sections"].values())
     print(f"assembled {len(result.pages)} pages -> {len(result.sections)} section(s), {words} words -> {out_dir}")
     if skipped:

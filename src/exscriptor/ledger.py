@@ -85,7 +85,7 @@ from typing_extensions import Annotated
 from exscriptor.orthography_screen import drop_editorial_notes
 
 CATEGORIES = {"omission", "addition", "transposition", "misreading", "normalization",
-              "structure", "translation"}
+              "punctuation", "structure", "translation"}
 VERDICTS = {"open", "corrected", "retained", "editorial-note", "withdrawn"}
 RUNGS = {"context", "grammar", "parallel", "witness", "ocr", "scan"}
 CATEGORY_ALIASES = {

@@ -271,3 +271,10 @@ def test_a_removed_stray_mark_is_a_corrected_row_with_no_final_only_when_deleted
     assert any("needs final" in e for e in errs)
     assert lg.validate([row(verdict="corrected", final="", deleted=True, rung="scan",
                             evidence="speck before the o")]) == []
+
+
+def test_ledger_accepts_punctuation_category():
+    """Punctuation corrections on approved Latin text are a valid ledger category."""
+    assert lg.validate([row(category="punctuation", verdict="corrected",
+                            quoted="est, enim", final="est enim",
+                            rung="scan", evidence="print has no comma")]) == []
