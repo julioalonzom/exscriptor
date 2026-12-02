@@ -314,6 +314,29 @@ what looks wrong without editing it.
 
 Done when every row is closed and every changed block is re-translated.
 
+## Empirical blind spot-check (before staging)
+
+Deterministic screens cannot catch fluent optical errors that remain valid
+Latin (such as `fit`/`sit` or `fine`/`sine` in old prints, or a dropped
+column). Before staging a newly transcribed work, run a hash-seeded random
+blind spot-check against the raw page images:
+
+```bash
+python3 -m exscriptor.spotcheck sample <work> --count 12
+# Give ONLY <work>/spotcheck/tasks.jsonl and the page images to a fresh blind
+# vision reader (never show it diplomatic/ or edition/); it writes readings to
+# <work>/spotcheck/readings.jsonl ({id, image_sha256, reading, reader}).
+python3 -m exscriptor.spotcheck grade <work>
+```
+
+`sample` seeds its stratified pick from the SHA-256 of the page files (so it
+cannot be pre-gamed, and any edit invalidates a stale run) and reserves slots
+for `fit`/`sit`/`fine`/`sine` traps. `grade` scores content WER strictly on
+the unseen words after each 2-word locator, verifies every `image_sha256`,
+and flags any `f`/`ſ` swap even under the 2% WER cap. `exscriptor.preflight`
+enforces `spot-check` automatically whenever `<work>/spotcheck/` exists (or
+`--require-spot-check` / `work.json` `"spot_check": true` is set).
+
 ## Closing
 
 QA is finished when all three hold:

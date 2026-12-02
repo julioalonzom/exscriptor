@@ -1372,3 +1372,37 @@ def test_preflight_facsimile_coverage_gate_catches_unfiled_middle_leaf(tmp_path)
     (wd / "edition").mkdir(exist_ok=True)
     (wd / "edition" / "pg-011.md").write_text("<!-- blank -->\n")
     assert pf.run(path, work_dir=wd)["gates"]["facsimile-coverage"]["passed"]
+
+
+def test_preflight_spot_check_gate_enforces_blind_verification(tmp_path):
+    from exscriptor import spotcheck as sc
+
+    wd, path = make_work(tmp_path, manifest(en=None))
+    (wd / "edition").mkdir(exist_ok=True)
+    (wd / "pages").mkdir(exist_ok=True)
+    words = " ".join(f"verbum{chr(97 + i % 26)}{chr(97 + i // 26)}" for i in range(30))
+    (wd / "edition" / "pg-001.md").write_text(words + ".\n<!-- notes: joins-next: para -->\n")
+    (wd / "pages" / "pg-001.jpg").write_bytes(b"scan-1")
+
+    # Without spotcheck/ and not required -> passes with info reminder
+    rep_opt = pf.run(path, work_dir=wd)
+    assert rep_opt["gates"]["spot-check"]["passed"]
+    assert "not run" in rep_opt["info"]["spot-check"]
+
+    # Required via flag or work.json -> fails until spotcheck is sampled and graded
+    rep_req = pf.run(path, work_dir=wd, require_spot_check=True)
+    assert not rep_req["gates"]["spot-check"]["passed"]
+
+    # Sample without blind readings -> spotcheck/ exists, so preflight fails automatically
+    sm = sc.sample(wd, count=1, words_per_sample=12)
+    assert not pf.run(path, work_dir=wd)["gates"]["spot-check"]["passed"]
+
+    # Supply valid blind reading -> passes with empirical WER in info
+    t0 = sm["tasks"][0]
+    (wd / "spotcheck" / "readings.jsonl").write_text(json.dumps({
+        "id": t0["id"], "image_sha256": t0["image_sha256"],
+        "reading": t0["expected"], "reader": "blind-checker",
+    }) + "\n")
+    rep_ok = pf.run(path, work_dir=wd, require_spot_check=True)
+    assert rep_ok["gates"]["spot-check"]["passed"]
+    assert "PASSED (0.00% WER" in rep_ok["info"]["spot-check"]
