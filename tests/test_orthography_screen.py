@@ -116,3 +116,9 @@ def test_an_editors_note_closing_a_footnote_is_english_not_latin():
     text = "ad obiecta^[Cf. num. X, XIV. [Editor's note: faded; Scotus's objections stand at num. X.]] iam"
     assert not failing(screen_text(text))
     assert failing(screen_text("ad obiecta^[Cf. num. X.] objectiones"))
+
+
+def test_uppercase_ae_oe_digraphs_before_lowercase_fail_but_all_caps_and_allow_pass():
+    res = failing(screen_text("AEternitatem et OEcumenii dicunt AETERNITAS et Aeternitatem."))
+    assert res == {"caps-digraph": {"AEternitatem": 1, "OEcumenii": 1}}
+    assert failing(screen_text("AEternitatem", allow={"AEternitatem"})) == {}

@@ -262,7 +262,7 @@ def _attribution_line(prev: str, b: str) -> bool:
             and len(b.split()) <= 6 and b.endswith("."))
 
 
-def seam_violations(text: str):
+def seam_violations(text: str, *, has_children: bool = False):
     blocks = [x.strip() for x in text.split("\n\n")
               if x.strip() and not x.strip().startswith("^[")]
     out = []
@@ -290,7 +290,8 @@ def seam_violations(text: str):
                     and not _LIST.match(nxt) and not _heading(nxt) and not _markdown_table(nxt) \
                     and not _QUOTE_OPEN.match(nxt) and not _TERM_OPEN.match(nxt) and not _CITE_OPEN.match(nxt):
                 out.append((i, "PAIR-SEAM", f"{b[-40:]} || {nxt[:40]}"))
-    # 3) tail-terminal: the last block must end a sentence (unless heading/list)
+    # 3) tail-terminal: the last block must end a sentence (unless heading/list,
+    #    or a parent section's transitional lead-in ending in ':' or ',' before its first child)
     if blocks:
         last = blocks[-1]
         if not _LIST.match(last) and not _heading(last) and not _markdown_table(last):
@@ -300,7 +301,7 @@ def seam_violations(text: str):
             if strip.endswith("-"):
                 out.append((len(blocks) - 1, "TAIL-TERMINAL",
                             f"ends with hyphen: {strip[-60:]}"))
-            elif not _TERMINAL.search(strip):
+            elif not _TERMINAL.search(strip) and not (has_children and re.search(r"[:,][\"'”’»\)\]]*$", strip)):
                 out.append((len(blocks) - 1, "TAIL-TERMINAL",
                             f"no sentence-terminal: {strip[-60:]}"))
     return out

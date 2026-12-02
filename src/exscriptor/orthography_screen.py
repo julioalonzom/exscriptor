@@ -186,6 +186,8 @@ def screen_text(text: str, allow: set[str] | None = None) -> dict[str, Counter]:
                 hit("caps-v", word)
         if re.search(r"[qQ]v", word):
             hit("qv", word)
+        if re.fullmatch(r"(?:AE|OE)[a-z]{2,}", word):
+            hit("caps-digraph", word)
     return out
 
 
