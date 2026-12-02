@@ -18,6 +18,7 @@ import argparse
 import base64
 import json
 import os
+import ssl
 import subprocess
 import sys
 import time
@@ -60,6 +61,19 @@ def load_config(path: Path) -> tuple[str, str, Path]:
     return app_id, inst_id, key_path
 
 
+def ssl_context() -> ssl.SSLContext:
+    """Return an SSLContext with a working CA bundle on macOS Python.org installs."""
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        pass
+    for ca in ("/etc/ssl/cert.pem", "/etc/ssl/certs/ca-certificates.crt"):
+        if Path(ca).is_file():
+            return ssl.create_default_context(cafile=ca)
+    return ssl.create_default_context()
+
+
 def fetch_installation_token(app_id: str, installation_id: str, private_key_path: Path) -> str:
     token_jwt = build_jwt(app_id, private_key_path)
     req = urllib.request.Request(
@@ -73,7 +87,7 @@ def fetch_installation_token(app_id: str, installation_id: str, private_key_path
             "User-Agent": "exscriptor-app-token",
         },
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with urllib.request.urlopen(req, timeout=30, context=ssl_context()) as resp:
         body = json.loads(resp.read().decode("utf-8"))
     tok = body.get("token")
     if not tok:

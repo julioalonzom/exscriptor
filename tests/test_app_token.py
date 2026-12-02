@@ -44,3 +44,8 @@ def test_build_jwt_signs_verifiable_rs256_token_and_loads_config(tmp_path):
         capture_output=True,
     )
     assert verify.returncode == 0, verify.stderr.decode(errors="replace")
+
+
+def test_ssl_context_loads_ca_certs():
+    ctx = app_token.ssl_context()
+    assert ctx.cert_store_stats()["x509_ca"] > 0
