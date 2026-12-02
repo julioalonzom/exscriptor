@@ -104,7 +104,7 @@ from pathlib import Path
 import typer
 from typing_extensions import Annotated
 
-from exscriptor import alignment, facsimile, house, ledger, lexicon, release, seams, work_series
+from exscriptor import alignment, facsimile, house, ledger, lexicon, release, seams, spotcheck, work_series
 from exscriptor.check_markers import NOTE_CUT, note_defects
 from exscriptor.orthography_screen import failing, manifest_units, read_allow_file, screen_text
 
@@ -1836,10 +1836,28 @@ def _leaf_ocr(path: Path) -> dict[str, str] | None:
     return {k: v if isinstance(v, str) else "\n".join(l[0] for l in v) for k, v in data.items()}
 
 
+def _work_spot_check_config(work_dir: Path) -> tuple[bool, float]:
+    """Read optional ``spot_check`` policy from ``work.json``."""
+    cfg_path = work_dir / "work.json"
+    if not cfg_path.is_file():
+        return False, spotcheck.DEFAULT_MAX_WER
+    try:
+        sc = json.loads(cfg_path.read_text(encoding="utf-8")).get("spot_check")
+    except (OSError, ValueError):
+        return False, spotcheck.DEFAULT_MAX_WER
+    if isinstance(sc, bool):
+        return sc, spotcheck.DEFAULT_MAX_WER
+    if isinstance(sc, dict):
+        return bool(sc.get("required", False)), float(sc.get("max_wer", spotcheck.DEFAULT_MAX_WER))
+    return False, spotcheck.DEFAULT_MAX_WER
+
+
 def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         sources: list[Path] = (), ledgers: list[Path] = (), lexicon_path: Path | None = None,
         source_flow: list[Path] = (), source_language: str = "la",
-        companions: list[Path] = (), leaf_ocr: Path | None = None) -> dict:
+        companions: list[Path] = (), leaf_ocr: Path | None = None,
+        require_spot_check: bool = False,
+        spot_check_max_wer: float | None = None) -> dict:
     raw = manifest_path.read_bytes()
     manifest = json.loads(raw.decode("utf-8"))
     others = [json.loads(Path(p).read_text(encoding="utf-8")) for p in companions]
@@ -1871,6 +1889,15 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
                        for w, near in lexicon.near_misses(found, lex)]
     works_list = manifest.get("works") if isinstance(manifest, dict) else []
     edit_only = bool(works_list) and all(w.get("import_mode") == "edit" for w in works_list)
+    sc_req_cfg, sc_wer_cfg = _work_spot_check_config(work_dir)
+    sc_require = require_spot_check or sc_req_cfg
+    sc_max_wer = spot_check_max_wer if spot_check_max_wer is not None else sc_wer_cfg
+    if edit_only:
+        spot_check_findings, spot_check_info = [], ""
+    else:
+        spot_check_findings, spot_check_info = spotcheck.findings_for_preflight(
+            work_dir, require=sc_require, max_wer=sc_max_wer
+        )
     findings = {
         "residue": gate_residue(manifest),
         "metadata": gate_metadata(manifest),
@@ -1914,6 +1941,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
                                                 source_language),
         "print-reads": gate_print_reads(manifest, src_docs),
         "translation-avoid": gate_translation_avoid(manifest, read_avoid(work_dir / "translation-avoid.tsv")),
+        "spot-check": spot_check_findings,
         "ledger": gate_ledger(manifest, ledgers, ledger.read_layer(str(work_dir / "diplomatic" / "*.md"))),
     }
     readings = site_readings(site_reading_files(work_dir))
@@ -1960,6 +1988,8 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
     info = {"spelling-map": {"path": str(map_path), "sha": house.map_hash(map_path)}}
     if oov_info:
         info["oov"] = oov_info
+    if spot_check_info:
+        info["spot-check"] = spot_check_info
     if ws_pair[1]:
         info["work-series-offline"] = ws_pair[1]
     return {
@@ -2077,6 +2107,8 @@ def scan(work_dir: Path, *, source_language: str = "la", lexicon_path: Path | No
     allow = read_allow_file(work_dir / "orthography-allow.txt") if (work_dir / "orthography-allow.txt").exists() else set()
     spelling = house.work_rows(house.default_map(), [t for _, t in manifest_units(synthetic, source_language)])[0]
     ledgers = [work_dir / "ledger.jsonl"] if (work_dir / "ledger.jsonl").is_file() else []
+    sc_req_cfg, sc_wer_cfg = _work_spot_check_config(work_dir)
+    sc_findings, _ = spotcheck.findings_for_preflight(work_dir, require=sc_req_cfg, max_wer=sc_wer_cfg)
     checked = {
         "residue": gate_residue(synthetic),
         "orthography": gate_orthography(synthetic, allow, source_language),
@@ -2086,6 +2118,7 @@ def scan(work_dir: Path, *, source_language: str = "la", lexicon_path: Path | No
         "parity": gate_parity(synthetic),
         "duplicates": gate_duplicates(synthetic),
         "duplicate-pages": duplicate_pages(work_dir),
+        "spot-check": sc_findings,
         "guillemets": gate_guillemets(synthetic),
         "ledger": gate_ledger(synthetic, ledgers, ledger.read_layer(str(work_dir / "diplomatic" / "*.md"))),
     }
@@ -2118,6 +2151,8 @@ def main(
     leaf_ocr: Annotated[Path | None, typer.Option(help="OCR of the facsimile leaves, {filename: text} (default <work>/tmp/facsimile-ocr.json)")] = None,
     scan_mode: Annotated[bool, typer.Option("--scan", help="Read-only scan of a workspace dir without building or staging a manifest")] = False,
     as_json: Annotated[bool, typer.Option("--json", help="Print JSON report (used with --scan)")] = False,
+    require_spot_check: Annotated[bool, typer.Option("--require-spot-check", help="Require a passing random blind spotcheck before staging")] = False,
+    spot_check_max_wer: Annotated[float | None, typer.Option("--spot-check-max-wer", help="Max allowed blind spotcheck WER (default 0.02)")] = None,
 ):
     """Run every pre-staging gate; write the hash-bound report."""
     if scan_mode:
@@ -2146,7 +2181,8 @@ def main(
     rep = run(manifest, work_dir=wd, alignment_report=alignment_report, sources=source or [],
               ledgers=ledger_path or [], lexicon_path=lexicon_path,
               source_flow=source_flow or [], source_language=source_language,
-              companions=companion or [], leaf_ocr=leaf_ocr)
+              companions=companion or [], leaf_ocr=leaf_ocr,
+              require_spot_check=require_spot_check, spot_check_max_wer=spot_check_max_wer)
     out = report_path(manifest)
     out.write_text(json.dumps(rep, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     for gate, g in rep["gates"].items():
@@ -2167,6 +2203,8 @@ def main(
         o = rep["info"]["oov"]
         print(f"  info oov          refused: {o['refused']}" if "refused" in o else
               f"  info oov          {o['forms']} forms / {o['tokens']} tokens unknown to the lexicon")
+    if "spot-check" in rep["info"]:
+        print(f"  info spot-check   {rep['info']['spot-check']}")
     for name, items in (rep.get("advisories") or {}).items():
         print(f"  warn {name:12s} {len(items)} to review (not a failure)")
         for f in items[:12]:
