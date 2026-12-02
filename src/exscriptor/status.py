@@ -56,14 +56,69 @@ from exscriptor import ledger as lg
 from exscriptor import preflight
 
 
-def _pages(d: Path, pattern: str, first: int, last: int) -> tuple[int, list[int]]:
+def _excluded_pages(pages_cfg: dict, first: int, last: int, extra: list[int] | None = None) -> set[int]:
+    """Explicitly excluded / blank leaf numbers inside ``first..last``."""
+    out: set[int] = {n for n in (extra or []) if isinstance(n, int) and first <= n <= last}
+    for key in ("exclude", "excluded", "blank", "blank_pdf", "excluded_contents_pdf", "title_leaf_pdf"):
+        val = pages_cfg.get(key)
+        if not isinstance(val, list):
+            continue
+        for item in val:
+            if isinstance(item, int) and first <= item <= last:
+                out.add(item)
+            elif isinstance(item, list) and len(item) == 2 and all(isinstance(x, int) for x in item):
+                a, b = max(first, item[0]), min(last, item[1])
+                out.update(range(a, b + 1))
+    return out
+
+
+def _pages(d: Path, pattern: str, first: int, last: int, excluded: set[int] = frozenset()) -> tuple[int, list[int]]:
     have, missing = 0, []
     for n in range(first, last + 1):
+        if n in excluded:
+            continue
         if (d / pattern.format(n=n)).exists():
             have += 1
         else:
             missing.append(n)
     return have, missing
+
+
+def _translation_targets(work: Path, lang: str) -> list[str]:
+    """Section keys expected in ``translation-<lang>/``.
+
+    Uses ``assembled/*.md`` when present; for translate-only works without
+    ``assembled/``, reads ``targets.tsv`` (first column, skipping header) or
+    ``live.json`` (sections carrying Latin text without ``lang``).
+    """
+    if (work / "assembled").exists():
+        secs = sorted(p.stem for p in (work / "assembled").glob("*.md"))
+        if secs:
+            return secs
+    tsv = work / "targets.tsv"
+    if tsv.is_file():
+        lines = [l.strip() for l in tsv.read_text(encoding="utf-8").splitlines() if l.strip()]
+        ids = [l.split("\t")[0].strip() for l in lines[1:]] if len(lines) > 1 else []
+        if ids:
+            return ids
+    live = work / "live.json"
+    if live.is_file():
+        try:
+            doc = json.loads(live.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        found: list[str] = []
+
+        def walk(nodes: list[dict]) -> None:
+            for s in nodes:
+                texts = s.get("texts") or {}
+                if texts.get("la") and not texts.get(lang):
+                    found.append(str(s["id"]))
+                walk(s.get("children") or [])
+
+        walk(doc.get("sections") or [])
+        return found
+    return []
 
 
 def _ranges(nums: list[int]) -> str:
@@ -104,18 +159,20 @@ def compute(work: Path) -> dict:
 
     if st["mode"] != "translate-only" and "pages" in cfg:
         first, last = cfg["pages"]["first"], cfg["pages"]["last"]
-        have, missing = _pages(reading, pattern, first, last)
-        st["pages"] = {"have": have, "of": last - first + 1, "missing": _ranges(missing)}
+        excluded = _excluded_pages(cfg["pages"], first, last)
+        expected_pages = (last - first + 1) - len(excluded)
+        have, missing = _pages(reading, pattern, first, last, excluded)
+        st["pages"] = {"have": have, "of": expected_pages, "missing": _ranges(missing)}
         steps.append((not missing, f"transcribe: {len(missing)} page(s) missing in {reading.name}/ ({_ranges(missing)})"))
         if expands:
-            ed_have, ed_missing = _pages(work / "edition", pattern, first, last)
+            ed_have, ed_missing = _pages(work / "edition", pattern, first, last, excluded)
             pend = work / "pending.tsv"
             n_pend = _rows(pend)
             n_long = _rows(work / "long-s.tsv") or 0
             stale = any((work / "edition" / pattern.format(n=n)).exists() and
                         (reading / pattern.format(n=n)).stat().st_mtime >
                         (work / "edition" / pattern.format(n=n)).stat().st_mtime
-                        for n in range(first, last + 1) if (reading / pattern.format(n=n)).exists())
+                        for n in range(first, last + 1) if n not in excluded and (reading / pattern.format(n=n)).exists())
             st["edition"] = {"have": ed_have, "pending": n_pend, "long_s": n_long, "stale": stale}
             steps.append((not ed_missing and not stale and n_pend == 0 and n_long == 0,
                           f"expand: edition layer {'stale' if stale else ''} {len(ed_missing)} missing, "
@@ -131,6 +188,8 @@ def compute(work: Path) -> dict:
                                      f"{'stale or missing: rebuild' if stale else f'{len(built)} section(s), current'}"))
         elif rec.exists():
             data = json.loads(rec.read_text(encoding="utf-8"))
+            all_excluded = _excluded_pages(cfg["pages"], first, last, data.get("skipped_pages"))
+            expected_asm = (last - first + 1) - len(all_excluded)
             # assemble records each path as it was given: relative to the work
             # dir when run inside it, to the repo root otherwise.
             found = {p["name"]: next((q for q in (work / p["path"], Path(p["path"])) if q.is_file()), None)
@@ -139,9 +198,9 @@ def compute(work: Path) -> dict:
                        hashlib.sha256(found[p["name"]].read_bytes()).hexdigest() != p["sha256"]]
             st["assembly"] = {"sections": len(data["sections"]), "pages": len(data["pages"]),
                               "stale_pages": changed[:10]}
-            steps.append((not changed and len(data["pages"]) == last - first + 1,
+            steps.append((not changed and len(data["pages"]) == expected_asm,
                           f"assemble: {len(changed)} page(s) changed since assembly; "
-                          f"{len(data['pages'])}/{last - first + 1} pages assembled"))
+                          f"{len(data['pages'])}/{expected_asm} pages assembled"))
         else:
             steps.append((False, "assemble: no assembled/ASSEMBLY.json (python3 -m exscriptor.assemble)"))
 
@@ -152,18 +211,21 @@ def compute(work: Path) -> dict:
         st["ledger"] = {"rows": len(rows), "open": n_open}
         steps.append((n_open == 0, f"adjudicate: {n_open} open ledger row(s)"))
 
-    sections = sorted(p.stem for p in (work / "assembled").glob("*.md")) if (work / "assembled").exists() else []
     for lang in langs:
         if lang == "la":
             continue
+        sections = _translation_targets(work, lang)
         tdir = work / f"translation-{lang}"
-        done = {p.stem.split(".")[0] for p in tdir.glob("*.md")} if tdir.exists() else set()
+        # Only merged master files (<section>.md) count as done; draft part fragments
+        # (<section>.part-01.md) carry a dot in their stem and do not finish a section.
+        done = {p.stem for p in tdir.glob("*.md") if "." not in p.stem} if tdir.exists() else set()
         todo = [s for s in sections if s not in done]
         st[f"translation-{lang}"] = {"done": len(done), "todo": len(todo)}
-        steps.append((bool(done) and not todo, f"translate {lang}: {len(todo)} section(s) untranslated"))
+        steps.append((bool(sections) and not todo, f"translate {lang}: {len(todo)} section(s) untranslated"))
         # Checked as each unit lands: a footnote dropped in one unit is found
         # there, not at preflight after the drift has spread.
-        drift = [f"{s} ({'; '.join(d)})" for s in sections if (tdir / f"{s}.md").exists()
+        drift = [f"{s} ({'; '.join(d)})" for s in sections
+                 if (work / "assembled" / f"{s}.md").exists() and (tdir / f"{s}.md").exists()
                  for d in [preflight.parity({"la": (work / "assembled" / f"{s}.md").read_text(encoding="utf-8"),
                                              lang: (tdir / f"{s}.md").read_text(encoding="utf-8")})] if d]
         st[f"translation-{lang}"]["parity"] = drift

@@ -1007,6 +1007,26 @@ def test_parent_colon_may_introduce_immediately_following_child_but_not_sibling(
     assert any('TAIL-TERMINAL' in e for e in asm.assemble(pages, structure=structure).errors)
 
 
+def test_invalid_joins_next_declaration_is_refused(tmp_path):
+    p = tmp_path / "pg-001.md"
+    p.write_text("<!-- notes: joins-next: bogus -->\n\nTextus.\n")
+    _, problems = asm.load_page(p, 1)
+    assert any("invalid joins-next value 'bogus'" in e for e in problems)
+
+
+def test_node_only_parent_section_is_not_refused_as_empty():
+    structure = {
+        "headings": {"quaestio": r"^\*\*QUAESTIO", "articulus": r"^\*\*ARTICULUS"},
+        "sections": [
+            {"key": "q71", "type": "quaestio", "parent": None},
+            {"key": "q71a1", "type": "articulus", "parent": "q71"},
+        ],
+    }
+    pages = [page(1, "**QUAESTIO LXXI**\n\n**ARTICULUS I**\n\nRespondeo dicendum est.")]
+    result = asm.assemble(pages, structure=structure)
+    assert result.errors == []
+
+
 def test_drop_layers_unwraps_the_kept_zone():
     """Two works on one page (Leonine: St Thomas and Cajetan). Dropping one yields
     the other with its own zone markers gone and its text joined across the gap."""
