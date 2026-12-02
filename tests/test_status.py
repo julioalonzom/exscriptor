@@ -163,3 +163,23 @@ def test_status_honors_excluded_pages_for_transcribe_and_assemble(tmp_path):
     st = status.compute(tmp_path)
     assert st["pages"] == {"have": 2, "of": 2, "missing": ""}
     assert st["next"] == "build the manifest"
+
+
+def test_status_reads_multiwork_assembly_records(tmp_path):
+    """Two-work directories (e.g. Leonine) keep ASSEMBLY-thomas.json and ASSEMBLY-caietanus.json."""
+    import hashlib
+    (tmp_path / "work.json").write_text(json.dumps({
+        "track": "modern", "languages": ["la"], "scouted_in": "SCOUT.md",
+        "pages": {"first": 1, "last": 1},
+    }))
+    (tmp_path / "transcription").mkdir()
+    (tmp_path / "assembled").mkdir()
+    p = tmp_path / "transcription" / "pg-001.md"
+    p.write_text("Textus.")
+    rec_page = {"name": "pg-001", "path": "transcription/pg-001.md",
+                "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
+    (tmp_path / "assembled" / "ASSEMBLY-thomas.json").write_text(json.dumps({"sections": {"t1": {}}, "pages": [rec_page]}))
+    (tmp_path / "assembled" / "ASSEMBLY-caietanus.json").write_text(json.dumps({"sections": {"c1": {}}, "pages": [rec_page]}))
+    st = status.compute(tmp_path)
+    assert st["assembly"] == {"sections": 2, "pages": 1, "stale_pages": []}
+    assert st["next"] == "build the manifest"

@@ -1039,6 +1039,25 @@ def test_drop_layers_unwraps_the_kept_zone():
     assert errors == [] and other.strip() == "In articulo."
 
 
+def test_assemble_record_option_writes_custom_assembly_record_name(tmp_path):
+    """Multi-work directories (e.g. Leonine Thomas + Cajetan) write separate ASSEMBLY-<who>.json files."""
+    from typer.testing import CliRunner
+    (tmp_path / "diplomatic").mkdir()
+    (tmp_path / "diplomatic" / "pg-001.md").write_text(
+        "Respondeo dicendum est.\n<!-- notes: joins-next: para -->\n", encoding="utf-8"
+    )
+    out_dir = tmp_path / "assembled"
+    r = CliRunner().invoke(asm.app, [
+        "--pages", str(tmp_path / "diplomatic" / "pg-{n:03d}.md"),
+        "--range", "1-1",
+        "--out-dir", str(out_dir),
+        "--record", "ASSEMBLY-thomas.json",
+    ])
+    assert r.exit_code == 0, r.output
+    assert (out_dir / "ASSEMBLY-thomas.json").is_file()
+    assert not (out_dir / "ASSEMBLY.json").exists()
+
+
 def test_drop_layers_joins_the_kept_zone_across_a_page_break():
     """A sentence of St Thomas cut at a page foot, with Cajetan between the halves."""
     text = ("<<<THOMAS>>>\nmedium inter potentiam et\n<<<END THOMAS>>>\n\n<<<CAIETANUS>>>\nIV. Circa.\n"

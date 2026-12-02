@@ -179,6 +179,10 @@ def compute(work: Path) -> dict:
                           f"{n_pend if n_pend is not None else '?'} pending, {n_long} long-s doubt(s) "
                           f"(editor pass -> decisions.tsv, then python3 -m exscriptor.expand run)"))
         rec = work / "assembled" / "ASSEMBLY.json"
+        recs = [rec] if rec.exists() else (
+            sorted((work / "assembled").glob("ASSEMBLY-*.json"))
+            if (work / "assembled").is_dir() else []
+        )
         if cfg.get("assembler"):
             built = [q.stat().st_mtime for q in (work / "assembled").glob("*.md")] \
                 if (work / "assembled").exists() else []
@@ -186,21 +190,26 @@ def compute(work: Path) -> dict:
             stale = not built or newest_page > max(built)
             steps.append((not stale, f"assemble ({cfg['assembler']}): "
                                      f"{'stale or missing: rebuild' if stale else f'{len(built)} section(s), current'}"))
-        elif rec.exists():
-            data = json.loads(rec.read_text(encoding="utf-8"))
-            all_excluded = _excluded_pages(cfg["pages"], first, last, data.get("skipped_pages"))
+        elif recs:
+            datas = [json.loads(r.read_text(encoding="utf-8")) for r in recs]
+            skipped_union = sorted({n for d in datas for n in (d.get("skipped_pages") or [])})
+            all_excluded = _excluded_pages(cfg["pages"], first, last, skipped_union)
             expected_asm = (last - first + 1) - len(all_excluded)
-            # assemble records each path as it was given: relative to the work
-            # dir when run inside it, to the repo root otherwise.
-            found = {p["name"]: next((q for q in (work / p["path"], Path(p["path"])) if q.is_file()), None)
-                     for p in data["pages"]}
-            changed = [p["name"] for p in data["pages"] if not found[p["name"]] or
-                       hashlib.sha256(found[p["name"]].read_bytes()).hexdigest() != p["sha256"]]
-            st["assembly"] = {"sections": len(data["sections"]), "pages": len(data["pages"]),
+            pages_by_name = {}
+            changed_set: set[str] = set()
+            for d in datas:
+                for p in d["pages"]:
+                    pages_by_name[p["name"]] = p
+                    q = next((cand for cand in (work / p["path"], Path(p["path"])) if cand.is_file()), None)
+                    if not q or hashlib.sha256(q.read_bytes()).hexdigest() != p["sha256"]:
+                        changed_set.add(p["name"])
+            changed = sorted(changed_set)
+            total_sections = sum(len(d["sections"]) for d in datas)
+            st["assembly"] = {"sections": total_sections, "pages": len(pages_by_name),
                               "stale_pages": changed[:10]}
-            steps.append((not changed and len(data["pages"]) == expected_asm,
+            steps.append((not changed and len(pages_by_name) == expected_asm,
                           f"assemble: {len(changed)} page(s) changed since assembly; "
-                          f"{len(data['pages'])}/{expected_asm} pages assembled"))
+                          f"{len(pages_by_name)}/{expected_asm} pages assembled"))
         else:
             steps.append((False, "assemble: no assembled/ASSEMBLY.json (python3 -m exscriptor.assemble)"))
 
