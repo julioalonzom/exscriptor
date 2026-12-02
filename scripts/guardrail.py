@@ -33,7 +33,7 @@ import sys
 GUARDRAILS = re.compile(
     r"^(\.github/|scripts/|AGENTS\.md$|CONTRIBUTING\.md$|docs/review\.md$"
     r"|pyproject\.toml$|uv\.lock$|(.*/)?(conftest\.py|pytest\.ini|tox\.ini|setup\.cfg)$"
-    r"|tests/test_(prove|guardrail|pipeline|review|house)\.py$|tests/fixtures/sample-work/"
+    r"|tests/test_(prove|guardrail|pipeline|review|house|skills)\.py$|tests/fixtures/sample-work/"
     r"|src/exscriptor/spelling-map\.tsv$)")
 
 
