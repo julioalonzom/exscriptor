@@ -44,14 +44,29 @@ from typing import Annotated
 
 import typer
 
+from exscriptor import alignment
+
 DEFAULT_COUNT = 12
 DEFAULT_WORDS = 18
 DEFAULT_MAX_WER = 0.02
+DEFAULT_MAX_DEFECT_RATE = 0.0
 LOCATOR_WORDS = 2
+MIN_CRITIC_NOTE_WORDS = 6
 
 OPTICAL_TRAP_WORDS = frozenset({
     "fit", "sit", "fine", "sine", "funt", "sunt", "fui", "sui",
     "fuis", "suis", "finis", "sinis", "fines", "sines",
+})
+NEGATION_WORDS = frozenset({
+    "non", "nullus", "nulla", "nullum", "neque", "nec", "minime",
+    "nunquam", "numquam", "nihil", "nemo", "nequaquam",
+})
+SCHOLASTIC_TERMS = frozenset({
+    "potentia", "actus", "essentia", "esse", "gratia", "efficax",
+    "sufficiens", "substantia", "accidens", "formalis", "materialis",
+    "obiectum", "objectum", "habitus", "voluntas", "intellectus",
+    "natura", "persona", "suppositum", "causa", "finis", "virtus",
+    "peccatum", "meritum",
 })
 
 LIGATURES = {
@@ -514,6 +529,351 @@ def findings_for_preflight(work_dir: Path, *, require: bool = False, max_wer: fl
     return out, info
 
 
+def _translation_pairs(
+    manifest: dict,
+    *,
+    target: str,
+    source_language: str = "la",
+    src_docs: list[dict] = (),
+) -> tuple[list[dict], str]:
+    """Extract all eligible (source, target) block pairs and a combined pairs_sha256."""
+    raw_pairs = alignment.pairs_by_section(manifest, source_language, target, list(src_docs))
+    eligible: list[dict] = []
+    hash_map: dict[str, str] = {}
+    for sec_key in sorted(raw_pairs):
+        src_text, tgt_text = raw_pairs[sec_key]
+        if not src_text or not tgt_text:
+            continue
+        sb, tb = alignment.blocks(src_text), alignment.blocks(tgt_text)
+        if len(sb) != len(tb):
+            continue
+        for idx, (s_blk, t_blk) in enumerate(zip(sb, tb), 1):
+            p_sha = sha256_bytes(f"{sec_key}\0{idx}\0{s_blk}\0{t_blk}".encode("utf-8"))
+            hash_map[f"{sec_key}#{idx}"] = p_sha
+            s_toks = fold_tokens(s_blk)
+            if len(s_toks) < 12:
+                continue
+            t_toks = fold_tokens(t_blk)
+            s_set = set(s_toks)
+            if len(s_toks) >= 80:
+                risk = "long-block"
+            elif s_set & NEGATION_WORDS and s_set & SCHOLASTIC_TERMS:
+                risk = "negation-scholastic"
+            elif s_set & NEGATION_WORDS:
+                risk = "negation"
+            elif s_set & SCHOLASTIC_TERMS:
+                risk = "scholastic-term"
+            else:
+                risk = "random"
+            eligible.append({
+                "section_key": sec_key,
+                "block_index": idx,
+                "pair_sha256": p_sha,
+                "kind": risk,
+                "source_words": len(s_toks),
+                "target_words": len(t_toks),
+                "source": s_blk,
+                "target": t_blk,
+            })
+    combined_sha = sha256_bytes(json.dumps(hash_map, sort_keys=True).encode("utf-8"))
+    return eligible, combined_sha
+
+
+def sample_translation(
+    manifest_path: Path,
+    *,
+    target: str = "en",
+    source_language: str = "la",
+    sources: list[Path] = (),
+    count: int = DEFAULT_COUNT,
+    out_dir: Path | None = None,
+) -> dict:
+    """Create a hash-seeded stratified semantic spot-check sample for a translated manifest."""
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    src_docs = [json.loads(Path(p).read_text(encoding="utf-8")) for p in sources]
+    eligible, combined_sha = _translation_pairs(
+        manifest, target=target, source_language=source_language, src_docs=src_docs
+    )
+    if not eligible:
+        raise ValueError(f"no eligible aligned ({source_language} -> {target}) block pairs found in {manifest_path}")
+
+    rng = random.Random(combined_sha)
+    n_samples = min(max(1, count), len(eligible))
+    max_high_risk = max(1, (n_samples * 2) // 5)
+    high_risk_used = 0
+    chosen: list[dict] = []
+    step = len(eligible) / n_samples
+    for i in range(n_samples):
+        lo = int(i * step)
+        hi = max(lo + 1, int((i + 1) * step))
+        stratum = eligible[lo:hi]
+        risky = [p for p in stratum if p["kind"] != "random"]
+        if risky and high_risk_used < max_high_risk:
+            chosen.append(rng.choice(risky))
+            high_risk_used += 1
+        else:
+            chosen.append(rng.choice(stratum))
+
+    blind_tasks: list[dict] = []
+    manifest_tasks: list[dict] = []
+    for idx, pair in enumerate(chosen, 1):
+        tid = f"tr-{target}-{idx:03d}"
+        blind_tasks.append({
+            "id": tid,
+            "section_key": pair["section_key"],
+            "block_index": pair["block_index"],
+            "pair_sha256": pair["pair_sha256"],
+            "kind": pair["kind"],
+            "source_words": pair["source_words"],
+            "target_words": pair["target_words"],
+            "source": pair["source"],
+            "target": pair["target"],
+            "instruction": (
+                "Compare the source and translation carefully as an independent critic (not the translator). "
+                "Verify: (1) negation_ok — no flipped or dropped negation; (2) completeness_ok — no omitted "
+                "clause, premise, or compressed argument; (3) terminology_ok — scholastic technical terms "
+                "rendered accurately. Return JSON with keys: id, pair_sha256, critic, verdict "
+                "('faithful' or 'defect'), negation_ok, completeness_ok, terminology_ok, note (>=6 words "
+                "citing specific content compared in this pair), and defect_summary (if verdict=='defect')."
+            ),
+        })
+        manifest_tasks.append({
+            "id": tid,
+            "section_key": pair["section_key"],
+            "block_index": pair["block_index"],
+            "pair_sha256": pair["pair_sha256"],
+            "kind": pair["kind"],
+            "source_words": pair["source_words"],
+            "target_words": pair["target_words"],
+        })
+
+    if out_dir is None:
+        p = manifest_path.resolve().parent
+        while p.name in ("manifests", "superseded") or p.parent.name == "manifests":
+            p = p.parent
+        dest = p / "spotcheck"
+    else:
+        dest = out_dir
+    dest.mkdir(parents=True, exist_ok=True)
+    record = {
+        "version": 1,
+        "mode": "translation",
+        "source_language": source_language,
+        "target": target,
+        "manifest": manifest_path.name,
+        "pairs_sha256": combined_sha,
+        "count": len(manifest_tasks),
+        "tasks": manifest_tasks,
+    }
+    (dest / f"translation-{target}.manifest.json").write_text(
+        json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    (dest / f"translation-{target}.tasks.jsonl").write_text(
+        "".join(json.dumps(t, ensure_ascii=False) + "\n" for t in blind_tasks), encoding="utf-8"
+    )
+    return record
+
+
+def verify_translation(
+    work_dir: Path,
+    *,
+    target: str = "en",
+    manifest: dict | None = None,
+    src_docs: list[dict] = (),
+    source_language: str = "la",
+    max_defect_rate: float = DEFAULT_MAX_DEFECT_RATE,
+    out_dir: Path | None = None,
+    write_report: bool = False,
+) -> dict:
+    """Verify semantic translation spot-check integrity and critic verdicts."""
+    dest = out_dir or (work_dir / "spotcheck")
+    m_path = dest / f"translation-{target}.manifest.json"
+    r_path = dest / f"translation-{target}.reviews.jsonl"
+    integrity_errors: list[str] = []
+
+    if not m_path.is_file():
+        return {
+            "passed": False,
+            "target": target,
+            "integrity_errors": [
+                f"missing {m_path.name}: run `python3 -m exscriptor.spotcheck sample-translation <manifest> --target {target}`"
+            ],
+            "defect_count": 0,
+            "defect_rate": None,
+            "max_defect_rate": max_defect_rate,
+            "defects": [],
+            "reviews": [],
+        }
+
+    m_raw = m_path.read_bytes()
+    rec = json.loads(m_raw.decode("utf-8"))
+    if manifest is not None:
+        _, cur_sha = _translation_pairs(
+            manifest, target=target, source_language=rec.get("source_language", source_language), src_docs=src_docs
+        )
+        if cur_sha != rec.get("pairs_sha256"):
+            integrity_errors.append(
+                f"stale translation spotcheck ({target}): translated pairs changed since sampling; "
+                f"re-run `spotcheck sample-translation --target {target}`"
+            )
+
+    if not r_path.is_file():
+        integrity_errors.append(
+            f"missing {r_path.name}: have an independent critic review {dest / f'translation-{target}.tasks.jsonl'}"
+        )
+        return {
+            "passed": False,
+            "target": target,
+            "manifest_sha256": sha256_bytes(m_raw),
+            "reviews_sha256": None,
+            "pairs_sha256": rec.get("pairs_sha256"),
+            "integrity_errors": integrity_errors,
+            "defect_count": 0,
+            "defect_rate": None,
+            "max_defect_rate": max_defect_rate,
+            "defects": [],
+            "reviews": [],
+        }
+
+    r_raw = r_path.read_bytes()
+    by_id: dict[str, dict] = {}
+    for lineno, line in enumerate(r_raw.decode("utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError as exc:
+            integrity_errors.append(f"{r_path.name} line {lineno}: invalid JSON ({exc})")
+            continue
+        rid = str(row.get("id") or "")
+        if not rid:
+            integrity_errors.append(f"{r_path.name} line {lineno}: missing id")
+            continue
+        if rid in by_id:
+            integrity_errors.append(f"{r_path.name}: duplicate id {rid!r}")
+            continue
+        by_id[rid] = row
+
+    seen_notes: dict[str, str] = {}
+    defects: list[dict] = []
+    review_rows: list[dict] = []
+    tasks = rec.get("tasks") or []
+
+    for task in tasks:
+        tid = task["id"]
+        loc = f"{task['section_key']}#{task['block_index']}"
+        row = by_id.get(tid)
+        if row is None:
+            integrity_errors.append(f"{tid} ({loc}): missing critic review")
+            continue
+        if row.get("pair_sha256") != task["pair_sha256"]:
+            integrity_errors.append(f"{tid} ({loc}): pair_sha256 mismatch (stale or unverified review)")
+        critic = str(row.get("critic") or "").strip()
+        if not critic:
+            integrity_errors.append(f"{tid} ({loc}): missing critic identity")
+        verdict = str(row.get("verdict") or "").strip()
+        if verdict not in ("faithful", "defect"):
+            integrity_errors.append(f"{tid} ({loc}): verdict {verdict!r} must be 'faithful' or 'defect'")
+        checks = {k: row.get(k) for k in ("negation_ok", "completeness_ok", "terminology_ok")}
+        for k, v in checks.items():
+            if not isinstance(v, bool):
+                integrity_errors.append(f"{tid} ({loc}): {k} must be a boolean")
+        if verdict == "faithful" and any(v is False for v in checks.values()):
+            failed_dims = [k for k, v in checks.items() if v is False]
+            integrity_errors.append(
+                f"{tid} ({loc}): verdict 'faithful' contradicts failed checks {failed_dims}"
+            )
+        note = str(row.get("note") or "").strip()
+        if len(note.split()) < MIN_CRITIC_NOTE_WORDS:
+            integrity_errors.append(f"{tid} ({loc}): critic note must be at least {MIN_CRITIC_NOTE_WORDS} words")
+        norm_note = " ".join(note.lower().split())
+        if norm_note and norm_note in seen_notes:
+            integrity_errors.append(f"{tid} ({loc}): identical boilerplate note repeated from {seen_notes[norm_note]}")
+        elif norm_note:
+            seen_notes[norm_note] = tid
+
+        entry = {
+            "id": tid,
+            "section_key": task["section_key"],
+            "block_index": task["block_index"],
+            "kind": task.get("kind", "random"),
+            "verdict": verdict,
+            **checks,
+            "note": note,
+        }
+        if verdict == "defect":
+            entry["defect_summary"] = str(row.get("defect_summary") or note)
+            defects.append(entry)
+        review_rows.append(entry)
+
+    defect_rate = round(len(defects) / max(len(tasks), 1), 5) if tasks else 1.0
+    passed = (not integrity_errors) and (defect_rate <= max_defect_rate)
+    report = {
+        "passed": passed,
+        "mode": "translation",
+        "target": target,
+        "manifest_sha256": sha256_bytes(m_raw),
+        "reviews_sha256": sha256_bytes(r_raw),
+        "pairs_sha256": rec.get("pairs_sha256"),
+        "count": len(tasks),
+        "defect_count": len(defects),
+        "defect_rate": defect_rate,
+        "max_defect_rate": max_defect_rate,
+        "defects": defects,
+        "integrity_errors": integrity_errors,
+        "reviews": review_rows,
+    }
+    if write_report:
+        (dest / f"translation-{target}.report.json").write_text(
+            json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+    return report
+
+
+def translation_findings_for_preflight(
+    manifest: dict,
+    work_dir: Path,
+    src_docs: list[dict],
+    *,
+    source_language: str = "la",
+    require: bool = False,
+    max_defect_rate: float = DEFAULT_MAX_DEFECT_RATE,
+) -> tuple[list[str], dict[str, str]]:
+    """Return ``(findings, {lang: summary})`` for translated languages in a manifest."""
+    targets = sorted({
+        t["language"]
+        for w in (manifest.get("works") or [])
+        for s in (w.get("sections") or [])
+        for t in (s.get("texts") or [])
+        if t.get("language") and t["language"] != source_language and (t.get("content") or "").strip()
+    })
+    if not targets:
+        return [], {}
+    dest = work_dir / "spotcheck"
+    findings: list[str] = []
+    info: dict[str, str] = {}
+    for lang in targets:
+        has_sc = (dest / f"translation-{lang}.manifest.json").is_file() or (dest / f"translation-{lang}.reviews.jsonl").is_file()
+        if not has_sc and not require:
+            info[lang] = f"not run (run `python3 -m exscriptor.spotcheck sample-translation <manifest> --target {lang}`)"
+            continue
+        rep = verify_translation(
+            work_dir, target=lang, manifest=manifest, src_docs=src_docs,
+            source_language=source_language, max_defect_rate=max_defect_rate, write_report=False,
+        )
+        findings.extend(f"[{lang}] {e}" for e in rep["integrity_errors"])
+        for d in rep["defects"]:
+            findings.append(
+                f"[{lang}] {d['id']} ({d['section_key']}#{d['block_index']}): semantic translation defect — "
+                f"{d.get('defect_summary') or d.get('note')}"
+            )
+        if rep["passed"]:
+            info[lang] = f"PASSED (0/{rep['count']} defects)"
+        else:
+            info[lang] = f"FAILED ({len(rep['defects'])} defect(s), {len(rep['integrity_errors'])} integrity error(s))"
+    return findings, info
+
+
 @app.command("sample")
 def sample_cmd(
     work_dir: Annotated[Path, typer.Argument(help="Work directory containing page files")],
@@ -558,6 +918,61 @@ def grade_cmd(
         for s in rep["samples"]:
             if s["errors"]:
                 print(f"  MISMATCH {s['id']} ({s['page']}): {s['errors']}/{s['words']} words ({s['wer'] * 100:.1f}%)")
+    if not rep["passed"]:
+        raise typer.Exit(1)
+
+
+@app.command("sample-translation")
+def sample_translation_cmd(
+    manifest: Annotated[Path, typer.Argument(help="Manifest JSON containing translated sections")],
+    target: Annotated[str, typer.Option(help="Target language code (e.g. en, es)")] = "en",
+    source_language: Annotated[str, typer.Option(help="Source language code")] = "la",
+    source: Annotated[list[Path] | None, typer.Option("--source", help="Live source snapshot (translate-only)")] = None,
+    count: Annotated[int, typer.Option(help="Number of stratified block pairs to sample")] = DEFAULT_COUNT,
+    out: Annotated[Path | None, typer.Option(help="Output directory (default: <work>/spotcheck)")] = None,
+) -> None:
+    """Create a hash-seeded semantic spot-check sample for a translation."""
+    rec = sample_translation(
+        manifest, target=target, source_language=source_language,
+        sources=source or [], count=count, out_dir=out,
+    )
+    risky = sum(1 for t in rec["tasks"] if t["kind"] != "random")
+    print(
+        f"sampled {rec['count']} ({source_language}->{target}) block pair(s) ({risky} high-risk) "
+        f"(pairs_sha256={rec['pairs_sha256'][:12]})"
+    )
+
+
+@app.command("grade-translation")
+def grade_translation_cmd(
+    work_dir: Annotated[Path, typer.Argument(help="Work directory containing spotcheck/")],
+    target: Annotated[str, typer.Option(help="Target language code (e.g. en, es)")] = "en",
+    manifest: Annotated[Path | None, typer.Option(help="Manifest JSON to verify pairs_sha256 freshness")] = None,
+    source: Annotated[list[Path] | None, typer.Option("--source", help="Live source snapshot (translate-only)")] = None,
+    source_language: Annotated[str, typer.Option(help="Source language code")] = "la",
+    max_defect_rate: Annotated[float, typer.Option(help="Max allowed defect rate (default 0.0)")] = DEFAULT_MAX_DEFECT_RATE,
+    out: Annotated[Path | None, typer.Option(help="Spotcheck directory (default: <work>/spotcheck)")] = None,
+    as_json: Annotated[bool, typer.Option("--json", help="Print JSON report")] = False,
+) -> None:
+    """Grade independent semantic critic verdicts and write translation-<lang>.report.json."""
+    m_doc = json.loads(manifest.read_text(encoding="utf-8")) if manifest else None
+    src_docs = [json.loads(Path(p).read_text(encoding="utf-8")) for p in (source or [])]
+    rep = verify_translation(
+        work_dir, target=target, manifest=m_doc, src_docs=src_docs,
+        source_language=source_language, max_defect_rate=max_defect_rate,
+        out_dir=out, write_report=True,
+    )
+    if as_json:
+        print(json.dumps(rep, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"{'PASSED' if rep['passed'] else 'FAILED'} [{target}]: {rep['defect_count']}/{rep.get('count', 0)} defect(s), "
+            f"{len(rep['integrity_errors'])} integrity error(s)"
+        )
+        for e in rep["integrity_errors"]:
+            print(f"  INTEGRITY: {e}")
+        for d in rep["defects"]:
+            print(f"  DEFECT {d['id']} ({d['section_key']}#{d['block_index']}): {d.get('defect_summary')}")
     if not rep["passed"]:
         raise typer.Exit(1)
 

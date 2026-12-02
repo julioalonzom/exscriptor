@@ -110,6 +110,23 @@ unless the alignment report covers its current text.
 
    Done when it exits 0.
 
+## Semantic translation spot-check
+
+Structural alignment checks paragraph mapping, not whether a fluent
+translation flipped a negation (`non`), dropped a premise, or mistranslated a
+technical scholastic distinction. For an empirical semantic check:
+
+```bash
+python3 -m exscriptor.spotcheck sample-translation <work>/manifests/<stem>.json --target en [--source live.json]
+# Have an independent critic (never the translator) review spotcheck/translation-en.tasks.jsonl
+# and write verdicts to spotcheck/translation-en.reviews.jsonl.
+python3 -m exscriptor.spotcheck grade-translation <work> --target en --manifest <work>/manifests/<stem>.json [--source live.json]
+```
+
+`exscriptor.preflight` enforces `spot-check-translation` automatically
+whenever `spotcheck/translation-<lang>.manifest.json` exists (or
+`--require-spot-check` / `work.json` `"spot_check": true` is set).
+
 ## Limits
 
 Ratios and samples locate the pairs worth reading; they prove nothing either
