@@ -105,26 +105,73 @@ def upload(manifest: dict, pages: Path, send=None) -> tuple[int, int, list[str]]
     return len(files) - held, held, []
 
 
+RECEIPTS_FILE = "facsimile-uploads.json"
+
+
+def receipts_path(work_dir: Path) -> Path:
+    return work_dir / RECEIPTS_FILE
+
+
+def load_receipts(work_dir: Path, pages: Path | None = None) -> dict[str, str]:
+    """Return uploaded ``{filename: sha256}`` from ``<work>/facsimile-uploads.json``.
+
+    When ``pages / filename`` exists on disk, a stored hash is kept only if it
+    still matches the file's current bytes, so a replaced scan never inherits a
+    stale receipt."""
+    path = receipts_path(work_dir)
+    if not path.is_file():
+        return {}
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, str] = {}
+    for fn, sha in raw.items():
+        if not isinstance(fn, str) or not isinstance(sha, str) or not sha:
+            continue
+        if pages is not None and (pages / fn).is_file():
+            if hashlib.sha256((pages / fn).read_bytes()).hexdigest() != sha:
+                continue
+        out[fn] = sha
+    return out
+
+
+def save_receipts(work_dir: Path, hashes: dict[str, str]) -> Path:
+    """Merge ``{filename: sha256}`` into ``<work>/facsimile-uploads.json`` so
+    rebuilding the manifest preserves uploaded scan hashes automatically."""
+    path = receipts_path(work_dir)
+    merged = load_receipts(work_dir)
+    merged.update(hashes)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(dict(sorted(merged.items())), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
 def main(
     manifest: Annotated[Path, typer.Argument(help="The finished manifest carrying the facsimile")],
     pages: Annotated[Path | None, typer.Option(help="Dir of the page renders (default <work>/pages)")] = None,
 ):
     """Send the facsimile pages and write their hashes into the manifest."""
+    if not manifest.is_file():
+        sys.exit(f"REFUSED: no such manifest: {manifest}")
     if found := release.problems():
         sys.exit("REFUSED:\n  " + "\n  ".join(found))
     from exscriptor.preflight import default_work_dir
+    wd = default_work_dir(manifest)
     m = json.loads(manifest.read_text(encoding="utf-8"))
     if not facsimile_rows(m):
         print("no facsimile rows: nothing to send")
         raise typer.Exit(0)
-    sent, held, failures = upload(m, pages or default_work_dir(manifest) / "pages")
+    sent, held, failures = upload(m, pages or wd / "pages")
     for f in failures:
         print("  " + f)
     if failures:
         print(f"{len(failures)} page(s) failed; the manifest is unchanged")
         raise typer.Exit(1)
+    uploaded = {r["filename"]: r["sha256"] for r in facsimile_rows(m) if r.get("sha256")}
+    if uploaded:
+        save_receipts(wd, uploaded)
     manifest.write_text(json.dumps(m, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"{sent} page(s) sent, {held} already held -> sha256 written into {manifest}")
+    print(f"{sent} page(s) sent, {held} already held -> sha256 written into {manifest} and {receipts_path(wd)}")
     print("next: python3 -m exscriptor.preflight, then submit")
 
 

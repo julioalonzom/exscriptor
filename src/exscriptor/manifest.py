@@ -62,7 +62,7 @@ import sys
 import urllib.parse
 from pathlib import Path
 
-from exscriptor import https, licence, work_series
+from exscriptor import facsimile as facsimile_mod, https, licence, upload_scans, work_series
 from exscriptor.alignment import blocks
 from exscriptor.credentials import credential
 
@@ -114,16 +114,24 @@ def locator_span(sec: dict, by_key: dict):
 
 
 # The batch shape of a facsimile page; the older Git manifests also carried
-# section_slug / section_id, which the API refuses.
-FACSIMILE_KEYS = ("filename", "section_path", "sequence", "page_label", "text_offset")
+# section_slug / section_id, which the API refuses. Preserve ``sha256`` and
+# re-attach verified upload receipts from ``<work>/facsimile-uploads.json`` so
+# rebuilding a manifest never drops uploaded scan hashes.
+FACSIMILE_KEYS = ("filename", "section_path", "sequence", "page_label", "text_offset", "sha256")
 
 
 def facsimile(work_dir: Path) -> list[dict] | None:
     path = work_dir / "facsimile-manifest.json"
     if not path.exists():
         return None
-    return [{k: e[k] for k in FACSIMILE_KEYS if k in e}
-            for e in json.loads(path.read_text(encoding="utf-8"))]
+    receipts = upload_scans.load_receipts(work_dir, work_dir / "pages")
+    rows = []
+    for e in json.loads(path.read_text(encoding="utf-8")):
+        row = {k: e[k] for k in FACSIMILE_KEYS if k in e}
+        if not row.get("sha256") and row.get("filename") in receipts:
+            row["sha256"] = receipts[row["filename"]]
+        rows.append(row)
+    return rows
 
 
 APPEND_WORK_KEYS = {"slug", "title", "canonical_key", "relations"}
@@ -231,25 +239,41 @@ def build(work_dir: Path, mode: str, languages: list[str] | None, keys: list[str
         sys.exit(1)
 
     pages = facsimile(work_dir)
+    if with_facsimile and mode == "create":
+        print("REFUSED: --with-facsimile is only for append_sections; create batches carry "
+              "facsimile-manifest.json automatically")
+        sys.exit(1)
     if pages and mode == "create":
         if len(works) > 1:
             print(f"REFUSED: {work_dir / 'facsimile-manifest.json'} cannot be carried on a "
                   f"{len(works)}-work create batch; attach each work's facsimile separately")
             sys.exit(1)
         works[0]["facsimile"] = pages
+        if fac_errors := facsimile_mod.validate_rows(works[0]):
+            print(f"REFUSED: {len(fac_errors)} facsimile problem(s)")
+            for e in fac_errors:
+                print("  ", e)
+            sys.exit(1)
     if with_facsimile:
         # a facsimile replaces ALL the work's scans: it must file every leaf of the
         # work, live and appended, or approval unlinks the pages it leaves out
-        filed = {e["section_path"].split("/")[-1] for e in pages or []}
+        filed = {e["section_path"] for e in pages or []}
         nodes = structure["sections"]
-        leaves = [s.get("slug", s["key"]) for s in nodes if not any(x.get("parent") == s["key"] for x in nodes)]
-        missing = [slug for slug in leaves if slug not in filed]
+        by_path, _ = facsimile_mod.section_paths(nodes)
+        parents = {x.get("parent") for x in nodes if x.get("parent")}
+        leaves = [p for p, s in by_path.items() if s.get("key") not in parents]
+        missing = [p for p in leaves if p not in filed]
         if mode != "append_sections" or len(works) != 1 or not pages or missing:
             print(f"REFUSED: --with-facsimile needs a single-work append_sections batch and a "
                   f"facsimile-manifest.json filing every section of the work, live and appended; "
                   f"missing {missing[:5]}")
             sys.exit(1)
         works[0]["facsimile"] = pages
+        if fac_errors := facsimile_mod.validate_rows(works[0]):
+            print(f"REFUSED: {len(fac_errors)} facsimile problem(s)")
+            for e in fac_errors:
+                print("  ", e)
+            sys.exit(1)
 
     sources = m.get("sources") or {}
     all_langs = sorted({l for spec in specs for l in spec["languages"]})

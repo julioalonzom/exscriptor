@@ -330,7 +330,7 @@ def test_the_work_fields_are_the_platform_schemas():
     builder_own = {"sections", "facsimile"}
     assert bm.CREATE_WORK_KEYS == set(schema["CorpusCreateWork"]["properties"]) - builder_own
     assert bm.WORK_SERIES_KEYS == set(schema["CorpusWorkSeriesManifest"]["properties"])
-    assert set(bm.FACSIMILE_KEYS) == set(schema["CorpusFacsimilePage"]["properties"]) - {"sha256"}  # upload_scans adds it
+    assert set(bm.FACSIMILE_KEYS) == set(schema["CorpusFacsimilePage"]["properties"])
 
 
 def test_an_empty_sources_list_is_refused_too(tmp_path, capsys):
@@ -469,3 +469,55 @@ def test_two_work_create_with_facsimile_is_refused(tmp_path, capsys):
     with pytest.raises(SystemExit):
         bm.build(w, "create", ["la"], None)
     assert "cannot be carried on a 2-work create batch" in capsys.readouterr().out
+
+
+def test_create_refuses_flat_facsimile_paths_and_textless_container_offsets(tmp_path, capsys):
+    w = work(tmp_path)
+    bad = [
+        {"filename": "pg-001.jpg", "section_path": "pars", "sequence": 0, "page_label": "p. 1", "text_offset": 0},
+        {"filename": "pg-003.jpg", "section_path": "q1", "sequence": 0, "page_label": "p. 3", "text_offset": 0},
+    ]
+    (w / "facsimile-manifest.json").write_text(json.dumps(bad))
+    with pytest.raises(SystemExit):
+        bm.build(w, "create", ["la"], None)
+    out = capsys.readouterr().out
+    assert "facsimile section path does not exist: q1" in out
+    assert "facsimile pars has no la text for text_offset 0" in out
+
+
+def test_manifest_rebuild_reattaches_verified_upload_receipts(tmp_path):
+    import hashlib
+    from exscriptor import upload_scans as up
+    w = work(tmp_path)
+    (w / "pages").mkdir()
+    img = b"fake jpeg bytes"
+    (w / "pages" / "pg-003.jpg").write_bytes(img)
+    sha = hashlib.sha256(img).hexdigest()
+    up.save_receipts(w, {"pg-003.jpg": sha})
+    (w / "facsimile-manifest.json").write_text(json.dumps(FACSIMILE))
+    built = bm.build(w, "create", ["la"], None)
+    assert built["works"][0]["facsimile"][0]["sha256"] == sha
+    # If the local page file changes, the stale receipt is not reused.
+    (w / "pages" / "pg-003.jpg").write_bytes(b"different scan")
+    rebuilt = bm.build(w, "create", ["la"], None)
+    assert "sha256" not in rebuilt["works"][0]["facsimile"][0]
+
+
+def test_with_facsimile_checks_full_hierarchical_paths_and_clear_create_refusal(tmp_path, capsys):
+    w = work(tmp_path)
+    (w / "facsimile-manifest.json").write_text(json.dumps(FACSIMILE))
+    with pytest.raises(SystemExit):
+        bm.build(w, "create", ["la"], None, with_facsimile=True)
+    out = capsys.readouterr().out
+    assert "create batches carry facsimile-manifest.json automatically" in out
+    # Two branches sharing a leaf slug: filing only pars/q1 must not satisfy pars2/q1 (#19).
+    s = json.loads((w / "structure.json").read_text())
+    s["sections"] += [
+        {"key": "pars2", "slug": "pars2", "type": "pars", "title": "Pars II"},
+        {"key": "q1-b", "slug": "q1", "type": "quaestio", "title": "Q1", "parent": "pars2", "printed_start": 6, "printed_end": 6},
+    ]
+    (w / "structure.json").write_text(json.dumps(s))
+    (w / "assembled" / "q1-b.md").write_text("Secundus textus.\n")
+    with pytest.raises(SystemExit):
+        bm.build(w, "append_sections", ["la"], None, with_facsimile=True)
+    assert "pars2/q1" in capsys.readouterr().out
