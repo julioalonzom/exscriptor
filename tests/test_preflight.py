@@ -127,6 +127,67 @@ def test_facsimile_start_missing_ocr_names_public_shared_ocr_command():
     assert len(found) == 1 and "exscriptor.shared ocr" in found[0] and "--engine tesseract" in found[0]
 
 
+def test_print_reads_matches_guillemets_converted_to_english_quotes():
+    """English house quotes converts «…» to “…” inside editor's notes; gate_print_reads must not
+    contradict gate_quotes on the same note (pc-2026-11-25-2)."""
+    m = manifest(
+        la="Textus.^[Editor's note: the print reads «verbum»; read verbum.]",
+        en='Text.^[Editor\'s note: the print reads “verbum”; read verbum.]',
+    )
+    assert pf.gate_quotes(m) == []
+    assert pf.gate_print_reads(m) == []
+
+
+def test_alignment_gate_accepts_multiple_source_language_reports_for_one_target(tmp_path):
+    """Multi-work edit batch pairing la->en and es->en reports under one target language (pc-2026-11-15-1)."""
+    m = {
+        "works": [
+            {"slug": "w-la", "sections": [{"section_key": "s1", "texts": [
+                {"language": "la", "role": "transcription", "content": "Primum est."},
+                {"language": "en", "role": "translation", "content": "First is."},
+            ]}]},
+            {"slug": "w-es", "sections": [{"section_key": "s2", "texts": [
+                {"language": "es", "role": "transcription", "content": "Primero es."},
+                {"language": "en", "role": "translation", "content": "First is."},
+            ]}]},
+        ]
+    }
+    def make_report(src_lang):
+        pairs = {k: v for k, v in al.pairs_by_section(m, src_lang, "en").items() if v[0]}
+        secs = al.screen(pairs)
+        for sec in secs.values():
+            for f in sec["flags"]:
+                f["disposition"] = {"verdict": "aligned", "note": f"block {f['index']}: both texts read, exact match throughout"}
+        return {"source_language": src_lang, "target": "en", "sections": secs}
+
+    r_la = tmp_path / "la-en.json"
+    r_es = tmp_path / "es-en.json"
+    r_la.write_text(json.dumps(make_report("la")))
+    r_es.write_text(json.dumps(make_report("es")))
+    assert pf.gate_alignment(m, [r_la, r_es], []) == []
+    # The second report for target='en' must not overwrite and hide a failure in the first.
+    r_la.write_text(json.dumps({"source_language": "la", "target": "en", "sections": {}}))
+    assert pf.gate_alignment(m, [r_la, r_es], []) != []
+
+
+def test_main_prints_non_string_site_reader_values_without_crashing(tmp_path, monkeypatch):
+    wd, path = make_work(tmp_path, manifest(en=None))
+    fake_rep = {
+        "passed": False,
+        "sha256": "0" * 64,
+        "gates": {"misreadings": {
+            "passed": False,
+            "findings": ["fooo: once"],
+            "waived": [],
+            "site_reader_read": {"fooo": [("r1", ("bar", "baz"))]},
+        }},
+        "info": {},
+    }
+    monkeypatch.setattr(pf, "run", lambda *a, **k: fake_rep)
+    r = CliRunner().invoke(pf.app, [str(path), "--work-dir", str(wd)])
+    assert r.exit_code == 1 and "site reader read 'fooo'" in r.output
+
+
 def test_parity_and_alignment_gate(tmp_path):
     wd, path = make_work(tmp_path, manifest(en=EN.replace("^[1. Arist.]", "")))
     rep = pf.run(path, work_dir=wd)
