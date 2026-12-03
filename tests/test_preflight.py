@@ -1429,3 +1429,41 @@ def test_preflight_spot_check_translation_gate_enforces_semantic_reviews(tmp_pat
     rep_ok = pf.run(path, work_dir=wd)
     assert rep_ok["gates"]["spot-check-translation"]["passed"]
     assert rep_ok["info"]["spot-check-translation"]["en"] == "PASSED (0/1 defects)"
+
+
+def test_paired_edit_requires_current_alignment_dispositions(tmp_path):
+    """Inherited provenance leaves edit roles absent; unread pairs still block."""
+    m = {"works": [{"slug": "work", "import_mode": "edit", "operations": [
+        {"op": "put_text", "section_id": 12, "language": "la", "content": LA, "expected_text_id": 1},
+        {"op": "put_text", "section_id": 12, "language": "en", "content": EN, "expected_text_id": 2},
+    ]}]}
+    pairs = al.pairs_by_section(m, "la", "en")
+    report = tmp_path / "alignment.json"
+    sections = al.screen(pairs)
+    report.write_text(json.dumps({"target": "en", "source_language": "la", "sections": sections}))
+    assert any("no disposition" in issue for issue in pf.gate_alignment(m, [report], []))
+    assert any("no alignment report" in issue for issue in pf.gate_alignment(m, [], []))
+    for entry in sections.values():
+        for flag in entry["flags"]:
+            flag["disposition"] = {"verdict": "aligned", "note": f"Block {flag['index']} matches both source and translation."}
+    report.write_text(json.dumps({"target": "en", "source_language": "la", "sections": sections}))
+    assert pf.gate_alignment(m, [report], []) == []
+
+
+def test_translation_only_edit_requires_source_and_alignment(tmp_path):
+    m = {"works": [{"slug": "work", "import_mode": "edit", "operations": [
+        {"op": "put_text", "section_id": 12, "language": "en", "content": EN, "expected_text_id": 2},
+    ]}]}
+    assert pf.gate_alignment(m, [], [])
+    source = {"works": [{"slug": "work", "sections": [{"section_key": "section-12", "texts": [
+        {"language": "la", "content": LA},
+    ]}]}]}
+    pairs = al.pairs_by_section(m, "la", "en", [source])
+    sections = al.screen(pairs)
+    for entry in sections.values():
+        for flag in entry["flags"]:
+            flag["disposition"] = {"verdict": "aligned", "note": f"Block {flag['index']} matches both source and translation."}
+    report = tmp_path / "alignment.json"
+    report.write_text(json.dumps({"target": "en", "source_language": "la", "sections": sections}))
+    assert pf.gate_alignment(m, [report], [source]) == []
+    assert pf.gate_alignment(m, [report], [])

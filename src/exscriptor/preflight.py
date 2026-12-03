@@ -477,7 +477,8 @@ def gate_alignment(manifest, reports, sources: list[dict], source_language: str 
                                      if t.get("role") in ("transcription", "source_text")}
     targets = sorted({t["language"] for t in records if t.get("role") == "translation"} |
                      {t["language"] for t in records
-                      if t.get("role") == "correction" and t["language"] not in originals})
+                      if (t.get("role") == "correction" or t.get("op") == "put_text")
+                      and t["language"] not in originals})
     if not targets:
         return []
     if isinstance(reports, (str, Path)) or reports is None:
