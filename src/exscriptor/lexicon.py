@@ -57,7 +57,69 @@ DOMINANCE = 20
 def tokens(text: str) -> list[str]:
     text = COMMENT_RE.sub(" ", text)
     text = LINK_TARGET_RE.sub("]]", text)
-    return WORD_RE.findall(unicodedata.normalize("NFC", text))
+    return [w for w in WORD_RE.findall(unicodedata.normalize("NFC", text)) if _is_word(w)]
+
+
+def _is_word(w: str) -> bool:
+    """Letters only.
+
+    A superscript footnote sign or a roman-numeral glyph is ``\\w`` but not a
+    letter, so ``WORD_RE`` keeps it glued to the word: the lexicon then learns
+    ``lege¹``, ``implicata¹``, ``potest⁴`` as vocabulary (477 such entries in one
+    corpus lexicon). A form that is not letters is not a word.
+    """
+    return bool(w) and all(unicodedata.category(c).startswith("L") for c in w)
+
+
+def suspect(form: str) -> str | None:
+    """Why this form cannot be a Latin word, or None.
+
+    The lexicon is what the out-of-vocabulary screen trusts, so a bad entry is
+    worse than a missing one: it silences the screen that would have caught the
+    same defect in the next work. Three classes are decidable without a
+    dictionary — a non-letter, a single letter, a run longer than any Latin
+    word — and those are refused; a plausible-looking entry still has to pass a
+    reader (see ``build --baseline``).
+    """
+    if not form:
+        return "empty"
+    if len(form) < 2:
+        return "single letter"
+    bad = sorted({c for c in form if not unicodedata.category(c).startswith("L")})
+    if bad:
+        return "non-letter (" + " ".join(f"U+{ord(c):04X}" for c in bad) + ")"
+    if len(form) > 24:
+        return "longer than 24 letters"
+    return None
+
+
+def audit(forms: Counter) -> dict[str, list[tuple[str, int]]]:
+    """Every entry that cannot be a Latin word, grouped by why."""
+    out: dict[str, list[tuple[str, int]]] = {}
+    for form, n in forms.items():
+        why = suspect(form)
+        if why:
+            out.setdefault(why, []).append((form, n))
+    return out
+
+
+def read_attestations(path: Path | None) -> set[str]:
+    """Forms a person has checked against a dictionary, from ``form<TAB>source<TAB>evidence``.
+
+    A row without a source is not an attestation: the point of the file is that
+    someone can be asked how they know.
+    """
+    if not path or not path.exists():
+        return set()
+    out = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) >= 2 and parts[0].strip() and parts[1].strip():
+            out.add(parts[0].strip().lower())
+    return out
+
 
 
 def has_mark(token: str) -> bool:
@@ -247,13 +309,81 @@ def build_cmd(
     out: Annotated[Path, typer.Option(help="Lexicon JSON to write")],
     exclude: Annotated[list[str], typer.Option(help="fnmatch pattern to skip (repeatable)")] = None,
     language: Annotated[str, typer.Option(help="Manifest text language")] = "la",
+    baseline: Annotated[Path | None, typer.Option(
+        help="The lexicon this one extends: every form absent from it is an addition and must be attested")] = None,
+    attestations: Annotated[Path | None, typer.Option(
+        help="TSV of form<TAB>source<TAB>evidence for the additions a person has checked")] = None,
+    accept_unreviewed: Annotated[bool, typer.Option(
+        help="Write the lexicon even though some additions are unattested (never for a screened work)")] = False,
 ):
-    """Build a form-frequency lexicon from adjudicated texts."""
+    """Build a form-frequency lexicon from adjudicated texts.
+
+    Every addition to a lexicon is vocabulary for every work screened after it,
+    so an addition nobody has checked is a defect that outlives the work that
+    introduced it: a misread form admitted here silences the screen that would
+    have caught the same misread in the next tome. With ``--baseline`` the build
+    therefore refuses to write a lexicon whose new forms have no attestation
+    row, and prints them for review.
+    """
     texts = read_texts(sources, exclude, language)
     forms = build([t for _, t in texts])
     files = {str(Path(label.split(":text:", 1)[0]).resolve()) for label, _ in texts}
+
+    refused = {why: rows for why, rows in audit(forms).items() if why.startswith("non-letter")}
+    if refused:
+        print(f"{sum(len(v) for v in refused.values())} form(s) carry a character that is not a letter:")
+        for why, rows in sorted(refused.items(), key=lambda kv: -len(kv[1])):
+            print(f"  {len(rows):5d} {why}: {', '.join(f for f, _ in rows[:6])}")
+        print("refused: fix the source text or exclude it; a lexicon entry that is not a word "
+              "screens as vocabulary forever")
+        if not accept_unreviewed:
+            raise typer.Exit(2)
+
+    if baseline:
+        base = load(baseline)
+        new = sorted(f for f in forms if f not in base)
+        attested = read_attestations(attestations)
+        unreviewed = [f for f in new if f not in attested]
+        print(f"{len(new)} new form(s) against {baseline}, {len(new) - len(unreviewed)} attested")
+        if unreviewed:
+            for f in unreviewed[:40]:
+                print(f"  unattested  {f}  x{forms[f]}")
+            if len(unreviewed) > 40:
+                print(f"  ... {len(unreviewed) - 40} more")
+            print("refused: add a row to the attestations TSV for each, with the source and the "
+                  "evidence you checked it against (a dictionary, a grammar, the page). Pass "
+                  "--accept-unreviewed only to build a lexicon no work is screened against.")
+            if not accept_unreviewed:
+                raise typer.Exit(2)
+
     save(forms, out, len(texts), files, exclude or [])
     print(f"{len(texts)} texts -> {len(forms)} forms, {sum(forms.values())} tokens -> {out}")
+
+
+@app.command("audit")
+def audit_cmd(
+    lexicon: Annotated[Path, typer.Argument(help="Lexicon JSON to audit")],
+    top: Annotated[int, typer.Option(help="Examples per class")] = 12,
+):
+    """List every lexicon entry that cannot be a Latin word.
+
+    The corpus lexicon predates the checks that now guard it, so it carries
+    entries no reader ever saw: superscript footnote signs fused to words are
+    477 of them in one build.
+    """
+    forms = load(lexicon)
+    found = audit(forms)
+    if not found:
+        print(f"{len(forms)} entries, none suspect")
+        return
+    total = sum(len(v) for v in found.values())
+    print(f"{total} suspect of {len(forms)} entries ({sum(n for v in found.values() for _, n in v)} tokens)")
+    for why, rows in sorted(found.items(), key=lambda kv: -len(kv[1])):
+        print(f"{len(rows):6d}  {why}")
+        for f, n in sorted(rows, key=lambda r: -r[1])[:top]:
+            print(f"        {f!r} x{n}")
+    raise typer.Exit(1)
+
 
 
 @app.command("oov")
