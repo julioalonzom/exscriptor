@@ -193,7 +193,8 @@ def test_submit_dry_run_calls_validate_without_recording_staged(validate_server,
     mpath.write_text(json.dumps(_minimal_manifest()), encoding="utf-8")
     sha = hashlib.sha256(mpath.read_bytes()).hexdigest()
     preflight.report_path(mpath).write_text(
-        json.dumps({"sha256": sha, "passed": True, "gates": {}, "exscriptor": release.identity()}),
+        json.dumps({"sha256": sha, "passed": True, "gates": {}, "exscriptor": release.identity(),
+                    "info": {"oov": {"forms": 0}}}),
         encoding="utf-8",
     )
 

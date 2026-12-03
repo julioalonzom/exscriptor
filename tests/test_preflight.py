@@ -12,6 +12,11 @@ LA = "Primum argumentum est hoc.^[1. Arist.]\n\nSecundum sic procedit."
 EN = "The first argument is this.^[1. Arist.]\n\nThe second proceeds thus."
 
 
+def corpus_lexicon(forms: dict) -> str:
+    """A corpus lexicon whose every form two independent sources attest."""
+    return json.dumps({"files": [], "forms": forms, "spread": dict.fromkeys(forms, 2)})
+
+
 @pytest.fixture(autouse=True)
 def corpus_map(tmp_path):
     """Every work sits under the corpus spelling map (an empty one here)."""
@@ -41,7 +46,13 @@ def make_work(tmp_path, m):
 
 def test_latin_only_clean_manifest_passes_and_binds_hash(tmp_path):
     wd, path = make_work(tmp_path, manifest(en=None))
+    lex = tmp_path / "lex.json"
+    lex.write_text(corpus_lexicon({}))
     r = CliRunner().invoke(pf.app, [str(path)])
+    assert r.exit_code == 0, r.output
+    # Passing without --lexicon is not stageable: the misreadings screen never ran.
+    assert "misreadings screen did not run" in pf.verify(path)
+    r = CliRunner().invoke(pf.app, [str(path), "--lexicon", str(lex)])
     assert r.exit_code == 0, r.output
     assert pf.verify(path) is None
     path.write_text(path.read_text() + " ")
@@ -698,8 +709,8 @@ def test_a_misreading_is_waived_only_by_a_blind_read_of_the_form(tmp_path):
     # the print had perficere, Abſtractio, mediat where they claimed otherwise.
     wd, path = make_work(tmp_path, manifest(la="Intellectum persicere dicunt. Abstratio est duplex.", en=None))
     lex = tmp_path / "lex.json"
-    lex.write_text(json.dumps({"files": [], "forms": {"perficere": 900, "abstractio": 600, "est": 9, "dicunt": 9,
-                                                      "intellectum": 9, "duplex": 9}}))
+    lex.write_text(corpus_lexicon({"perficere": 900, "abstractio": 600, "est": 9, "dicunt": 9,
+                                                      "intellectum": 9, "duplex": 9}))
     finding = {f.split(":")[0]: f for f in pf.run(path, work_dir=wd, lexicon_path=lex)["gates"]["misreadings"]["findings"]}
     (wd / "preflight-waivers.json").write_text(json.dumps([
         {"gate": "misreadings", "finding": finding["persicere"], "reason": "checked on the scan, a genuine form"},
@@ -1042,7 +1053,7 @@ def test_blind_reader_can_confirm_printed_que_abbreviation():
 def test_misreading_waiver_refusal_explains_missing_recorded_reads(tmp_path):
     wd, path = make_work(tmp_path, manifest(la="Haec ratio curta est.", en=None))
     lex = tmp_path / "lex.json"
-    lex.write_text(json.dumps({"files": [], "forms": {"cura": 900, "haec": 9, "ratio": 9, "est": 9}}))
+    lex.write_text(corpus_lexicon({"cura": 900, "haec": 9, "ratio": 9, "est": 9}))
     finding = pf.run(path, work_dir=wd, lexicon_path=lex)["gates"]["misreadings"]["findings"][0]
     assert "preflight-waivers.json" in finding and "two distinct recorded blind reads" in finding
     (wd / "preflight-waivers.json").write_text(json.dumps([
@@ -1296,7 +1307,7 @@ def test_prose_gate_refuses_promises_and_inventories(tmp_path):
 def test_cli_reports_blind_reader_pairs_without_crashing(tmp_path):
     wd, path = make_work(tmp_path, manifest(la="Intellectum persicere dicunt.", en=None))
     lex = tmp_path / "lex.json"
-    lex.write_text(json.dumps({"files": [], "forms": {"perficere": 900, "intellectum": 9, "dicunt": 9}}))
+    lex.write_text(corpus_lexicon({"perficere": 900, "intellectum": 9, "dicunt": 9}))
     run = wd / "tmp" / "blind"
     run.mkdir(parents=True)
     (run / "jobs.json").write_text("[]")
@@ -1314,7 +1325,7 @@ def test_misreading_screen_excludes_documented_print_error_but_not_prose(tmp_pat
     import json
     wd, path = make_work(tmp_path, manifest(la="Creaturam^[1. Editor's note: the print reads craturam; read creaturam.] reliquit. Copori apparet.", en=None))
     lex = tmp_path / 'lex.json'
-    lex.write_text(json.dumps({'files': [], 'forms': {'creaturam': 1000, 'corpori': 1000}}))
+    lex.write_text(corpus_lexicon({'creaturam': 1000, 'corpori': 1000}))
     findings = pf.run(path, work_dir=wd, lexicon_path=lex)['gates']['misreadings']['findings']
     assert any(f.startswith('copori:') for f in findings)
     assert not any(f.startswith('craturam:') for f in findings)
@@ -1323,7 +1334,7 @@ def test_misreading_screen_excludes_documented_print_error_but_not_prose(tmp_pat
 def test_contextual_misreading_decision_requires_the_exact_unique_passage(tmp_path):
     wd, path = make_work(tmp_path, manifest(la="Nos canimus hymnum. Finis.", en=None))
     lex = tmp_path / "lex.json"
-    lex.write_text(json.dumps({"files": [], "forms": {"animus": 300, "nos": 20, "hymnum": 5, "finis": 2}}))
+    lex.write_text(corpus_lexicon({"animus": 300, "nos": 20, "hymnum": 5, "finis": 2}))
     finding = next(x for x in pf.run(path, work_dir=wd, lexicon_path=lex)["gates"]["misreadings"]["findings"] if x.startswith("canimus:"))
     waiver = {"gate": "misreadings", "finding": finding,
               "reason": "First person plural verb takes the hymn as its object; animus cannot be the verb.",
@@ -1467,3 +1478,23 @@ def test_translation_only_edit_requires_source_and_alignment(tmp_path):
     report.write_text(json.dumps({"target": "en", "source_language": "la", "sections": sections}))
     assert pf.gate_alignment(m, [report], [source]) == []
     assert pf.gate_alignment(m, [report], [])
+
+
+def test_screen_trusts_only_forms_two_sources_attest(tmp_path):
+    """One work's misread, once live, must not silence the screen for the next work
+    (Billuart t4/t5, 2026-12-03: aravius for gravius passed a lexicon that held it once)."""
+    wd, path = make_work(tmp_path, manifest(la="Hoc aravius est. Illud gravius.", en=None))
+    lex = tmp_path / "lex.json"
+    lex.write_text(json.dumps({"files": [], "forms": {"gravius": 900, "aravius": 1, "hoc": 9, "illud": 9, "est": 9},
+                               "spread": {"gravius": 30, "aravius": 1, "hoc": 30, "illud": 30, "est": 30}}))
+    findings = pf.run(path, work_dir=wd, lexicon_path=lex)["gates"]["misreadings"]["findings"]
+    assert any(f.startswith("aravius:") for f in findings)
+
+
+def test_a_lexicon_without_spread_cannot_screen_and_cannot_stage(tmp_path):
+    wd, path = make_work(tmp_path, manifest(en=None))
+    lex = tmp_path / "lex.json"
+    lex.write_text(json.dumps({"files": [], "forms": {"est": 9}}))
+    r = CliRunner().invoke(pf.app, [str(path), "--lexicon", str(lex)])
+    assert r.exit_code == 0, r.output
+    assert "rebuild it" in pf.verify(path)

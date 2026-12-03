@@ -71,7 +71,9 @@ Gates:
                and every correction present in this manifest's text.
   misreadings  with ``--lexicon`` (built without this work, else refused as info):
                a form seen once that is one letter from a form the corpus has 200+
-               times is a likely misreading. A context decision records a reason and an
+               times is a likely misreading. The corpus counts a form as Latin only when
+               two independent sources attest it (``lexicon.SCREEN_SPREAD``). A batch that
+               creates Latin text is refused at submit unless this screen ran. A context decision records a reason and an
                exact unique passage containing the form in the Latin manifest. Otherwise
                a waiver holds when its reason quotes ``blind read: <form>`` and two distinct readers' recorded reads
                (shown the line crop, never told either form) give the form itself, with
@@ -1874,21 +1876,28 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
     map_path = house.default_map()
     spelling = house.work_rows(map_path, [t for _, t in manifest_units(manifest, "la")])[0]
     why = lexicon_path and lexicon.contamination(lexicon_path, work_dir)
-    misreadings, lex = [], None
-    oov_info = {"refused": why} if why else {}
+    misreadings, lex, vocab = [], None, None
     if lexicon_path and not why:
         lex = lexicon.load(lexicon_path)
+        # The screen trusts only forms two independent sources attest (lexicon.SCREEN_SPREAD).
+        try:
+            vocab = lexicon.load(lexicon_path, lexicon.SCREEN_SPREAD)
+        except ValueError as e:
+            why, vocab = f"{e} (an older exscriptor built it, so one work's misread counts as Latin)", None
+    oov_info = {"refused": why} if why else {}
+    if lexicon_path and vocab is not None:
         texts = [t for label, t in manifest_units(manifest, "la") if label.startswith("text:")]
         # A documented print error is evidence, not text awaiting correction.
         screened = [re.sub(r"(?i)(editor's note:\s*the print reads\s+)[^;\]]+(?=;\s*read\b|\])", r"\1", t) for t in texts]
-        found = lexicon.oov(screened, lex)
-        oov_info = {"forms": len(found), "tokens": sum(found.values()), "top": found.most_common(40)}
+        found = lexicon.oov(screened, vocab)
+        oov_info = {"forms": len(found), "tokens": sum(found.values()), "top": found.most_common(40),
+                    "lexicon": str(lexicon_path), "lexicon_sha256": hashlib.sha256(lexicon_path.read_bytes()).hexdigest()}
         misreadings = [f"{w}: once in the batch, one letter from {near!r} ({lex[near]} in the corpus): a likely "
                        "misreading. Have a blind reader (the line crop only, no form named) read it: fix the page, or "
                        "correct a printer's error with an editor's note, or waive a genuine form in "
                        "preflight-waivers.json with 'blind read: <its reading>' in the reason (requires two "
                        "distinct recorded blind reads in tmp/**/readings.jsonl or qa-reports/blind-readings.jsonl)"
-                       for w, near in lexicon.near_misses(found, lex)]
+                       for w, near in lexicon.near_misses(found, vocab)]
     works_list = manifest.get("works") if isinstance(manifest, dict) else []
     edit_only = bool(works_list) and all(w.get("import_mode") == "edit" for w in works_list)
     sc_req_cfg, sc_wer_cfg = _work_spot_check_config(work_dir)
@@ -2067,7 +2076,27 @@ def verify(manifest_path: Path) -> str | None:
     if not rep.get("passed"):
         failed = [g for g, v in rep.get("gates", {}).items() if not v.get("passed")]
         return f"preflight failed: {', '.join(failed)}"
+    if unscreened := misreadings_unscreened(json.loads(manifest_path.read_text(encoding="utf-8")), rep):
+        return unscreened
     return None
+
+
+def misreadings_unscreened(manifest: dict, rep: dict) -> str | None:
+    """A batch that creates Latin text stages only after the misreadings screen ran on it.
+
+    Without ``--lexicon`` (or with one refused) preflight still passes, so the screen was
+    optional, and a weak run could stage by leaving it out."""
+    works = manifest.get("works") or []
+    creates_latin = any(w.get("import_mode") != "edit" for w in works) and \
+        any(label.startswith("text:") for label, _ in manifest_units(manifest, "la"))
+    if not creates_latin:
+        return None
+    oov = (rep.get("info") or {}).get("oov") or {}
+    if "forms" in oov:
+        return None
+    why = oov.get("refused") or "no --lexicon given"
+    return (f"the misreadings screen did not run ({why}); run preflight with "
+            "--lexicon <corpus lexicon built without this work>")
 
 
 def default_work_dir(manifest_path: Path) -> Path:
