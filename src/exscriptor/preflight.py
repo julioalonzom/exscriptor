@@ -235,11 +235,28 @@ def _records(manifest):
 FENCE = re.compile(r"^```.*?^```", re.M | re.S)
 
 
+# A word the print breaks at a line end that the text never rejoined: the hyphen stays and a
+# space, an italic seam or a note sits where the line break was (« fa- ciem », « ver-* *santur »,
+# « vi-^[note]vorum »). Each half then reads as a word; the corpus lexicon learned « cepta »,
+# « ficat », « catur » this way (lexicon audit 2026-12-03). Latin only: English hyphenates
+# « pre- and post- ».
+# A suspended compound is not one (« praeter- et supernaturalis », « Offenbarungs- und »).
+UNJOINED_HYPHEN = re.compile(r"(?<=[a-zæœ]{2})-(?: (?!(?:et|ac|atque|vel|aut|seu|sive|und|oder|of|and|or|ou|y|e|o)\b)"
+                             r"|\* \*|\^\[[^\]]*\])(?=[a-zæœ]{2})")
+# A drop cap set apart from its word (« **E**XODUS »): the word is split in two for search.
+SPLIT_DROP_CAP = re.compile(r"\*\*[A-Z]\*\*(?=[A-Za-z])")
+# Two words run together where a line ended, the second capitalized (« dicitDominus »,
+# « mittoAngelum »: Billuart t5's quotations, 21; 25 more across 13 live works).
+FUSED_CAPITAL = re.compile(r"(?<=[a-zæœ])[A-Z](?=[a-zæœ])")
+LATIN_ONLY = {"space before punctuation": SPACE_BEFORE, "unjoined hyphen": UNJOINED_HYPHEN,
+              "split drop cap": SPLIT_DROP_CAP, "capital inside a word": FUSED_CAPITAL}
+
+
 def gate_residue(manifest) -> list[str]:
     out = []
     for key, langs in sections_by_key(manifest).items():
         for lang, content in langs.items():
-            checks = {**RESIDUE, "space before punctuation": SPACE_BEFORE} if lang == "la" else RESIDUE
+            checks = {**RESIDUE, **LATIN_ONLY} if lang == "la" else RESIDUE
             for label, rx in checks.items():
                 text = FENCE.sub("", content) if label == "double space" else content  # a diagram aligns with spaces
                 n = len(rx.findall(text))
@@ -1381,6 +1398,42 @@ def misreading_waived(form: str, reason: str, readings: dict[str, list[tuple[str
     return blind_read_is(form, reason) and len(agree) >= 2 and all(reads_as(w, form) for _, w in reads)
 
 
+CATCHWORD_NOTE = re.compile(r"catchword:\s*([^;\n]+?)\s*(?:;|-->)")
+
+
+def _fold_word(w: str) -> str:
+    return re.sub(r"[^\w]", "", w.lower().replace("ſ", "s")).replace("_", "")
+
+
+def gate_catchword(work_dir: Path) -> list[str]:
+    """A page's catchword (the next page's first word, printed alone at the foot) is not text.
+    A reader that records it in the notes and also leaves it as the page's last word doubles
+    the word at the seam: « actum, actum », or « ProProbatur » from « Pro- » + « Probatur »
+    (Billuart 1754 t4/t5: 12 pages)."""
+    try:
+        work = json.loads((work_dir / "work.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    d = work_dir / ((work.get("page_files") or {}).get("dir") or "diplomatic")
+    pages = sorted(d.glob("pg-*.md"))
+    out = []
+    for p, q in zip(pages, pages[1:]):
+        s = p.read_text(encoding="utf-8")
+        m = CATCHWORD_NOTE.search(s)
+        if not m or m.group(1).strip().lower() == "none":
+            continue
+        catch = _fold_word(m.group(1))
+        body = re.sub(r"<!--.*?-->", "", s, flags=re.S).split()
+        nxt = re.sub(r"<!--.*?-->", "", q.read_text(encoding="utf-8"), flags=re.S).split()
+        if not catch or not body or not nxt:
+            continue
+        last, first = _fold_word(body[-1]), _fold_word(nxt[0])
+        if last == catch and first.startswith(catch) and (body[-1].rstrip("*").endswith("-") or first == catch):
+            out.append(f"{p.stem}: ends with its own catchword {body[-1]!r}, and {q.stem} begins {nxt[0]!r}: "
+                       "the catchword is printed at the foot, not text. Drop it from the page's last line")
+    return out
+
+
 def gate_long_s(work_dir: Path) -> list[str]:
     """An old print's page keeps its long s (diplomatic contract). A page where ſ is under a
     tenth of the medial s, in a work that has ſ, was not read against the print: its draft's
@@ -1942,6 +1995,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         # untouched work-wide diplomatic/decisions debt (#39).
         "long-s": [] if edit_only else gate_long_s(work_dir) + gate_long_s_decisions(work_dir, lex),
         "long-s-witness": [] if edit_only else gate_long_s_witness(work_dir, lex),
+        "catchword": [] if edit_only else gate_catchword(work_dir),
         "long-s-swap": [] if edit_only else gate_long_s_swap(work_dir, lex, [r for p in ledgers if Path(p).exists() for r in ledger.load(Path(p))]),
         "omission": [] if edit_only else gate_omission(work_dir, lex),
         "misreadings": misreadings + unreconciled_sites(
