@@ -701,7 +701,12 @@ def main(
             "recorded options, or --new-flags to restyle deliberately.")
     rules = read_table(table) if table else []
     decs = read_decisions(decisions)
-    lex = lx.load(lexicon) if lexicon else None
+    # A form one source attests may be that source's misread (uitupero, 2026-12-03):
+    # it never decides a spelling. A lexicon without spread decides as before.
+    try:
+        lex = lx.load(lexicon, lx.SCREEN_SPREAD) if lexicon else None
+    except ValueError:
+        lex = lx.load(lexicon)
     raw = {p: p.read_text(encoding="utf-8") for p in paths}
     paragraph_config = json.loads(paragraphs.read_text(encoding="utf-8")) if paragraphs else None
     if paragraph_config is not None:
