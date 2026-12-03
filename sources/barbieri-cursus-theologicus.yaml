@@ -1,0 +1,46 @@
+schema_version: 1
+id: barbieri-cursus-theologicus
+author: Bartolomeo Barbieri da Castelvetro (Bartholomaeus de Barberiis)
+title: Cursus theologicus ad mentem Seraphici Doctoris S. Bonaventurae
+language: la
+status: source_selected
+edition:
+  place: Lyon (Lugduni)
+  publisher: François Comba (Franciscus Comba)
+  year: 1687
+  rationale: Both volumes are available from the same holding institution, and this copy preserves the author's printed corrections.
+source:
+  holding_institution: Biblioteca Nazionale di Napoli
+  digitizer: Google
+  host: Internet Archive
+  volumes:
+    - number: 1
+      sententiae_books: [1, 2]
+      item_url: https://archive.org/details/bub_gb_IFMlhshY3foC
+      pdf_url: https://archive.org/download/bub_gb_IFMlhshY3foC/bub_gb_IFMlhshY3foC.pdf
+      pdf_pages: 479
+      printed_body_starts_on_pdf_page: 15
+    - number: 2
+      sententiae_books: [3, 4]
+      item_url: https://archive.org/details/bub_gb_wj0X6yixecEC
+      pdf_url: https://archive.org/download/bub_gb_wj0X6yixecEC/bub_gb_wj0X6yixecEC.pdf
+      pdf_pages: 334
+      errata_starts_on_pdf_page: 329
+      errata_url: https://archive.org/download/bub_gb_wj0X6yixecEC/bub_gb_wj0X6yixecEC.pdf#page=329
+  access_checked: '2026-12-03'
+  verification: Both PDFs downloaded and opened; title pages, pagination and sampled page images inspected. Not a leaf-by-leaf completeness check.
+rights:
+  original_latin_text: public_domain
+  archive_item_mark: https://creativecommons.org/publicdomain/mark/1.0/
+  publication_scope: Independent Latin transcription; link to the scans. No modern transcription or translation reused.
+textual_notes:
+  - The author's Auctor lectori, printed at the back of volume II, says the printing mistakes were concentrated in the first part (Book I), and that the other three parts had fewer. The following errata list is essential for Book I.
+  - "One consequential correction, vol. I p. 55, col. 2, l. 6: Verbum non ipsam → Verbum non esse ipsam."
+  - Quaracchi, Opera omnia of Bonaventure, vol. I (1882), Prolegomena §19, pp. LXXI–LXXII, confirms the poor typesetting and says the editors had not seen the reported Paris edition of the same year.
+  - Paola Zambelli's DBI entry also reports Paris 1687. No Paris-imprint copy or image was verified. The BnF's own copy is catalogued as Lyon.
+references:
+  quaracchi: https://book.fwoar.co/Philosophy_Theology/Scholastic/St_Bonaventure/doctorisseraphic11bona.pdf#page=86
+  bibliography: https://www.treccani.it/enciclopedia/bartolomeo-da-casetelvetro_(Dizionario-Biografico)/
+  bnf_lyon_record: https://catalogue.bnf.fr/ark:/12148/cb30054200x
+  bnf_lyon_scan_alternate: https://gallica.bnf.fr/ark:/12148/bpt6k8717757z
+next_step: Start with the proemial disputation from volume I. Map the authorial corrections by printed page, column and line, and keep each applied correction in the QA ledger.
