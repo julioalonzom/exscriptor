@@ -248,6 +248,17 @@ def test_title_line_does_not_swallow_a_child_heading():
     assert out == {"q1": "", "q1a1": "Primus.", "q1a2": "Secundus."}
 
 
+def test_title_line_gives_back_the_body_glued_to_it():
+    """A page join can glue the next page's first paragraph onto a bold title's line
+    (« **MATERIA ET SUBIECTUM…** 1. Quia liber… »): a heading block that ends a page,
+    whose section's text begins on the next. The title ends at its closing « ** » and
+    what follows it stays in the section as body."""
+    text = ("**QUAESTIO I.**\n\n**De Deo.** Introductio.\n\n**ARTICULUS I.**\n\nPrimus.\n")
+    out, errors = asm.split_sections(text, STRUCTURE)
+    assert errors == []
+    assert out == {"q1": "Introductio.", "q1a1": "Primus."}, out
+
+
 def test_split_refuses_a_skipped_heading():
     text = "Pre.\n\n**QUAESTIO I.**\n\nA.\n\n**ARTICULUS I.**\n\nB.\n\n**QUAESTIO II.**\n\nC.\n"
     _, errors = asm.split_sections(text, STRUCTURE)

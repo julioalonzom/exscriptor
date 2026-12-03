@@ -726,7 +726,11 @@ def split_sections(text: str, structure: dict,
             if close != -1 and line[close + 2 :].strip():
                 end = m.start() + close + 2
         if title_line and not keep_body:
-            t = re.match(r"\n\s*\n?(\*\*[^\n]+\*\*)[ \t]*(?=\n|$)", text[end:])
+            # A page join can glue the next page's first paragraph onto the title's line
+            # (« **MATERIA ET SUBIECTUM…** 1. Quia liber… », a lemma page whose heading
+            # block ends the page): the title ends at its closing « ** » and what follows
+            # it is body, which must stay in the section, not be swallowed with the title.
+            t = re.match(r"\n\s*\n?(\*\*[^\n]+?\*\*)[ \t]*", text[end:])
             # Never swallow a line that is itself a section heading or a body
             # start: it belongs to the next section, and removing it here both
             # duplicates it (the next head starts inside it) and breaks the
