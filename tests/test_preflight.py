@@ -1509,3 +1509,20 @@ def test_residue_catches_a_line_break_hyphen_never_rejoined():
         assert any(k in f for k in ("unjoined hyphen", "split drop cap", "capital inside a word") for f in found), la
     assert not pf.gate_residue(manifest(la="Quomodo intelligatur in ipso.^[1. Cf. q. 2.]", en=None))
     assert not pf.gate_residue(manifest(la="Ordinis praeter- et supernaturalis.", en=None))
+
+
+def test_a_catchword_left_in_the_text_is_caught(tmp_path):
+    """Billuart t5 pg-046: the reader noted « catchword: Pro- » and left « Pro- » as the last
+    line, so the seam read « ProProbatur »."""
+    work = tmp_path / "w"
+    (work / "diplomatic").mkdir(parents=True)
+    (work / "work.json").write_text('{"page_files": {"dir": "diplomatic"}}')
+    (work / "diplomatic/pg-001.md").write_text("R. Negativè.\n\nPro-\n<!-- notes: catchword: Pro-; joins-next: hyphen -->")
+    (work / "diplomatic/pg-002.md").write_text("Probatur: Implicat.\n<!-- notes: catchword: none -->")
+    (work / "diplomatic/pg-003.md").write_text("ſuum actum,\n<!-- notes: catchword: actum, -->")
+    (work / "diplomatic/pg-004.md").write_text("actum, qui ei.\n<!-- notes: catchword: none -->")
+    found = pf.gate_catchword(work)
+    assert [f.split(":")[0] for f in found] == ["pg-001", "pg-003"]
+    (work / "diplomatic/pg-001.md").write_text("R. Negativè. Pro-\n<!-- notes: catchword: Probatur; joins-next: hyphen -->")
+    (work / "diplomatic/pg-002.md").write_text("batur: Implicat.\n<!-- notes: catchword: none -->")
+    assert [f.split(":")[0] for f in pf.gate_catchword(work)] == ["pg-003"]
