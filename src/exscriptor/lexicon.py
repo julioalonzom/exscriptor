@@ -57,7 +57,52 @@ DOMINANCE = 20
 def tokens(text: str) -> list[str]:
     text = COMMENT_RE.sub(" ", text)
     text = LINK_TARGET_RE.sub("]]", text)
-    return WORD_RE.findall(unicodedata.normalize("NFC", text))
+    return [w for w in WORD_RE.findall(unicodedata.normalize("NFC", text)) if _is_word(w)]
+
+
+def _is_word(w: str) -> bool:
+    """Letters only.
+
+    A superscript footnote sign or a roman-numeral glyph is ``\\w`` but not a
+    letter, so ``WORD_RE`` keeps it glued to the word: the lexicon then learns
+    ``lege¹``, ``implicata¹``, ``potest⁴`` as vocabulary (477 such entries in one
+    corpus lexicon). A form that is not letters is not a word.
+    """
+    return bool(w) and all(unicodedata.category(c).startswith("L") for c in w)
+
+
+def suspect(form: str) -> str | None:
+    """Why this form cannot be a Latin word, or None.
+
+    The lexicon is what the out-of-vocabulary screen trusts, so a bad entry is
+    worse than a missing one: it silences the screen that would have caught the
+    same defect in the next work. Three classes are decidable without a
+    dictionary — a non-letter, a single letter, a run longer than any Latin
+    word — and those are refused; a plausible-looking entry still has to pass a
+    reader (see ``SCREEN_SPREAD``).
+    """
+    if not form:
+        return "empty"
+    if len(form) < 2:
+        return "single letter"
+    bad = sorted({c for c in form if not unicodedata.category(c).startswith("L")})
+    if bad:
+        return "non-letter (" + " ".join(f"U+{ord(c):04X}" for c in bad) + ")"
+    if len(form) > 24:
+        return "longer than 24 letters"
+    return None
+
+
+def audit(forms: Counter) -> dict[str, list[tuple[str, int]]]:
+    """Every entry that cannot be a Latin word, grouped by why."""
+    out: dict[str, list[tuple[str, int]]] = {}
+    for form, n in forms.items():
+        why = suspect(form)
+        if why:
+            out.setdefault(why, []).append((form, n))
+    return out
+
+
 
 
 def has_mark(token: str) -> bool:
@@ -119,16 +164,55 @@ def build(texts: list[str]) -> Counter:
     return forms
 
 
+# A form is vocabulary for the screen only when this many independent sources
+# (see ``build --unit``) attest it. One work's misread is idiosyncratic; once it
+# is live, a lexicon that counts it as Latin silences the screen for the same
+# misread in every later work. Measured on a 48-work corpus lexicon: of 5,316
+# single-source forms one letter from a common form, a sample read as roughly
+# half misreads (babeat, dieuntur, etian), and requiring a second source
+# surfaced 76 near-miss forms in two Billuart tomes the old lexicon passed
+# (aravius for gravius, iudai, gatur).
+SCREEN_SPREAD = 2
+
+
+def spread(texts: list[tuple[str, str]]) -> Counter:
+    """How many distinct units attest each form; ``texts`` is (unit, text)."""
+    units: dict[str, set[str]] = {}
+    for unit, text in texts:
+        for t in tokens(text):
+            if not is_print_form(t):
+                units.setdefault(t.lower(), set()).add(unit)
+    return Counter({f: len(u) for f, u in units.items()})
+
+
+def unit_of(label: str, pattern: str | None) -> str:
+    """The independence unit of a source: its file, or the first group of ``pattern``
+    in its path (volumes of one series share a reader and its habits)."""
+    path = str(Path(label.split(":text:", 1)[0]).resolve())
+    m = pattern and re.search(pattern, path)
+    return m.group(1) if m else path
+
+
 def save(forms: Counter, path: Path, sources: int, files: list[str] = (),
-         exclude: list[str] = ()) -> None:
+         exclude: list[str] = (), spread: Counter | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"sources": sources, "tokens": sum(forms.values()),
-                                "files": sorted(files), "exclude": list(exclude),
-                                "forms": dict(forms)}, ensure_ascii=False))
+    data = {"sources": sources, "tokens": sum(forms.values()),
+            "files": sorted(files), "exclude": list(exclude), "forms": dict(forms)}
+    if spread is not None:
+        data["spread"] = dict(spread)
+    path.write_text(json.dumps(data, ensure_ascii=False))
 
 
-def load(path: Path) -> Counter:
-    return Counter(json.loads(path.read_text(encoding="utf-8"))["forms"])
+def load(path: Path, min_spread: int = 1) -> Counter:
+    """Form counts; with ``min_spread`` > 1, only forms that many units attest."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    forms = Counter(data["forms"])
+    if min_spread <= 1:
+        return forms
+    if "spread" not in data:
+        raise ValueError(f"{path} does not record how many sources attest each form: rebuild it")
+    sp = data["spread"]
+    return Counter({f: n for f, n in forms.items() if sp.get(f, 0) >= min_spread})
 
 
 def contamination(path: Path, work_dir: Path) -> str | None:
@@ -247,13 +331,65 @@ def build_cmd(
     out: Annotated[Path, typer.Option(help="Lexicon JSON to write")],
     exclude: Annotated[list[str], typer.Option(help="fnmatch pattern to skip (repeatable)")] = None,
     language: Annotated[str, typer.Option(help="Manifest text language")] = "la",
+    unit: Annotated[str | None, typer.Option(
+        help="Regex whose first group names a source's independence unit in its path "
+             "(e.g. the series a volume belongs to); default: each file is its own")] = None,
+    accept_unreviewed: Annotated[bool, typer.Option(
+        help="Write the lexicon even though some forms are not letters (never for a screened work)")] = False,
 ):
-    """Build a form-frequency lexicon from adjudicated texts."""
+    """Build a form-frequency lexicon from adjudicated texts.
+
+    The lexicon records, per form, how many independent units attest it. The
+    misreadings screen counts a form as Latin only when ``SCREEN_SPREAD`` units
+    do: a misread that reached one live work cannot silence the screen for the
+    next one, and no person has to vouch for each new form by hand.
+    """
     texts = read_texts(sources, exclude, language)
     forms = build([t for _, t in texts])
     files = {str(Path(label.split(":text:", 1)[0]).resolve()) for label, _ in texts}
-    save(forms, out, len(texts), files, exclude or [])
-    print(f"{len(texts)} texts -> {len(forms)} forms, {sum(forms.values())} tokens -> {out}")
+    sp = spread([(unit_of(label, unit), t) for label, t in texts])
+
+    refused = {why: rows for why, rows in audit(forms).items() if why.startswith("non-letter")}
+    if refused:
+        print(f"{sum(len(v) for v in refused.values())} form(s) carry a character that is not a letter:")
+        for why, rows in sorted(refused.items(), key=lambda kv: -len(kv[1])):
+            print(f"  {len(rows):5d} {why}: {', '.join(f for f, _ in rows[:6])}")
+        print("refused: fix the source text or exclude it; a lexicon entry that is not a word "
+              "screens as vocabulary forever")
+        if not accept_unreviewed:
+            raise typer.Exit(2)
+
+    save(forms, out, len(texts), files, exclude or [], sp)
+    units = len({unit_of(label, unit) for label, _ in texts})
+    screen = sum(1 for f in forms if sp[f] >= SCREEN_SPREAD)
+    print(f"{len(texts)} texts in {units} units -> {len(forms)} forms ({screen} attested by "
+          f"{SCREEN_SPREAD}+ units, the screen's vocabulary), {sum(forms.values())} tokens -> {out}")
+
+
+@app.command("audit")
+def audit_cmd(
+    lexicon: Annotated[Path, typer.Argument(help="Lexicon JSON to audit")],
+    top: Annotated[int, typer.Option(help="Examples per class")] = 12,
+):
+    """List every lexicon entry that cannot be a Latin word.
+
+    The corpus lexicon predates the checks that now guard it, so it carries
+    entries no reader ever saw: superscript footnote signs fused to words are
+    477 of them in one build.
+    """
+    forms = load(lexicon)
+    found = audit(forms)
+    if not found:
+        print(f"{len(forms)} entries, none suspect")
+        return
+    total = sum(len(v) for v in found.values())
+    print(f"{total} suspect of {len(forms)} entries ({sum(n for v in found.values() for _, n in v)} tokens)")
+    for why, rows in sorted(found.items(), key=lambda kv: -len(kv[1])):
+        print(f"{len(rows):6d}  {why}")
+        for f, n in sorted(rows, key=lambda r: -r[1])[:top]:
+            print(f"        {f!r} x{n}")
+    raise typer.Exit(1)
+
 
 
 @app.command("oov")
@@ -268,13 +404,14 @@ def oov_cmd(
     work_dir: Annotated[Path | None, typer.Option(
         help="The work under examination (default: the first source's grandparent dir)")] = None,
 ):
-    """List forms absent from the lexicon (a triage list, not a verdict)."""
+    """List forms the screen does not know: absent from the lexicon, or attested by
+    fewer than ``SCREEN_SPREAD`` units (a triage list, not a verdict)."""
     texts = [t for _, t in read_texts(sources, None, language)]
     why = contamination(lexicon, work_dir or default_work_dir(sources[0]))
     if why:
         print(f"refused: {why}")
         raise typer.Exit(1)
-    lex = load(lexicon)
+    lex = load(lexicon, SCREEN_SPREAD)
     found = oov(texts, lex, min_len, min_count)
     total = sum(len([w for w in tokens(t) if len(w) >= min_len]) for t in texts)
     print(f"{len(found)} OOV forms, {sum(found.values())} of {total} tokens (len>={min_len})")
