@@ -104,7 +104,7 @@ from pathlib import Path
 import typer
 from typing_extensions import Annotated
 
-from exscriptor import alignment, facsimile, house, ledger, lexicon, release, seams, spotcheck, work_series
+from exscriptor import alignment, facsimile, house, ledger, lexicon, release, seams, spotcheck, validate, work_series
 from exscriptor.check_markers import NOTE_CUT, note_defects
 from exscriptor.orthography_screen import failing, manifest_units, read_allow_file, screen_text
 
@@ -1857,7 +1857,8 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         source_flow: list[Path] = (), source_language: str = "la",
         companions: list[Path] = (), leaf_ocr: Path | None = None,
         require_spot_check: bool = False,
-        spot_check_max_wer: float | None = None) -> dict:
+        spot_check_max_wer: float | None = None,
+        offline: bool = False) -> dict:
     raw = manifest_path.read_bytes()
     manifest = json.loads(raw.decode("utf-8"))
     others = [json.loads(Path(p).read_text(encoding="utf-8")) for p in companions]
@@ -1902,6 +1903,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         spot_check_tr_findings, spot_check_tr_info = spotcheck.translation_findings_for_preflight(
             manifest, work_dir, src_docs, source_language=source_language, require=sc_require
         )
+    sv_findings, sv_info = validate.gate_server_validate(manifest, offline=offline)
     findings = {
         "residue": gate_residue(manifest),
         "metadata": gate_metadata(manifest),
@@ -1947,6 +1949,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         "translation-avoid": gate_translation_avoid(manifest, read_avoid(work_dir / "translation-avoid.tsv")),
         "spot-check": spot_check_findings,
         "spot-check-translation": spot_check_tr_findings,
+        "server-validate": sv_findings,
         "ledger": gate_ledger(manifest, ledgers, ledger.read_layer(str(work_dir / "diplomatic" / "*.md"))),
     }
     readings = site_readings(site_reading_files(work_dir))
@@ -1999,6 +2002,8 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         info["spot-check-translation"] = spot_check_tr_info
     if ws_pair[1]:
         info["work-series-offline"] = ws_pair[1]
+    if sv_info:
+        info["server-validate"] = sv_info
     return {
         "manifest": manifest_path.name,
         "sha256": hashlib.sha256(raw).hexdigest(),
@@ -2133,7 +2138,7 @@ def scan(work_dir: Path, *, source_language: str = "la", lexicon_path: Path | No
         g: {"passed": not items, "findings": items, "waived": []}
         for g, items in checked.items()
     }
-    for skipped_gate in ("metadata", "alignment", "facsimile", "facsimile-offsets", "facsimile-start", "work-series", "revision"):
+    for skipped_gate in ("metadata", "alignment", "facsimile", "facsimile-offsets", "facsimile-start", "work-series", "server-validate", "revision"):
         gates[skipped_gate] = {"passed": True, "skipped": "scan mode (no manifest)", "findings": [], "waived": []}
     return {
         "work": work_dir.name,
@@ -2160,6 +2165,7 @@ def main(
     as_json: Annotated[bool, typer.Option("--json", help="Print JSON report (used with --scan)")] = False,
     require_spot_check: Annotated[bool, typer.Option("--require-spot-check", help="Require a passing random blind spotcheck before staging")] = False,
     spot_check_max_wer: Annotated[float | None, typer.Option("--spot-check-max-wer", help="Max allowed blind spotcheck WER (default 0.02)")] = None,
+    offline: Annotated[bool, typer.Option("--offline", help="Skip live POST /api/corpus-imports/validate check")] = False,
 ):
     """Run every pre-staging gate; write the hash-bound report."""
     if scan_mode:
@@ -2189,7 +2195,8 @@ def main(
               ledgers=ledger_path or [], lexicon_path=lexicon_path,
               source_flow=source_flow or [], source_language=source_language,
               companions=companion or [], leaf_ocr=leaf_ocr,
-              require_spot_check=require_spot_check, spot_check_max_wer=spot_check_max_wer)
+              require_spot_check=require_spot_check, spot_check_max_wer=spot_check_max_wer,
+              offline=offline)
     out = report_path(manifest)
     out.write_text(json.dumps(rep, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     for gate, g in rep["gates"].items():
@@ -2215,6 +2222,12 @@ def main(
     if "spot-check-translation" in rep["info"]:
         for lang, summary in rep["info"]["spot-check-translation"].items():
             print(f"  info spot-check[{lang}] {summary}")
+    if "server-validate" in rep["info"]:
+        sv = rep["info"]["server-validate"]
+        if "skipped" in sv:
+            print(f"  info server-val   skipped ({sv['skipped']})")
+        else:
+            print(f"  info server-val   valid={sv['valid']} errors={sv['errors']} warnings={sv['warnings']} screen={sv['screen_findings']}")
     for name, items in (rep.get("advisories") or {}).items():
         print(f"  warn {name:12s} {len(items)} to review (not a failure)")
         for f in items[:12]:

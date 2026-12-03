@@ -31,7 +31,7 @@ from typing import Optional
 import typer
 from typing_extensions import Annotated
 
-from exscriptor import facsimile, https, licence, preflight, release, work_series
+from exscriptor import facsimile, https, licence, preflight, release, validate, work_series
 from exscriptor.credentials import credential
 from exscriptor.manifest import API, existing_authors
 
@@ -112,6 +112,7 @@ def main(
     supersedes_batch_id: Annotated[Optional[int], typer.Option(
         help="The pending batch this one corrects (same works, same owner, still the tip)")] = None,
     timeout: Annotated[float, typer.Option(help="Seconds to wait for the staging report")] = 120,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Validate via /api/corpus-imports/validate without staging")] = False,
 ) -> None:
     """Stage the manifest as a pending batch and record it in staged.jsonl."""
     if not manifest.is_file():
@@ -129,6 +130,21 @@ def main(
         sys.exit(f"Invalid JSON in {path}: {e}")
     if found := refusals(path, m, api):
         sys.exit("REFUSED:\n  " + "\n  ".join(found))
+    if dry_run:
+        res = validate.validate_manifest(
+            m, api=api, token=token, supersedes_batch_id=supersedes_batch_id, timeout=timeout
+        )
+        json.dump({"submitted": summarize(m), "validation": res}, sys.stdout, ensure_ascii=False, indent=2)
+        sys.stdout.write("\n")
+        for err in res.get("errors") or []:
+            print(f"ERROR: {err}", file=sys.stderr)
+        for w in res.get("warnings") or []:
+            print(f"WARNING: {w}", file=sys.stderr)
+        if res["status"] in ("invalid", "offline"):
+            if res["status"] == "offline":
+                print(f"ERROR: {res.get('reason')}", file=sys.stderr)
+            raise typer.Exit(1)
+        raise typer.Exit(2 if res.get("warnings") else 0)
     resp = post(api, token, m, timeout, supersedes_batch_id)
     batch = {k: resp.get(k) for k in ("id", "status", "batch_slug", "title", "content_hash",
                                       "validation_report", "supersedes_batch_id",
