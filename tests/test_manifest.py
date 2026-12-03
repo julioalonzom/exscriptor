@@ -521,3 +521,31 @@ def test_with_facsimile_checks_full_hierarchical_paths_and_clear_create_refusal(
     with pytest.raises(SystemExit):
         bm.build(w, "append_sections", ["la"], None, with_facsimile=True)
     assert "pars2/q1" in capsys.readouterr().out
+
+
+def test_hollow_division_is_skipped_and_its_children_climb(tmp_path):
+    """A division the print gives no words of its own is not emitted.
+
+    Billuart's 1754 tome V sets « DISSERTATIO UNICA. Complectens omnia … » and
+    goes straight into « ARTICULUS I. »: the dissertation's assembled file is
+    empty, the schema refuses an empty text, and the articles are its whole
+    content — so they attach to the tractatus.
+    """
+    w = work(tmp_path)
+    s = json.loads((w / "structure.json").read_text())
+    s["sections"] += [
+        {"key": "diss", "type": "dissertatio", "title": "Unica", "parent": "pars",
+         "heading": "**DISSERTATIO UNICA.**"},
+        {"key": "a1", "type": "articulus", "title": "Utrum", "parent": "diss",
+         "printed_start": 6, "printed_end": 6},
+    ]
+    (w / "structure.json").write_text(json.dumps(s))
+    (w / "assembled" / "diss.md").write_text("\n")  # the assembler writes it empty
+    (w / "assembled" / "a1.md").write_text("Textus articuli.\n")
+    m = bm.build(w, "create", ["la"], None)
+    secs = m["works"][0]["sections"]
+    assert "diss" not in [x["section_key"] for x in secs]
+    a1 = next(x for x in secs if x["section_key"] == "a1")
+    assert a1["parent_key"] == "pars"
+    # no emitted section is left with an empty Latin text
+    assert all(t[0]["content"].strip() for x in secs for t in [x["texts"]] if t)
