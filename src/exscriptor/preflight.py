@@ -235,11 +235,25 @@ def _records(manifest):
 FENCE = re.compile(r"^```.*?^```", re.M | re.S)
 
 
+# A word the print breaks at a line end that the text never rejoined: the hyphen stays and a
+# space, an italic seam or a note sits where the line break was (« fa- ciem », « ver-* *santur »,
+# « vi-^[note]vorum »). Each half then reads as a word; the corpus lexicon learned « cepta »,
+# « ficat », « catur » this way (lexicon audit 2026-12-03). Latin only: English hyphenates
+# « pre- and post- ».
+# A suspended compound is not one (« praeter- et supernaturalis », « Offenbarungs- und »).
+UNJOINED_HYPHEN = re.compile(r"(?<=[a-zæœ]{2})-(?: (?!(?:et|ac|atque|vel|aut|seu|sive|und|oder|of|and|or|ou|y|e|o)\b)"
+                             r"|\* \*|\^\[[^\]]*\])(?=[a-zæœ]{2})")
+# A drop cap set apart from its word (« **E**XODUS »): the word is split in two for search.
+SPLIT_DROP_CAP = re.compile(r"\*\*[A-Z]\*\*(?=[A-Za-z])")
+LATIN_ONLY = {"space before punctuation": SPACE_BEFORE, "unjoined hyphen": UNJOINED_HYPHEN,
+              "split drop cap": SPLIT_DROP_CAP}
+
+
 def gate_residue(manifest) -> list[str]:
     out = []
     for key, langs in sections_by_key(manifest).items():
         for lang, content in langs.items():
-            checks = {**RESIDUE, "space before punctuation": SPACE_BEFORE} if lang == "la" else RESIDUE
+            checks = {**RESIDUE, **LATIN_ONLY} if lang == "la" else RESIDUE
             for label, rx in checks.items():
                 text = FENCE.sub("", content) if label == "double space" else content  # a diagram aligns with spaces
                 n = len(rx.findall(text))
