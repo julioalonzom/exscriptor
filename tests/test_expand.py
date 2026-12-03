@@ -84,6 +84,21 @@ def test_cli_writes_edition_and_record_and_blocks_on_pending(tmp_path):
                and row["method"] == "scan" for row in rows)
 
 
+def test_a_form_one_source_attests_never_respells_the_print(tmp_path):
+    # Billuart t5 pg-388: the print's vitupero became uitupero because one
+    # live work's misread was the only spelling the lexicon knew.
+    (tmp_path / "dip").mkdir()
+    (tmp_path / "dip/p001.md").write_text("nec vitupero, nec uel.\n")
+    lexf = tmp_path / "lex.json"
+    forms = LEX + Counter({"uitupero": 1})
+    lx.save(forms, lexf, 2, spread=Counter({f: 2 for f in LEX}) + Counter({"uitupero": 1}))
+    r = CliRunner().invoke(ex.app, ["run", "--pages", str(tmp_path / "dip/*.md"), "--out-dir",
+                                    str(tmp_path / "ed"), "--record", str(tmp_path / "x.tsv"),
+                                    "--lexicon", str(lexf)])
+    assert r.exit_code == 0, r.output
+    assert (tmp_path / "ed/p001.md").read_text() == "nec vitupero, nec vel.\n"
+
+
 def test_accents_and_capital_v():
     r = run("Quòd à verò SVMMARIVM QVAESTIO XIV aër")
     assert r.text == "Quod a vero SUMMARIUM QUAESTIO XIV aër"
