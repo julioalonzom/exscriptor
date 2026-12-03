@@ -1503,8 +1503,9 @@ def test_a_lexicon_without_spread_cannot_screen_and_cannot_stage(tmp_path):
 def test_residue_catches_a_line_break_hyphen_never_rejoined():
     """Billuart t5: « intelli- gatur », « ver-* *santur », « vi-^[note]vorum » shipped as two words each."""
     for la in ("Quomodo intelli- gatur in ipso.", "diversis opinionibus ver-* *santur, Pontifices.",
-               "Sacramentum vi-^[*ib. a. 6.*]vorum supponit.", "**V**Estes sacrae requisitae."):
+               "Sacramentum vi-^[*ib. a. 6.*]vorum supponit.", "**V**Estes sacrae requisitae.",
+               "Ecce venit dicitDominus exercituum."):
         found = pf.gate_residue(manifest(la=la, en=None))
-        assert any("unjoined hyphen" in f or "split drop cap" in f for f in found), la
+        assert any(k in f for k in ("unjoined hyphen", "split drop cap", "capital inside a word") for f in found), la
     assert not pf.gate_residue(manifest(la="Quomodo intelligatur in ipso.^[1. Cf. q. 2.]", en=None))
     assert not pf.gate_residue(manifest(la="Ordinis praeter- et supernaturalis.", en=None))

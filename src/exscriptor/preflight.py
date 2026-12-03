@@ -245,8 +245,11 @@ UNJOINED_HYPHEN = re.compile(r"(?<=[a-zæœ]{2})-(?: (?!(?:et|ac|atque|vel|aut|s
                              r"|\* \*|\^\[[^\]]*\])(?=[a-zæœ]{2})")
 # A drop cap set apart from its word (« **E**XODUS »): the word is split in two for search.
 SPLIT_DROP_CAP = re.compile(r"\*\*[A-Z]\*\*(?=[A-Za-z])")
+# Two words run together where a line ended, the second capitalized (« dicitDominus »,
+# « mittoAngelum »: Billuart t5's quotations, 21; 25 more across 13 live works).
+FUSED_CAPITAL = re.compile(r"(?<=[a-zæœ])[A-Z](?=[a-zæœ])")
 LATIN_ONLY = {"space before punctuation": SPACE_BEFORE, "unjoined hyphen": UNJOINED_HYPHEN,
-              "split drop cap": SPLIT_DROP_CAP}
+              "split drop cap": SPLIT_DROP_CAP, "capital inside a word": FUSED_CAPITAL}
 
 
 def gate_residue(manifest) -> list[str]:
