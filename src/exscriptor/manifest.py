@@ -341,9 +341,34 @@ def _build_work(work_dir, mode, languages, keys, work_meta, sections, structure,
 
     sources = m.get("sources") or {}
     edition_title = house_titles(work_dir) if source_lang == "la" else (lambda t: t)
+    # A printed division can own no text of its own: the press sets
+    # « DISSERTATIO UNICA. Complectens omnia … » and goes straight into
+    # « ARTICULUS I. », so the node's assembled file is empty and its articles
+    # carry everything. The schema requires a non-empty text, so a hollow node is
+    # not emitted and its children attach to its parent — which is what that
+    # hierarchy means. (Billuart T5, t-confirmatione-diss-1.)
+    children: dict = {}
+    for s in sections:
+        children.setdefault(s.get("parent"), []).append(s["key"])
+
+    def _hollow(sec):
+        """A division the press sets but gives no words of its own.
+
+        Told apart from a bare container (an ancestor travelling with its
+        children, which the batch emits with texts: []) by its printed heading:
+        the structure records one for every division it reads off the page.
+        """
+        p = work_dir / "assembled" / f"{sec['key']}.md"
+        empty = not p.exists() or not p.read_text(encoding="utf-8").strip()
+        return empty and bool(str(sec.get("heading") or "").strip())
+
+    hollow = {s["key"] for s in sections
+              if s["key"] in include and s["key"] in wanted and _hollow(s)
+              and any(c in include for c in children.get(s["key"], []))}
+    include -= hollow
     out_sections = []
     for sec in sections:  # document order
-        if sec["key"] not in include:
+        if sec["key"] not in include or sec["key"] in hollow:
             continue
         entry = {
             # `key` names the files (assembled/<key>.md); `section_key` is the
@@ -364,6 +389,8 @@ def _build_work(work_dir, mode, languages, keys, work_meta, sections, structure,
         if sec.get("citation"):
             entry["citation"] = sec["citation"]
         parent = sec.get("parent")
+        while parent in hollow:  # a hollow division hands its children up
+            parent = (by_key.get(parent) or {}).get("parent")
         if parent:
             if parent in include:
                 entry["parent_key"] = by_key[parent].get("section_key", parent)
