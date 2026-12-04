@@ -338,6 +338,31 @@ def test_split_keeps_body_glued_onto_bold_heading():
     assert out["c2"] == "Aliud."
 
 
+def test_a_bold_heading_closing_on_an_italic_title_leaves_no_star():
+    # « **ARTICULUS III. *Quae sit…*** »: the line closes on « *** » (italic, then bold).
+    structure = {"headings": {"articulus": r"^\*\*ARTICULUS\s+[IVX]+\.(?:\s+.*)?\*\*$"},
+                 "title_line": True,
+                 "sections": [{"key": "a1", "type": "articulus"}, {"key": "a2", "type": "articulus"}]}
+    text = ("**ARTICULUS I. *Quae sit materia.***\n\nRitus ordinandi hic est.\n\n"
+            "**ARTICULUS II.**\n\n**De forma *Ordinis.***\n\nForma est.\n")
+    out, errors = asm.split_sections(text, structure)
+    assert errors == []
+    assert out == {"a1": "Ritus ordinandi hic est.", "a2": "Forma est."}, out
+
+
+def test_title_line_takes_the_line_under_the_heading_only_when_it_is_the_sections_title():
+    structure = {"headings": {"sectio": r"^\*\*SECTIO\s+[IVX]+\.\*\*$"}, "title_line": True,
+                 "sections": [{"key": "s1", "type": "sectio", "title": "Utrum moribundus sit absolvendus?"},
+                              {"key": "s2", "type": "sectio", "title": "Quomodo absolvendus?"},
+                              {"key": "s3", "type": "sectio", "title": "De forma"}]}
+    text = ("**SECTIO I.**\n\n*Utrum moribundus sit absolvendus?*\n\nDico.\n\n"
+            "**SECTIO II.**\n\n*Dico 1°.* Absolute.\n\n"
+            "**SECTIO III.**\n\nDe Forma.\n\nForma est.\n")
+    out, errors = asm.split_sections(text, structure)
+    assert errors == []
+    assert out == {"s1": "Dico.", "s2": "*Dico 1°.* Absolute.", "s3": "Forma est."}, out
+
+
 def test_invariants_catch_residue_and_seams():
     errs = asm.invariants("s", "Textus ⟦?⟧ est.\n\nsed continuatio.")
     assert any("sentinel" in e for e in errs) and any("LOWER-START" in e for e in errs)
@@ -1086,3 +1111,17 @@ def test_italic_closed_after_a_page_hyphen_ends_with_the_word():
     ])
     assert text == "Verba *ſacramentalia* ſunt. Finis."
     assert errors == []
+
+
+def test_a_seam_waived_for_preflight_is_waived_for_the_assembler(tmp_path, capsys):
+    # Billuart VI: « De his ordine disputaturus, sit » runs into « ARTICULUS V. »: the print's own
+    err = "a-4: seam TAIL-TERMINAL at block 9: 'no sentence-terminal: disputaturus, sit'"
+    finding = asm.seam_finding(err)
+    assert finding == "a-4 [la] block 10: TAIL-TERMINAL: 'no sentence-terminal: disputaturus, sit'"
+    w = tmp_path / "preflight-waivers.json"
+    w.write_text(json.dumps([{"gate": "seams", "finding": finding, "reason": ""}]))
+    assert asm._waive_seams([err, "other"], w) == [err, "other"]  # a waiver needs its reason
+    w.write_text(json.dumps([{"gate": "seams", "finding": finding, "reason": "the print runs it into the heading"}]))
+    assert asm._waive_seams([err, "other"], w) == ["other"]
+    # a title line removed above it shifts the block: the waiver still holds
+    assert asm._waive_seams([err.replace("block 9", "block 8")], w) == []

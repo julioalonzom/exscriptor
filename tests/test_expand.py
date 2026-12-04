@@ -356,3 +356,13 @@ def test_stop_space_after_a_protected_note_is_dropped():
 def test_unknown_name_inside_a_sentence_keeps_its_u():
     # Billuart V: the consonantal-u fallback made Ivenin of Juenin and Bovillon of Bouillon
     assert run("ut docet Juenin et Bouillon. Euentus suauis").text == "ut docet Iuenin et Bouillon. Eventus suavis"
+
+
+def test_a_drop_cap_read_with_its_small_capital_is_one_word_in_the_edition():
+    res = ex.expand_text("DIco 1º. Absolvendus est.\n\n**QUæritur** an sit.\n\nIIae partis.\n\nSSmi Sacramenti.\n\n"
+                         "^[⟦M⟧ *Q. 11.*] *DIco*: Iure.\n\nHÆc quaestio.^[ibid.]  2º. Medicus.\n\n"
+                         "DE impedimento.\n\nIV quaestio.\n\nDIXI hoc.\n",
+                         "pg-001", rules=[], decisions=[], lexicon=None)
+    assert res.text.startswith("Dico 1º. Absolvendus est.\n\n**Quaeritur** an sit.\n\nIIae partis.\n\nSSmi Sacramenti.")
+    assert "*Dico*: Iure." in res.text and "Haec quaestio.^[ibid.] 2º. Medicus." in res.text
+    assert "DE impedimento.\n\nIV quaestio.\n\nDIXI hoc." in res.text      # whole capitals stay

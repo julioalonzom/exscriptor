@@ -107,6 +107,7 @@ import typer
 from typing_extensions import Annotated
 
 from exscriptor import alignment, facsimile, house, ledger, lexicon, release, seams, spotcheck, validate, work_series
+from exscriptor.expand import DROP_CAP_SMALL
 from exscriptor.check_markers import NOTE_CUT, note_defects
 from exscriptor.orthography_screen import failing, manifest_units, read_allow_file, screen_text
 
@@ -249,7 +250,8 @@ SPLIT_DROP_CAP = re.compile(r"\*\*[A-Z]\*\*(?=[A-Za-z])")
 # « mittoAngelum »: Billuart t5's quotations, 21; 25 more across 13 live works).
 FUSED_CAPITAL = re.compile(r"(?<=[a-zæœ])[A-Z](?=[a-zæœ])")
 LATIN_ONLY = {"space before punctuation": SPACE_BEFORE, "unjoined hyphen": UNJOINED_HYPHEN,
-              "split drop cap": SPLIT_DROP_CAP, "capital inside a word": FUSED_CAPITAL}
+              "split drop cap": SPLIT_DROP_CAP, "capital inside a word": FUSED_CAPITAL,
+              "drop cap read with its small capital": DROP_CAP_SMALL}
 
 
 def gate_residue(manifest) -> list[str]:
@@ -1655,7 +1657,8 @@ def gate_omission(work_dir: Path, lex: set[str] | None = None) -> list[str]:
 START_WORDS, START_MIN, START_GAP = 30, 45, 15
 
 
-def gate_facsimile_start(manifest, ocr: dict[str, str] | None, language: str = "la") -> list[str]:
+def gate_facsimile_start(manifest, ocr: dict[str, str] | None, language: str = "la",
+                         pages: Path | None = None) -> list[str]:
     """Each section's first filed leaf holds its opening: title and first words.
 
     The offset audit cannot see a section filed one leaf early or late: every
@@ -1667,7 +1670,9 @@ def gate_facsimile_start(manifest, ocr: dict[str, str] | None, language: str = "
     (``<leaf>-c1``, ``-c2``…, joined in order); None with facsimile rows
     present is a finding. A flag is settled on the image: a fix, or a waiver
     saying what the leaf shows. The probe is the ``language`` text (the
-    print's), never a translation."""
+    print's), never a translation. With ``pages`` (the work's ``edition/``),
+    the leaf's own page file is the evidence where it exists: it holds the
+    opening, or the next leaf's does (filed a leaf early: ``facsimile --fix``)."""
     from exscriptor.shared import IMAGE_EXT, _distance, norm
     rows = [r for w in manifest.get("works") or [] for r in w.get("facsimile") or []]
     if not rows:
@@ -1732,6 +1737,14 @@ def gate_facsimile_start(manifest, ocr: dict[str, str] | None, language: str = "
         probe = [w for w in (norm(x) for ln in lines for x in ln.split()) if len(w) >= 5][:START_WORDS]
         first = rs[0]["filename"]
         nxt = next((r["filename"] for r in rs[1:] if r["filename"] != first), None)
+        page = lambda leaf: pages / (IMAGE_EXT.sub("", leaf) + ".md") if pages and leaf else None
+        if page(first) and page(first).exists():
+            if facsimile.opens_on(content, page(first).read_text(encoding="utf-8")):
+                continue
+            if page(nxt) and page(nxt).exists() and facsimile.opens_on(content, page(nxt).read_text(encoding="utf-8")):
+                out.append(f"{path}: filed a leaf early: its opening is on {nxt}, not {first}. "
+                           f"Run python3 -m exscriptor.facsimile <manifest> --fix, rebuild the manifest")
+                continue
         s0, s1 = score(probe, first), score(probe, nxt)
         if s0 < START_MIN or s1 > s0 + START_GAP:
             better = f", {nxt} {s1:.0f}" if nxt else ""
@@ -2008,7 +2021,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
                                for e in facsimile.coverage_errors(w, blank=blank_leaves(work_dir))],
         "facsimile-offsets": facsimile.gate(manifest, work_dir, source_language),
         "facsimile-start": gate_facsimile_start(manifest, _leaf_ocr(leaf_ocr or work_dir / "tmp" / "facsimile-ocr.json"),
-                                                source_language),
+                                                source_language, work_dir / "edition"),
         "print-reads": gate_print_reads(manifest, src_docs),
         "translation-avoid": gate_translation_avoid(manifest, read_avoid(work_dir / "translation-avoid.tsv")),
         "spot-check": spot_check_findings,
@@ -2026,7 +2039,8 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         waived = []
         open_items = []
         for item in items:
-            w = next((w for w in waivers if w.get("gate") == gate and w.get("finding") == item
+            same = (lambda a, b: seams.waiver_key(a) == seams.waiver_key(b)) if gate == "seams" else str.__eq__
+            w = next((w for w in waivers if w.get("gate") == gate and same(str(w.get("finding")), item)
                       and str(w.get("reason") or "").strip()
                       and contextual_waiver_allowed(gate, item)
                       and (gate != "misreadings" or misreading_waived(item.split(":")[0], w["reason"], readings)

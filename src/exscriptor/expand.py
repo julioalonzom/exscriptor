@@ -87,6 +87,13 @@ BUILTIN_CHARS = {
     "ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl", "ﬅ": "st", "ﬆ": "st",
 }
 QUE_MARK = re.compile(r"(?<=[^\W\d_])q[;3ꝫ](?![\d])")
+# A drop cap read with the small capital the print sets after it (« DIco », « QUæritur », « PRima »:
+# 61 in Billuart t4, live): the diplomatic keeps it, the edition sets one word. A roman ordinal
+# (« IIae ») and « SSmi », « DDnus » are not.
+DROP_CAP_SMALL = re.compile(r"(?m)^((?:\^\[[^\]\n]*\])?[ \t]*\*{0,2})(?![IVXLCDM]+(?:a|ae|æ|us|um|o)?\b|SS|DD)"
+                            # after the paragraph's margin note too; a word all in capitals (« UTINAM »,
+                            # « DE ») is the print's opening style, kept
+                            r"([A-Z])([A-ZÆŒ][a-zæœſ]+)")
 LIGATURES = {"æ": "ae", "œ": "oe", "Æ": "Ae", "Œ": "Oe"}
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 METADATA = re.compile(r"⟦(?:M|R|R-NOTE|NOTE-CONTINUES|CONTINUED-NOTE)⟧")
@@ -419,6 +426,12 @@ def expand_text(text: str, page: str, *, rules: list[Rule], decisions: list[Deci
     text_rules = [("&c.", "etc.", "builtin"), ("&", "et", "builtin"), ("⁊", "et", "builtin")]
     text_rules += [(r.pattern, r.expansion, f"table:{r.pattern}") for r in rules
                    if r.kind == "literal" and not any(c.isalpha() for c in r.pattern)]
+    # a run of spaces inside a line is the reader's (« ^[ibid.]  2º. »), never the print's; a fenced
+    # table or diagram aligns with spaces and keeps them
+    if "```" not in text:
+        text = re.sub(r"(?<=\S)[ \t]{2,}(?=\S)", " ", text)
+    text = DROP_CAP_SMALL.sub(lambda m: res.changes.append((m[2] + m[3], m[2] + m[3].lower(), "rule", "builtin:drop-cap"))
+                              or m[1] + m[2] + m[3].lower(), text)
     body = split_protected(text)
     for pat, rep, detail in text_rules:
         n = sum(s.count(pat) for keep_, s in body if not keep_)

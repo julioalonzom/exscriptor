@@ -191,3 +191,39 @@ def test_align_pages_joins_two_column_ocr_in_order_and_reports_unplaced_leaves(t
         ("pg-001.jpg", "pars-1/caput-1", "p. 1", 0),
         ("pg-002.jpg", "pars-1/caput-2", "p. 2", 0),
     ]
+
+
+def test_a_section_filed_a_leaf_early_is_reseated_on_the_leaf_with_its_opening(tmp_path):
+    pages = {"pg-1.md": PAGES["pg-1.md"], "pg-2.md": "tiam infusam habent prophetae quos legimus in scripturis sanctis.",
+             "pg-3.md": PAGES["pg-3.md"]}
+    start2 = S1.index("tiam infusam")
+    rows = [row("pg-1.jpg", "s1", 0), row("pg-2.jpg", "s1", start2, 1),
+            row("pg-2.jpg", "s2", 0), row("pg-3.jpg", "s2", 0, 1)]     # s2 opens on pg-3, not pg-2
+    wd, m = work(tmp_path, rows, pages)
+    assert fx.opens_on(S2, PAGES["pg-2.md"])            # heading at the foot: the first words suffice
+    assert not fx.opens_on(S2, pages["pg-2.md"]) and fx.opens_on(S2, pages["pg-3.md"])
+    rep = fx.fix(m, wd)
+    assert rep["reseated_early"] == [{"filename": "pg-2.jpg", "section_path": "s2"}]
+    fixed = json.loads((wd / "facsimile-manifest.json").read_text())
+    assert [(r["filename"], r["section_path"], r["sequence"]) for r in fixed if r["section_path"] == "s2"] == [
+        ("pg-3.jpg", "s2", 0)]
+    # a leaf filed only under the late section is never dropped (its page would go unfiled)
+    rows = [row("pg-2.jpg", "s2", 0), row("pg-3.jpg", "s2", 0, 1)]
+    wd2, m2 = work(tmp_path / "b", rows, pages)
+    assert fx.fix(m2, wd2)["reseated_early"] == []
+
+
+def test_a_section_whose_opening_leaf_was_filed_only_under_the_previous_one_gains_a_row(tmp_path):
+    start2 = S1.index("tiam infusam")
+    s2_on_3 = S2.index("et de sensu")
+    pages = {**PAGES, "pg-3.md": "et de sensu spirituali disserit per multas paginas libri nostri."}
+    rows = [row("pg-1.jpg", "s1", 0), row("pg-2.jpg", "s1", start2, 1), row("pg-3.jpg", "s2", s2_on_3)]
+    for r in rows:
+        r["page_label"] = "p. " + r["filename"][3]
+    wd, m = work(tmp_path, rows, pages)
+    rep = fx.fix(m, wd)
+    assert rep["reseated_early"] == [{"filename": "pg-2.jpg", "section_path": "s2", "added": True}]
+    fixed = json.loads((wd / "facsimile-manifest.json").read_text())
+    assert [(r["filename"], r["section_path"], r["sequence"], r["text_offset"], r["page_label"]) for r in fixed] == [
+        ("pg-1.jpg", "s1", 0, 0, "p. 1"), ("pg-2.jpg", "s1", 1, start2, "p. 2"),
+        ("pg-2.jpg", "s2", 0, 0, "p. 2"), ("pg-3.jpg", "s2", 1, s2_on_3, "p. 3")]

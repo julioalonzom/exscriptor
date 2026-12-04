@@ -4,10 +4,11 @@
     python3 -m exscriptor.build <work> [--lexicon .cache/latin-lexicon.json] [--languages la]
         [--screen "<command that takes the manifest path>"]
 
-expand -> assemble -> manifest -> facsimile (aligned the first time, fixed after)
+expand -> [structure builder] -> assemble -> manifest -> facsimile (aligned the first time, and again
+when the section tree changed; fixed after)
 -> manifest -> preflight [-> screen]. Every step reads the work dir's contract
-(``work.json``: ``page_files``, ``pages``, ``manifest.batch_slug``;
-``structure.json``; ``decisions.tsv``; ``abbreviations.tsv``), so a fix is
+(``work.json``: ``page_files``, ``pages``, ``manifest.batch_slug``, and
+``structure_builder`` when the tree is built from the headings; ``structure.json``; ``decisions.tsv``; ``abbreviations.tsv``), so a fix is
 always: edit the page files (or ``decisions.tsv``, ``structure.json``), then run
 this again. It stops at the first step that fails, prints that step's own
 output and what to do, and exits 1; ``status`` names the same next step.
@@ -26,6 +27,8 @@ import typer
 from typing_extensions import Annotated
 
 FIX = {
+    "structure": "the builder names each missing or duplicated division and the pages to look at: fix the "
+                 "heading in the page file on the scan, then build again",
     "expand": "settle pending.tsv and long-s.tsv in decisions.tsv (an editor pass on the scans), then build again",
     "assemble": "fix the page files (or structure.json) at the pages named above, then build again",
     "manifest": "fix what the builder names (structure titles, assembled sections), then build again",
@@ -46,6 +49,18 @@ def _run(step: str, cmd: list[str]) -> None:
     typer.echo(f"[{step}] ok  {last[:160]}")
 
 
+def _stale_facsimile(work: Path, fm: Path) -> str:
+    """Why the facsimile rows no longer fit the section tree ('' when they do): a row filed under
+    a section the tree no longer has, or a section with text that no row files a leaf under."""
+    keys = {s["key"] for s in json.loads((work / "structure.json").read_text(encoding="utf-8"))["sections"]}
+    filed = {str(r.get("section_path") or "").split("/")[-1] for r in json.loads(fm.read_text(encoding="utf-8"))}
+    gone = sorted(filed - keys)
+    new = sorted(k for k in keys - filed
+                 if (f := work / "assembled" / f"{k}.md").exists() and f.read_text(encoding="utf-8").strip())
+    return "; ".join(x for x in (f"rows under {gone[:3]} (no longer sections)" if gone else "",
+                                 f"no rows for {new[:3]}" if new else "") if x)
+
+
 def main(work: Annotated[Path, typer.Argument(help="The work dir")],
          lexicon: Annotated[Path | None, typer.Option(help="Corpus lexicon (default: the one EXPAND.json recorded)")] = None,
          languages: Annotated[str, typer.Option(help="Languages to stage")] = "la",
@@ -61,10 +76,6 @@ def main(work: Annotated[Path, typer.Argument(help="The work dir")],
     flags = json.loads(rec.read_text(encoding="utf-8")) if rec.exists() else None
     if lexicon is None and flags and flags.get("lexicon"):
         lexicon = (work / flags["lexicon"]).resolve()
-    if not (work / "structure.json").exists():
-        typer.echo("[structure] FAILED: no structure.json\nnext: build the section tree from the headings "
-                   "(the scout's TOC, or the work's structure builder), then build again")
-        raise typer.Exit(1)
     slug = (cfg.get("manifest") or {}).get("batch_slug")
     if not slug:
         typer.echo("[manifest] FAILED: work.json has no manifest.batch_slug\nnext: set it (<work-slug>-v1)")
@@ -82,9 +93,23 @@ def main(work: Annotated[Path, typer.Argument(help="The work dir")],
     for k, v in flags.items():
         cmd += [f"--{k.replace('_', '-')}"] if v is True else [f"--{k.replace('_', '-')}", str((work / v).resolve())]
     _run("expand", cmd)
+    # A work whose tree comes from its headings names its builder (``"structure_builder":
+    # "build_structure.py"``): it runs here, on the edition just built, so a heading fixed in a page
+    # file reaches the tree, and its refusal (a missing or duplicated division) stops the build.
+    if builder := cfg.get("structure_builder"):
+        _run("structure", [py, str(work / builder), str(work), "--write"])
+    if not (work / "structure.json").exists():
+        typer.echo("[structure] FAILED: no structure.json\nnext: build the section tree from the headings "
+                   "(the scout's TOC, or the work's structure builder), then build again")
+        raise typer.Exit(1)
     _run("assemble", [py, "-m", "exscriptor.assemble", "--pages", str(edition / "pg-{n:03d}.md"),
                       "--range", f"{first}-{last}", "--structure", str(work / "structure.json"),
                       "--out-dir", str(work / "assembled")])
+    fm = work / "facsimile-manifest.json"
+    if fm.exists() and (stale := _stale_facsimile(work, fm)):
+        # the section tree changed since the leaves were aligned: align again (the leaf OCR is kept)
+        typer.echo(f"[facsimile] realign: {stale}")
+        fm.unlink()
     build = [py, "-m", "exscriptor.manifest", str(work), "--mode", cfg.get("mode", "create"),
              "--languages", languages, "--out", str(manifest)]
     _run("manifest", build)

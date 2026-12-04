@@ -174,12 +174,12 @@ def test_reread_records_usage_for_unfinished_response(tmp_path, monkeypatch):
 def test_repair_old_print_quotations_and_wraps():
     # Billuart 1754: the low mark opens a quotation and repeats at every printed line it covers
     raw = ("dicit: „ Non cogit\n„ Deus in medium, pec-\n„ cata confiteri. ” Et\n„ ibid. alia.\n\n"
-           "Synodus , inquit : Prob. 2⁰. Dico 2ᵒ. loco ✠ Sigilli.\n\n"
+           "Synodus , inquit : Prob. 2⁰. Dico 2ᵒ. loco ✠ Sigilli. Tertio 3°.\n\n"
            "**ARTICULUS I.**\n***Quid ſit Indulgentia?***\n\n"
            "**A**ccipitur ſic.\n<!-- notes: catchword: none; joins-next: none -->\n")
     got, _ = g.repair(raw)
     assert got.startswith("dicit: “Non cogit Deus in medium, peccata confiteri.” Et “ibid. alia.\n\n")
-    assert "Synodus, inquit: Prob. 2º. Dico 2º. loco ✠ Sigilli." in got
+    assert "Synodus, inquit: Prob. 2º. Dico 2º. loco ✠ Sigilli. Tertio 3º." in got
     assert "**ARTICULUS I.**\n\n*Quid ſit Indulgentia?*" in got
     assert "\n\nAccipitur ſic." in got and "joins-next: para" in got
     assert g.check(got) == []
@@ -199,3 +199,4 @@ def test_repair_reflows_a_hard_wrapped_page():
     assert got.startswith("Conf. utrumque Conc. agnoſcit in hoc Sacramento formam, quæ ſunt verba Sacerdotis: "
                           "Forma autem ſupponit materiam, cum qua tamquam cum parte eſſentiali.\n\n**DISSERTATIO II.**")
     assert "Reſpondent Scotiſtæ inter plura alia, laudata Concilia." in got
+
