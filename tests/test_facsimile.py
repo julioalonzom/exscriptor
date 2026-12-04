@@ -227,3 +227,13 @@ def test_a_section_whose_opening_leaf_was_filed_only_under_the_previous_one_gain
     assert [(r["filename"], r["section_path"], r["sequence"], r["text_offset"], r["page_label"]) for r in fixed] == [
         ("pg-1.jpg", "s1", 0, 0, "p. 1"), ("pg-2.jpg", "s1", 1, start2, "p. 2"),
         ("pg-2.jpg", "s2", 0, 0, "p. 2"), ("pg-3.jpg", "s2", 1, s2_on_3, "p. 3")]
+
+
+def test_an_edit_batch_relists_images_the_custos_stored():
+    """Scotus Academicus VIII, 2026-12-04: its leaves are stored as pg-011.jpg, with no hash."""
+    page = {"filename": "pg-011.jpg", "section_path": "a", "sequence": 0, "text_offset": 0}
+    edit = {"import_mode": "edit", "slug": "w", "operations": [{"op": "set_facsimile", "pages": [page]}]}
+    assert fx.validate_rows(edit, require_sha256=True) == []
+    create = {"import_mode": "create", "slug": "w", "sections": [{"section_key": "a", "texts": [
+        {"language": "la", "content": "x"}]}], "facsimile": [page]}
+    assert any("without sha256" in e for e in fx.validate_rows(create, require_sha256=True))
