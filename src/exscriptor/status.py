@@ -182,7 +182,7 @@ def compute(work: Path) -> dict:
             passing = sum(1 for k, v in gate.items() if not v and int(k) in missing)
             hint = (f"; {runs[-1].parent.relative_to(work)} has readings ({passing} passed its last gate): "
                     f"python3 -m exscriptor.page_gate check {work} --run {runs[-1].parent.relative_to(work)} "
-                    f"--pages {first}-{last} --promote, then fix the refused pages on the scan")
+                    f"--pages {first}-{last} --promote --lexicon <corpus lexicon>, then fix the refused pages on the scan")
         steps.append((not missing, f"transcribe: {len(missing)} page(s) missing in {reading.name}/ ({_ranges(missing)}){hint}"))
         if expands:
             ed_have, ed_missing = _pages(work / "edition", pattern, first, last, excluded)

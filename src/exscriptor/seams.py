@@ -392,3 +392,9 @@ app.command()(main)
 
 if __name__ == "__main__":
     app()
+
+
+def waiver_key(finding: str) -> str:
+    """A seam finding as a waiver matches it: without its block number, which any
+    change above it in the section (a title line removed, a paragraph joined) shifts."""
+    return re.sub(r" block \d+:", " block:", finding)

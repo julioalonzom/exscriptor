@@ -183,12 +183,13 @@ def repair(text: str, title_after: str | None = None, vocab: set | None = None,
     if m := FENCE.match(text):
         text = m[1] + "\n"
     text = _quotes(_reflow(text), quote_open)
-    # a superscript o or zero after a figure is the ordinal (2⁰., Dico 2ᵒ.); a letter o is not (lib. 1o. may be 10)
-    text = re.sub(r"(?<=\d)[⁰ᵒ]", "º", text)
+    # a superscript o, zero or degree sign after a figure is the ordinal (2⁰., Dico 2ᵒ., 2°.);
+    # a letter o is not (lib. 1o. may be 10)
+    text = re.sub(r"(?<=\d)[⁰ᵒ°]", "º", text)
     # the work's last page: nothing joins next, which the assembler reads as a paragraph end
     text = re.sub(r"(joins-next:\s*)none\b", r"\1para", text)
-    # a decorated initial set bold (**A**ccipitur) is one word, plain
-    text = re.sub(r"\*\*([A-ZÆŒ])\*\*(?=[^\W\d_]{2,})", r"\1", text)
+    # a decorated initial set bold (**A**ccipitur, **D**E impedimento) is one word, plain
+    text = re.sub(r"\*\*([A-ZÆŒ])\*\*(?=[^\W\d_])", r"\1", text)
     # the space a reader puts before a stop (est : quod; dicit , inquit), never in the final comment
     head, sep, tail = text.partition("<!-- notes:")
     head = re.sub(r"(?<=[\w)\]*»”])[ \t]+([,;:])(?!\d)", r"\1", head)
@@ -325,8 +326,10 @@ def check_cmd(work: Path,
     offset = int(w.get("pages", {}).get("pdf_offset", 0))
     pf = work / w.get("page_files", {}).get("dir", "diplomatic")
     vocab = {fold(x) for x in json.loads(lexicon.read_text())["forms"]} if lexicon else set()
-    vocab |= {fold(x) for f in pf.glob("pg-*.md") for x in re.findall(r"[^\W\d_]+", re.sub(r"\w-\s*\w", " ", f.read_text()))}
     rd, report = work / run, {}
+    # the work's own words, from its page files and the run being checked (a first promote has no page files)
+    vocab |= {fold(x) for f in [*pf.glob("pg-*.md"), *rd.glob("pg-*.md")]
+              for x in re.findall(r"[^\W\d_]+", re.sub(r"\w-\s*\w", " ", f.read_text()))}
     prev_text = ""
     for p in _pages(pages):
         f, dest = rd / f"pg-{p:03d}.md", pf / f"pg-{p:03d}.md"

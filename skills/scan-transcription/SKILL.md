@@ -54,9 +54,10 @@ and `TRANSCRIBE_INSTRUCTIONS.md` exist, and `work.json` names the reader.
      before preflight.
 
    A batch API run lands in `runs/read/`, not in the page files:
-   `python3 -m exscriptor.page_gate check <work> --pages <first>-<last> --promote`
+   `python3 -m exscriptor.page_gate check <work> --pages <first>-<last> --promote --lexicon <corpus lexicon>`
    repairs what is mechanical (the print's line breaks and repeated
-   quotation marks, superscript ordinals, a bold drop cap, a space before a
+   quotation marks, superscript ordinals and `2°.`, a word split mid-line
+   (`dum- taxat`) when the joined form is a known word, a bold drop cap, a space before a
    stop, a `***title***` line), promotes each passing page, and lists the
    refused ones with the reason. A refused page is fixed on its scan, in
    `runs/read/`, and the command run again.

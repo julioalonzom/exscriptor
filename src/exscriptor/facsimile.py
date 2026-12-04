@@ -19,7 +19,11 @@ without a page file (blank, stamp, plate) are not checked.
 
 ``--fix`` sets every offset to the located opening and drops a row whose leaf
 shares no text with its section when the same leaf is filed under another
-section (a misfiling). It writes ``<work>/qa-reports/facsimile-offset-audit.json``.
+section (a misfiling). A section filed one leaf early (its first leaf carries
+only the previous section's tail, the next leaf its opening) loses that first
+row when the leaf is filed under the previous section too; one filed a leaf
+late (its opening low on a leaf filed only under the previous section) gains
+a row there. It writes ``<work>/qa-reports/facsimile-offset-audit.json``.
 Then rebuild the manifest and rerun preflight.
 """
 from __future__ import annotations
@@ -64,6 +68,15 @@ def _norm(text: str) -> tuple[str, list[int]]:
 def page_opening(page: str) -> str:
     body = re.sub(r"<!--.*?-->", "", page, flags=re.S)
     return _norm(body)[0].strip()
+
+
+def opens_on(section: str, page: str, n: int = 40) -> bool:
+    """The page file carries the section's first ``n`` characters (notes, markup
+    and line-end hyphens aside): the leaf holds the section's opening."""
+    head = _norm(section)[0].strip()[:n]
+    body = _norm(re.sub(r"-\n\s*", "", re.sub(r"<!--.*?-->", "", page, flags=re.S)))[0].rstrip(" -")
+    # a heading low on the leaf: only the opening's first words fit before the foot
+    return bool(head) and (head in body or any(body.endswith(head[:k]) for k in range(len(head) - 1, 14, -1)))
 
 
 def locate(section: str, page: str, near: int = 0) -> int | None:
@@ -484,15 +497,52 @@ def fix(manifest: dict, work_dir: Path, language: str = "la") -> dict:
         else:
             open_.append(a["finding"])
             kept.append(r)
+    reseated = _reseat_early(manifest, work_dir, language, kept, filed)
+    dropped += [r for r in reseated if not r.get("added")]
     for p in {d["section_path"] for d in dropped}:
         for i, r in enumerate(x for x in kept if x["section_path"] == p):
             r["sequence"] = i
     path.write_text(json.dumps(kept, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    report = {"moved": moved, "dropped_misfiled": dropped, "unresolved": open_}
+    report = {"moved": moved, "dropped_misfiled": dropped, "reseated_early": reseated, "unresolved": open_}
     qa = work_dir / "qa-reports"
     qa.mkdir(exist_ok=True)
     (qa / "facsimile-offset-audit.json").write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return report
+
+
+def _reseat_early(manifest: dict, work_dir: Path, language: str, kept: list[dict], filed: dict) -> list[dict]:
+    """Drop, from ``kept``, a section's first row whose leaf does not carry its
+    opening when the next leaf does and the first leaf is filed elsewhere too.
+    A section whose first row is past its opening gets a row on the leaf before,
+    when that leaf's page file carries the opening (the aligner filed the leaf
+    under the previous section only)."""
+    pages, out = work_dir / "edition", []
+    page = lambda r: pages / (Path(r["filename"]).stem + ".md")
+    leaves = sorted({r["filename"] for r in kept})
+    for w in manifest.get("works") or []:
+        for path, text in _source_texts(w, language).items():
+            rs = sorted((r for r in kept if r["section_path"] == path), key=lambda r: r.get("sequence") or 0)
+            i = leaves.index(rs[0]["filename"]) if rs else 0
+            if rs and (rs[0].get("text_offset") or 0) > 0 and i > 0:
+                prev = next(r for r in kept if r["filename"] == leaves[i - 1])
+                if page(prev).exists() and opens_on(text, page(prev).read_text(encoding="utf-8")):
+                    kept.insert(kept.index(prev) + 1, {**prev, "section_path": path, "sequence": 0, "text_offset": 0})
+                    for n, r in enumerate(rs, 1):
+                        r["sequence"] = n
+                    filed[prev["filename"]] += 1
+                    out.append({**key_dict(prev), "section_path": path, "added": True})
+                continue
+            if len(rs) < 2 or rs[0].get("text_offset") != 0 or filed[rs[0]["filename"]] < 2:
+                continue
+            if not (page(rs[0]).exists() and page(rs[1]).exists()):
+                continue
+            if not opens_on(text, page(rs[0]).read_text(encoding="utf-8")) \
+                    and opens_on(text, page(rs[1]).read_text(encoding="utf-8")):
+                kept.remove(rs[0])
+                rs[1]["text_offset"] = 0
+                filed[rs[0]["filename"]] -= 1
+                out.append(key_dict(rs[0]))
+    return out
 
 
 def key_dict(r: dict) -> dict:

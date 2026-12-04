@@ -263,6 +263,26 @@ def test_ledger_gate_and_waivers(tmp_path):
     assert rep["gates"]["ledger"]["passed"] and rep["gates"]["ledger"]["waived"]
 
 
+def test_a_seam_waiver_holds_when_its_block_number_shifts(tmp_path):
+    m = manifest(en=None)
+    m["works"][0]["sections"][0]["texts"][0]["content"] = "Textus primus est.\n\nsed continuatio sequitur."
+    wd, path = make_work(tmp_path, m)
+    [finding] = pf.run(path, work_dir=wd)["gates"]["seams"]["findings"]
+    assert " block 2:" in finding
+    (wd / "preflight-waivers.json").write_text(json.dumps(
+        [{"gate": "seams", "finding": finding.replace(" block 2:", " block 3:"), "reason": "the print's own"}]))
+    assert pf.run(path, work_dir=wd)["gates"]["seams"]["passed"]
+
+
+def test_residue_finds_a_drop_cap_read_with_its_small_capital(tmp_path):
+    m = manifest(en=None)
+    m["works"][0]["sections"][0]["texts"][0]["content"] = ("DIco 1º. Absolvendus est.\n\nIIae partis quaestio est.\n\n"
+                                                           "^[*Q. 11.*] *DIco*: Iure naturali prohibetur.")
+    wd, path = make_work(tmp_path, m)
+    [f] = pf.run(path, work_dir=wd)["gates"]["residue"]["findings"]
+    assert "2 × drop cap read with its small capital near 'DIco" in f
+
+
 def test_default_work_dir(tmp_path):
     assert pf.default_work_dir(tmp_path / "w" / "manifests" / "m.json") == (tmp_path / "w").resolve()
 
@@ -562,6 +582,22 @@ def test_facsimile_start_gate_finds_a_section_filed_a_leaf_early():
     for sec in m["works"][0]["sections"]:
         sec["texts"].append(text("en", "Whether being has properties, and how they are known to us by reason", "translation"))
     assert pf.gate_facsimile_start(m, ocr, "la") == []
+
+
+def test_facsimile_start_takes_the_page_files_over_the_ocr(tmp_path):
+    m = two_sections(f"{P1}\n\n{P2}", f"{P3}\n\n{P4}")
+    m["works"][0]["facsimile"] = [
+        {"filename": "pg-1.jpg", "section_path": "d/s1", "sequence": 0, "page_label": "p. 1", "text_offset": 0},
+        {"filename": "pg-1.jpg", "section_path": "d/s2", "sequence": 0, "page_label": "p. 1", "text_offset": 0},
+        {"filename": "pg-2.jpg", "section_path": "d/s2", "sequence": 1, "page_label": "p. 2", "text_offset": 0}]
+    ocr = {"pg-1.jpg": "noise", "pg-2.jpg": "noise"}     # an OCR that matches nothing
+    (tmp_path / "pg-1.md").write_text(f"{P1}\n\n{P2}\n\n**SECTIO II**\n\n{P3}")
+    (tmp_path / "pg-2.md").write_text(P4)
+    assert pf.gate_facsimile_start(m, ocr, "la", tmp_path) == []      # each opening is on its page file
+    (tmp_path / "pg-1.md").write_text(f"{P1}\n\n{P2}")
+    (tmp_path / "pg-2.md").write_text(f"**SECTIO II**\n\n{P3}\n\n{P4}")
+    [f] = pf.gate_facsimile_start(m, ocr, "la", tmp_path)
+    assert f.startswith("d/s2: filed a leaf early: its opening is on pg-2.jpg") and "--fix" in f
 
 
 def test_preflight_facsimile_gate_catches_missing_sha256_and_bad_paths_and_missing_manifest(tmp_path):

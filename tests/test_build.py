@@ -8,7 +8,19 @@ from exscriptor import build
 def test_build_stops_at_the_first_missing_piece_and_names_the_fix(tmp_path):
     (tmp_path / "work.json").write_text(json.dumps({"pages": {"first": 1, "last": 1}}))
     r = CliRunner().invoke(build.app, [str(tmp_path)])
-    assert r.exit_code == 1 and "no structure.json" in r.output and "next:" in r.output
-    (tmp_path / "structure.json").write_text("{}")
-    r = CliRunner().invoke(build.app, [str(tmp_path)])
-    assert r.exit_code == 1 and "manifest.batch_slug" in r.output
+    assert r.exit_code == 1 and "manifest.batch_slug" in r.output and "next:" in r.output
+
+
+def test_facsimile_rows_are_stale_when_the_section_tree_changed(tmp_path):
+    (tmp_path / "assembled").mkdir()
+    (tmp_path / "assembled" / "a-1.md").write_text("Textus.")
+    (tmp_path / "assembled" / "a-1-sectio-1.md").write_text("Sectio.")
+    (tmp_path / "assembled" / "t.md").write_text("")             # a node: no text, no rows
+    (tmp_path / "structure.json").write_text(json.dumps({"sections": [{"key": "t"}, {"key": "a-1"}]}))
+    fm = tmp_path / "facsimile-manifest.json"
+    fm.write_text(json.dumps([{"section_path": "t/a-1", "filename": "pg-001.jpg"}]))
+    assert build._stale_facsimile(tmp_path, fm) == ""
+    (tmp_path / "structure.json").write_text(json.dumps({"sections": [{"key": "t"}, {"key": "a-1"}, {"key": "a-1-sectio-1"}]}))
+    assert "no rows for ['a-1-sectio-1']" in build._stale_facsimile(tmp_path, fm)
+    (tmp_path / "structure.json").write_text(json.dumps({"sections": [{"key": "t"}]}))
+    assert "rows under ['a-1']" in build._stale_facsimile(tmp_path, fm)

@@ -62,7 +62,8 @@ structure.json (the TOC, written at scouting before transcription)::
 
     {
       "headings": {"quaestio": "^\\*\\*QUAESTIO\\b", "articulus": "^\\*\\*ARTICULUS\\b"},
-      "title_line": true,            # a bold line after a heading is its title, also removed
+      "title_line": true,            # a bold line after a heading is its title, also removed;
+                                     # so is the line under it that is the section's own title
       "pre": "prooemium",            # section that owns text before the first heading
       "sections": [{"key": "q1", "type": "quaestio", ...}, ...]
     }
@@ -691,6 +692,10 @@ def _pdf_end(section: dict, structure: dict) -> int | None:
     return None
 
 
+def _letters(s: str) -> str:
+    return re.sub(r"[^a-z]", "", s.lower().replace("ſ", "s"))
+
+
 def split_sections(text: str, structure: dict,
                    last_page: int | None = None) -> tuple[dict[str, str], list[str]]:
     """Cut the text at heading lines matched to structure entries in order.
@@ -726,15 +731,17 @@ def split_sections(text: str, structure: dict,
             # ("**Cap. XXII. ...** lationes ..."). The heading ends at its
             # closing "**"; anything after that is body and must stay in
             # the section, or it is silently lost from the assembly.
-            close = line.find("**", 2)
-            if close != -1 and line[close + 2 :].strip():
-                end = m.start() + close + 2
+            # « **ARTICULUS III. *Quae sit…*** »: the closing run is « *** », the bold's
+            # « ** » after the italic's « * »; cut after the whole run, or a « * » is left as body.
+            close = re.compile(r"\*{2,}").search(line, 2)
+            if close and line[close.end():].strip():
+                end = m.start() + close.end()
         if title_line and not keep_body:
             # A page join can glue the next page's first paragraph onto the title's line
             # (« **MATERIA ET SUBIECTUM…** 1. Quia liber… », a lemma page whose heading
             # block ends the page): the title ends at its closing « ** » and what follows
             # it is body, which must stay in the section, not be swallowed with the title.
-            t = re.match(r"\n\s*\n?(\*\*[^\n]+?\*\*)[ \t]*", text[end:])
+            t = re.match(r"\n\s*\n?(\*\*[^\n]+?\*\*(?!\*))[ \t]*", text[end:])
             # Never swallow a line that is itself a section heading or a body
             # start: it belongs to the next section, and removing it here both
             # duplicates it (the next head starts inside it) and breaks the
@@ -769,6 +776,13 @@ def split_sections(text: str, structure: dict,
             errors.append(f"heading {label[:60]!r} matched {ordered[found]['key']!r} but skips {skipped}")
         stop = heads[i + 1][0] if i + 1 < len(heads) else len(text)
         key = ordered[found]["key"]
+        if title_line:
+            # The line under the heading that is the section's own title is the heading's too,
+            # however it is set: italic (« **SECTIO I.** » then « *Utrum…?* »), or plain where
+            # the reader lost the print's bold (« **DISSERTATIO I.** » then « De Poenitentia… »).
+            t = re.match(r"\s*([^\n]+?)[ \t]*(?=\n|$)", text[end:stop])
+            if t and _letters(t.group(1)) == _letters(str(ordered[found].get("title") or "")):
+                end += t.end()
         body = text[end:stop]
         pieces += [text[start:end], body]
         child = ordered[found + 1] if found + 1 < len(ordered) else None
@@ -913,6 +927,31 @@ def assemble(pages: list[Page], *, structure: dict | None = None, zones: tuple[s
     return Assembly(sections, pages, report, errors, cut)
 
 
+SEAM_ERROR = re.compile(r"(?P<key>\S+): seam (?P<kind>\S+) at block (?P<i>\d+): (?P<snip>.*)", re.S)
+
+
+def seam_finding(error: str, language: str = "la") -> str | None:
+    """An assembler seam refusal in preflight's words: the ``finding`` a seams waiver names."""
+    m = SEAM_ERROR.fullmatch(error)
+    return f"{m['key']} [{language}] block {int(m['i']) + 1}: {m['kind']}: {m['snip']}" if m else None
+
+
+def _waive_seams(errors: list[str], waivers_path: Path) -> list[str]:
+    """Drop the seam refusals ``preflight-waivers.json`` waives (gate ``seams``, with a reason):
+    the assembler and preflight honour one record."""
+    try:
+        rows = json.loads(waivers_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return errors
+    waived = {seams.waiver_key(re.sub(r" \[[^\]]*\] block", " [la] block", w.get("finding", ""))) for w in rows
+              if isinstance(w, dict) and w.get("gate") == "seams" and str(w.get("reason", "")).strip()}
+    kept = [e for e in errors if seams.waiver_key(seam_finding(e) or e) not in waived]
+    for e in errors:
+        if e not in kept:
+            print(f"   waived ({waivers_path.name}): {e}")
+    return kept
+
+
 def parse_range(spec: str) -> tuple[int, int]:
     a, _, b = spec.partition("-")
     return int(a), int(b or a)
@@ -994,10 +1033,16 @@ def main(
         for page in result.pages:
             for note in page.notes:
                 print(f"   note {page.name}: {note[:110]}")
+    errors = _waive_seams(errors, out_dir.parent / "preflight-waivers.json")
     if errors:
         print(f"ASSEMBLY REFUSED: {len(errors)} problem(s)")
         for e in errors:
             print("  ", e)
+            if f := seam_finding(e):
+                # a seam the print itself makes (a sentence run into the next heading) is
+                # waived once, for this gate and preflight's, with what the print shows
+                print(f"      the print's own? waive in preflight-waivers.json: "
+                      f"{json.dumps({'gate': 'seams', 'finding': f, 'reason': '<what the scan shows>'}, ensure_ascii=False)}")
         raise typer.Exit(1)
     out_dir.mkdir(parents=True, exist_ok=True)
     for key, body in result.sections.items():
