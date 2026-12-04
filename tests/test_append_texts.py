@@ -143,6 +143,17 @@ def test_a_latin_editors_note_translated_with_its_label_is_not_an_extra():
     assert at.editor_notes("^[52. Editor's note: x] ^[Nota del editor: y] ^[note]") == 2
 
 
+def test_a_source_term_gloss_is_not_extra_italics():
+    """Summa Prima Pars, English (2026-12-04): the brief asks for the Latin of
+    each technical term in italic brackets, and every section was refused for
+    italics the Latin lacks."""
+    la = ["Sacra doctrina est *scientia*."]
+    assert at.structure_errors(la, ["Sacred doctrine [*sacra doctrina*] is a *science* [*scientia*]."]) == []
+    # A gloss is no licence to drop the source's own italics, or to add others.
+    assert at.structure_errors(la, ["Sacred doctrine [*sacra doctrina*] is a science."]) != []
+    assert at.structure_errors(la, ["*Sacred* doctrine is a *science*."]) != []
+
+
 def test_non_numeric_translation_files_are_refused(tmp_path):
     tdir = tmp_path / "en"
     tdir.mkdir()

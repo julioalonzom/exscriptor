@@ -14,7 +14,9 @@ there.
 Refuses, writing nothing, when a section is missing or extra, a title
 translation is missing (parents included), the block counts differ, or a
 block's Markdown differs from the Latin's (bold, italics, headings, notes).
-The one allowed extra is an inline note beginning « Editor's note: ».
+The allowed extras are an inline note beginning « Editor's note: » and a
+source-term gloss, the original's word in italics in square brackets after
+its rendering (« being [*esse*] »).
 A revision needs a new ``--batch-slug`` (``-v2``): a slug is consumed even by
 a refused batch. An
 italic-count difference a reader checked (a printed title running across a
@@ -51,6 +53,12 @@ def markdown_signature(text: str) -> dict[str, int]:
     }
 
 
+def term_glosses(text: str) -> int:
+    """« being [*esse*] »: the source's own term, italic in square brackets after
+    its rendering. A translation adds them; they carry no formatting over."""
+    return len(re.findall(r"\[\*[^*\]\n]+\*\]", text))
+
+
 def editor_notes(text: str) -> int:
     """Inline notes that announce themselves as the editor's: either apostrophe,
     numbered by assembly or not, in English or in Spanish (a Latin editor's
@@ -73,6 +81,7 @@ def structure_errors(latin: list[str], target: list[str]) -> list[str]:
     for i, t in enumerate(target, 1):
         if i <= len(latin):
             src, out = markdown_signature(latin[i - 1]), markdown_signature(t)
+            out["emphasis_star"] -= max(0, term_glosses(t) - term_glosses(latin[i - 1]))
             extra_editor = editor_notes(t) - editor_notes(latin[i - 1])
             delta = out["inline_footnote"] - src["inline_footnote"]
             same = {k: v for k, v in out.items() if k != "inline_footnote"} == \
