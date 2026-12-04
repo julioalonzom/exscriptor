@@ -183,3 +183,24 @@ def test_status_reads_multiwork_assembly_records(tmp_path):
     st = status.compute(tmp_path)
     assert st["assembly"] == {"sections": 2, "pages": 1, "stale_pages": []}
     assert st["next"] == "build the manifest"
+
+
+def test_page_range_against_scans_and_a_gated_run(tmp_path):
+    (tmp_path / "work.json").write_text(json.dumps(
+        {"page_files": {"dir": "diplomatic", "print": "modern", "scans": "pages"},
+         "pages": {"first": 3, "last": 4}, "languages": ["la"], "scouted_in": "README.md"}))
+    (tmp_path / "pages").mkdir()
+    for n in (1, 2):
+        (tmp_path / "pages" / f"pg-{n:03d}.jpg").write_bytes(b"")
+    run = tmp_path / "runs" / "read"
+    run.mkdir(parents=True)
+    steps = [s["step"] for s in status.compute(tmp_path)["steps"]]
+    assert any(s.startswith("work.json pages 3-4 reach past the scans (1-2)") for s in steps)
+    (tmp_path / "work.json").write_text(json.dumps(
+        {"page_files": {"dir": "diplomatic", "print": "modern", "scans": "pages"},
+         "pages": {"first": 1, "last": 2}, "languages": ["la"], "scouted_in": "README.md"}))
+    (run / "pg-001.md").write_text("Textus.")
+    (run / "gate.json").write_text(json.dumps({"1": [], "2": ["no reading"]}))
+    st = status.compute(tmp_path)
+    assert not any("reach past" in s["step"] for s in st["steps"])
+    assert "(1 passed its last gate)" in st["next"] and "--promote" in st["next"]

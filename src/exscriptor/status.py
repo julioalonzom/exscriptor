@@ -8,7 +8,8 @@ names the next step. It reads the work-dir contract:
 
     work.json                {"page_files": {"contract": "diplomatic-v1", "print": "old"|"modern",
                                              "dir": "diplomatic", "scans": "pages"},
-                              "pages": {"first": N, "last": M}, "languages": ["la", "en"],
+                              "pages": {"first": N, "last": M, "printed_offset": K},
+                              "languages": ["la", "en"],
                               "mode": "create"|"translate-only"}
     diplomatic/pg-NNN.md     the diplomatic reading (source of truth), whoever read it
     edition/pg-NNN.md        derived by ``expand`` (never edited by hand)
@@ -26,6 +27,9 @@ Every work that declares ``page_files`` goes diplomatic -> ``expand`` ->
     manifests/<stem>.json + <stem>.preflight.json
     staged.jsonl             one line per submitted batch (the submit wrapper writes it)
 
+``pages.first``/``last`` number the page files and scans (pg-NNN), never the
+printed folios; ``printed_offset`` is the printed folio minus the file number
+(pg-001 printed as p. 3: 2), which ``build`` hands the facsimile aligner.
 Page files are named ``pg-NNN.md`` unless work.json sets
 ``"page_pattern": "p{n:03d}.md"``.
 
@@ -161,9 +165,25 @@ def compute(work: Path) -> dict:
         first, last = cfg["pages"]["first"], cfg["pages"]["last"]
         excluded = _excluded_pages(cfg["pages"], first, last)
         expected_pages = (last - first + 1) - len(excluded)
+        scans = sorted(int(m[1]) for f in (work / (pf.get("scans") or "pages")).glob("*.*")
+                       if (m := re.fullmatch(r"\D*(\d+)\.(?:jpe?g|png|tiff?)", f.name)))
+        if scans and not (scans[0] <= first and last <= scans[-1]):
+            # pages.first/last number the page files (pg-NNN, as the scans are numbered), never the
+            # printed folios: Billuart IV-VI declared folios, and every span gate skipped their first leaves
+            steps.append((False, f"work.json pages {first}-{last} reach past the scans ({scans[0]}-{scans[-1]}): "
+                                 f"first/last number the page files and scans, not the printed folios; fix work.json"))
         have, missing = _pages(reading, pattern, first, last, excluded)
         st["pages"] = {"have": have, "of": expected_pages, "missing": _ranges(missing)}
-        steps.append((not missing, f"transcribe: {len(missing)} page(s) missing in {reading.name}/ ({_ranges(missing)})"))
+        hint = ""
+        runs = [g for g in sorted((work / "runs").glob("*/gate.json"))
+                if any((g.parent / pattern.format(n=n)).exists() for n in missing)]
+        if runs:
+            gate = json.loads(runs[-1].read_text(encoding="utf-8"))
+            passing = sum(1 for k, v in gate.items() if not v and int(k) in missing)
+            hint = (f"; {runs[-1].parent.relative_to(work)} has readings ({passing} passed its last gate): "
+                    f"python3 -m exscriptor.page_gate check {work} --run {runs[-1].parent.relative_to(work)} "
+                    f"--pages {first}-{last} --promote, then fix the refused pages on the scan")
+        steps.append((not missing, f"transcribe: {len(missing)} page(s) missing in {reading.name}/ ({_ranges(missing)}){hint}"))
         if expands:
             ed_have, ed_missing = _pages(work / "edition", pattern, first, last, excluded)
             pend = work / "pending.tsv"

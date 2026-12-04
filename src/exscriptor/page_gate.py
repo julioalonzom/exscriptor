@@ -11,7 +11,9 @@ adjudication with the messages.
         --model models/<name> --thinking <supported-level> [--max-attempts 2]
 
 ``check`` repairs what is mechanical (a stray glyph of another script, an
-italic carried over a line break, a code fence around the page), checks the
+italic carried over a line break, a code fence around the page, the print's
+line breaks and its repeated quotation marks, a superscript ordinal, a bold
+drop cap, a space before a stop: ``repair``), checks the
 rest, and writes ``<run>/gate.json`` ({page: [problems]}). ``--promote``
 copies each passing page to the work's page-file directory, never over an
 existing page file: once promoted, the page file is the source of truth and
@@ -42,7 +44,7 @@ app = typer.Typer(add_completion=False, help=__doc__)
 
 OCR_BAND = (0.80, 1.20)  # page words / OCR-layer words
 # Beyond Latin (Extended, Additional and -D: the medieval marks), combining marks and Greek, only these.
-ALLOWED = set("⟦⟧⟪⟫–—‘’“”«»†‡§¶·ªºᵃᵉ…′″")
+ALLOWED = set("⟦⟧⟪⟫–—‘’“”«»†‡§¶·ªºᵃᵉ…′″✠")
 # gemini-3.8-flash replaces a space with one CJK glyph (« vel湯excellenter », Leonine tome V): a lone
 # glyph between Latin text and a Latin letter is that glitch and becomes a space; a run of them is a
 # loop that lost text, and the foreign-script check fails the page.
@@ -71,6 +73,73 @@ def _carry_italics(text: str) -> str:
                 continue
         i += 1
     return "\n".join(lines)
+
+
+QMARK = re.compile(r'„|,,|“|”|"|«|»')
+STRUCTURAL = re.compile(r"^(\*\*[^*].*\*\*|<<<.*>>>|<!--.*|#.*)$")
+
+
+def _reflow(text: str) -> str:
+    """Join the print's line breaks the reader kept inside a paragraph. Two cases are certain: a line
+    that opens with a quotation mark right under a line of the same block (old prints repeat the mark
+    at every line a quotation covers: Billuart 1754), and every line of a page the reader hard-wrapped
+    throughout (``wrap_issues``). Blank lines stay paragraph breaks; heading, layer and comment lines
+    stay lines. A line-end hyphen joins the word, and a repeated mark after it goes."""
+    head, sep, tail = text.partition("<!-- notes:")
+    wrapped = bool(cm.wrap_issues(head, "page"))
+    out = []
+    for block in head.split("\n\n"):
+        lines = block.split("\n")
+        acc = [lines[0]]
+        for line in lines[1:]:
+            prev, s = acc[-1].rstrip(), line.strip()
+            if not s or not prev or STRUCTURAL.match(s) or STRUCTURAL.match(prev.strip()) \
+                    or not (wrapped or re.match(r'(„|,,)\s', s)
+                            or (re.match(r'«\s', s) and not re.search(r'[.?!:»]\**$', prev))):
+                acc.append(line)
+                continue
+            if prev.endswith("-") and re.match(r"(?:(?:„|,,|«)\s*)?[a-zæœſà-ÿ]", s):
+                acc[-1] = prev[:-1] + re.sub(r"^(„|,,|«)\s*", "", s)
+            else:
+                acc[-1] = prev + ("" if prev.endswith("-") else " ") + s
+        out.append("\n".join(acc))
+    return "\n\n".join(out) + sep + tail
+
+
+def _quotes(text: str, quote_open: bool = False) -> str:
+    """The print's quotation marks, as the contract keeps them: the quotation's opening and closing
+    mark, never the repeats. Old prints open with a low mark (``„``, which readers also write ``,,``)
+    and repeat it where each printed line starts; once the lines are joined, a mark inside an open
+    quotation is such a repeat and goes. The low opener is written ``“`` and its close ``”`` (a
+    straight ``"`` included); ``«…»`` stay. ``quote_open``: the page starts inside a quotation the
+    previous page opened."""
+    head, sep, tail = text.partition("<!-- notes:")
+    paras = head.split("\n\n")
+    for i, para in enumerate(paras):
+        is_open = {"low": quote_open and i == 0, "guil": False}  # the two families nest: «a “b” c»
+
+        def mark(m: re.Match) -> str:
+            c = m[0]
+            fam = "guil" if c in "«»" else "low"
+            if c in ("„", ",,", "“", "«") or (c == '"' and not is_open["low"]):
+                if is_open[fam]:
+                    return " "
+                is_open[fam] = True
+                return "«" if c == "«" else "“"
+            is_open[fam] = False
+            return "»" if c == "»" else "”"
+        para = QMARK.sub(mark, para)
+        # an italic the reader closed just inside the opener (dicit: ,,* Non) closes before it
+        para = re.sub(r"(\s?)“\*(?=\s)", r"*\1“", para)
+        para = re.sub(r"“\s+", "“", re.sub(r"\s+”", "”", para))
+        paras[i] = re.sub(r"(?m)^[ \t]+", "", re.sub(r"(?<=\S)  +(?=\S)", " ", para))
+    return "\n\n".join(paras) + sep + tail
+
+
+def open_quote(text: str) -> bool:
+    """Does the page end inside a quotation (its last paragraph opens more “ than it closes)?"""
+    last = re.sub(r"<!--.*?-->", "", text, flags=re.S).strip().split("\n\n")[-1]
+    return last.count("“") > last.count("”")
 
 
 def _join_intra_page_hyphens(text: str) -> str:
@@ -102,15 +171,30 @@ def strip_duplicate_catchword(prev_text: str, text: str) -> tuple[str, str | Non
     return m[1] + text[m.end():], catch
 
 
-def repair(text: str, title_after: str | None = None, vocab: set | None = None) -> tuple[str, int]:
+def repair(text: str, title_after: str | None = None, vocab: set | None = None,
+           quote_open: bool = False) -> tuple[str, int]:
     """Mechanical fixes, never judgement. Returns (text, stray glyphs replaced).
 
     With ``title_after``, a heading's title set as one italic or bold-italic line (as the print sets
-    it: Bañez, 30 pages) becomes the bold line the assembler takes. With ``vocab``, a word kept
+    it: Bañez, 30 pages) becomes the bold line the assembler takes; without it, a bold-italic title
+    line under a heading becomes the italic the print sets (Billuart). With ``vocab``, a word kept
     mid-line with its line-end hyphen (with or without a space after the hyphen) is joined when the
-    joined form is a known word."""
+    joined form is a known word. ``quote_open``: the previous page ended inside a quotation."""
     if m := FENCE.match(text):
         text = m[1] + "\n"
+    text = _quotes(_reflow(text), quote_open)
+    # a superscript o or zero after a figure is the ordinal (2⁰., Dico 2ᵒ.); a letter o is not (lib. 1o. may be 10)
+    text = re.sub(r"(?<=\d)[⁰ᵒ]", "º", text)
+    # the work's last page: nothing joins next, which the assembler reads as a paragraph end
+    text = re.sub(r"(joins-next:\s*)none\b", r"\1para", text)
+    # a decorated initial set bold (**A**ccipitur) is one word, plain
+    text = re.sub(r"\*\*([A-ZÆŒ])\*\*(?=[^\W\d_]{2,})", r"\1", text)
+    # the space a reader puts before a stop (est : quod; dicit , inquit), never in the final comment
+    head, sep, tail = text.partition("<!-- notes:")
+    head = re.sub(r"(?<=[\w)\]*»”])[ \t]+([,;:])(?!\d)", r"\1", head)
+    text = re.sub(r"(?<=[\w)»”])[ \t]+\.(?=\s|$)", ".", head) + sep + tail
+    if not title_after:
+        text = re.sub(r"(?m)^(\*\*[^*\n]+\*\*[ \t]*\n\s*)\*\*\*([^*\n]+)\*\*\*[ \t]*$", r"\1*\2*", text)
     text = _carry_italics(text)
     text = _join_intra_page_hyphens(text)
     # Stray combining acute on enclitic q; (q́; -> q;) breaks expand's QUE_MARK rule.
@@ -254,7 +338,8 @@ def check_cmd(work: Path,
             report[p] = ["no reading"]
             prev_text = ""
             continue
-        text, n_glyphs = repair(f.read_text(), title_after or None, vocab)
+        text, n_glyphs = repair(f.read_text(), title_after or None, vocab,
+                                quote_open=bool(prev_text) and open_quote(prev_text))
         dup_catch = None
         if prev_text:
             text, dup_catch = strip_duplicate_catchword(prev_text, text)

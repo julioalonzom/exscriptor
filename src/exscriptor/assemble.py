@@ -424,15 +424,19 @@ def join_pages(pages: list[Page], *, duplets: bool = False,
                     tail = tail[:-len(closing)]
             head = body.lstrip()
             if closing and head.startswith(closing):
-                head = head[len(closing):]
-            if inline_notes:
+                head, closing = head[len(closing):], ""
+            # An italic the foot closed after the hyphen (« ſacramen-* ») that the next page does not
+            # reopen ends with the word: the closer goes after the completed word, never away
+            # (Billuart IV, a stray star on the review page).
+            if inline_notes or closing:
                 fragment = re.match(r"(?:[^\W\d_]|[\u0300-\u036f])+", head)
                 if fragment:
                     # A note anchored at the print's split belongs after the whole word.
-                    head = head[:fragment.end()] + inline_notes + head[fragment.end():]
+                    head = head[:fragment.end()] + closing + inline_notes + head[fragment.end():]
                 else:
-                    errors.append(f"{boundary}: inline-note hyphen needs a word continuation")
-                    head = inline_notes + head
+                    if inline_notes:
+                        errors.append(f"{boundary}: inline-note hyphen needs a word continuation")
+                    head = closing + inline_notes + head
             out = tail + head
         elif kind == "space":
             head = body.lstrip()

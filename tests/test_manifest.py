@@ -549,3 +549,13 @@ def test_hollow_division_is_skipped_and_its_children_climb(tmp_path):
     assert a1["parent_key"] == "pars"
     # no emitted section is left with an empty Latin text
     assert all(t[0]["content"].strip() for x in secs for t in [x["texts"]] if t)
+
+
+def test_create_drops_a_facsimile_row_of_a_section_it_does_not_emit(tmp_path):
+    # Billuart V: rows filed under a hollow division, whose page its first child also files
+    w = work(tmp_path)
+    rows = FACSIMILE + [{"filename": "pg-003.jpg", "section_path": "pars/diss-1", "sequence": 0,
+                         "page_label": "p. 3", "text_offset": 0}]
+    (w / "facsimile-manifest.json").write_text(json.dumps(rows))
+    pages = bm.build(w, "create", ["la"], None)["works"][0]["facsimile"]
+    assert [r["section_path"] for r in pages] == ["pars/q1"]

@@ -351,3 +351,8 @@ def test_stop_space_after_a_protected_note_is_dropped():
     r = run("conclusio^[⟦M⟧ Editor's note: as printed.] : Id unde")
     assert r.text == "conclusio^[⟦M⟧ Editor's note: as printed.]: Id unde"
     assert run("Sit^[⟦M⟧ note.] : Id").text == "Sit^[⟦M⟧ note.]: Id"
+
+
+def test_unknown_name_inside_a_sentence_keeps_its_u():
+    # Billuart V: the consonantal-u fallback made Ivenin of Juenin and Bovillon of Bouillon
+    assert run("ut docet Juenin et Bouillon. Euentus suauis").text == "ut docet Iuenin et Bouillon. Eventus suavis"

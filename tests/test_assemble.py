@@ -1075,3 +1075,14 @@ def test_drop_layers_joins_the_kept_zone_across_a_page_break():
             "<<<END CAIETANUS>>>\n\n<<<THOMAS>>>\nactum. Si ergo.\n<<<END THOMAS>>>")
     kept, _, errors = asm.drop_layers(text, ("CAIETANUS",))
     assert errors == [] and kept.strip() == "medium inter potentiam et actum. Si ergo."
+
+
+def test_italic_closed_after_a_page_hyphen_ends_with_the_word():
+    # Billuart IV: the foot closes the italic after the hyphen and the next page does not reopen it;
+    # the join dropped the closer and left the span open (a stray star on the review page).
+    text, _, errors = asm.join_pages([
+        page(1, "Verba *ſacramen-*", "joins-next: hyphen"),
+        page(2, "talia ſunt. Finis."),
+    ])
+    assert text == "Verba *ſacramentalia* ſunt. Finis."
+    assert errors == []

@@ -169,3 +169,33 @@ def test_reread_records_usage_for_unfinished_response(tmp_path, monkeypatch):
     row = json.loads((run / "usage.jsonl").read_text())
     assert (row["finish"], row["thoughts_tokens"]) == ("MAX_TOKENS", 17)
     assert not (run / "pg-001.md").exists()
+
+
+def test_repair_old_print_quotations_and_wraps():
+    # Billuart 1754: the low mark opens a quotation and repeats at every printed line it covers
+    raw = ("dicit: „ Non cogit\n„ Deus in medium, pec-\n„ cata confiteri. ” Et\n„ ibid. alia.\n\n"
+           "Synodus , inquit : Prob. 2⁰. Dico 2ᵒ. loco ✠ Sigilli.\n\n"
+           "**ARTICULUS I.**\n***Quid ſit Indulgentia?***\n\n"
+           "**A**ccipitur ſic.\n<!-- notes: catchword: none; joins-next: none -->\n")
+    got, _ = g.repair(raw)
+    assert got.startswith("dicit: “Non cogit Deus in medium, peccata confiteri.” Et “ibid. alia.\n\n")
+    assert "Synodus, inquit: Prob. 2º. Dico 2º. loco ✠ Sigilli." in got
+    assert "**ARTICULUS I.**\n\n*Quid ſit Indulgentia?*" in got
+    assert "\n\nAccipitur ſic." in got and "joins-next: para" in got
+    assert g.check(got) == []
+    # a page that opens inside the previous page's quotation drops its repeated mark
+    assert not g.open_quote(got) and g.open_quote("Et “ibid. alia,\n<!-- notes: joins-next: space -->")
+    nxt, _ = g.repair("„ more, quo concutiuntur. ” Atqui.\n<!-- notes: joins-next: para -->\n", quote_open=True)
+    assert nxt.startswith("more, quo concutiuntur.” Atqui.")
+    # guillemets nest the low marks and are kept; a « line after a sentence end is a new line
+    assert g.repair("«a “b” c» d.\n« Nova.")[0] == "«a “b” c» d.\n« Nova."
+
+
+def test_repair_reflows_a_hard_wrapped_page():
+    raw = ("Conf. utrumque Conc. agnoſcit in hoc Sacra-\nmento formam, quæ ſunt verba\nSacerdotis : Forma "
+           "autem ſupponit\nmateriam, cum qua tamquam\ncum parte eſſentiali.\n\n**DISSERTATIO II.**\n\n"
+           "Reſpondent Scotiſtæ inter plura\nalia, laudata Concilia.\n<!-- notes: joins-next: para -->\n")
+    got, _ = g.repair(raw)
+    assert got.startswith("Conf. utrumque Conc. agnoſcit in hoc Sacramento formam, quæ ſunt verba Sacerdotis: "
+                          "Forma autem ſupponit materiam, cum qua tamquam cum parte eſſentiali.\n\n**DISSERTATIO II.**")
+    assert "Reſpondent Scotiſtæ inter plura alia, laudata Concilia." in got
