@@ -1562,3 +1562,15 @@ def test_a_catchword_left_in_the_text_is_caught(tmp_path):
     (work / "diplomatic/pg-001.md").write_text("R. Negativè. Pro-\n<!-- notes: catchword: Probatur; joins-next: hyphen -->")
     (work / "diplomatic/pg-002.md").write_text("batur: Implicat.\n<!-- notes: catchword: none -->")
     assert [f.split(":")[0] for f in pf.gate_catchword(work)] == ["pg-003"]
+
+
+def test_long_s_swap_trusts_only_forms_two_sources_attest(tmp_path):
+    """A misread one live work carries (poftea, staged once) must not count as a word for the
+    f/long-s swap screen either: it trusts the same vocabulary as the misreadings screen."""
+    wd, path = make_work(tmp_path, manifest(la="Hoc est.", en=None))
+    _swap_work(wd, "Et poftea venit.\n")
+    lex = tmp_path / "lex.json"
+    lex.write_text(json.dumps({"files": [], "forms": {"postea": 900, "poftea": 2, "hoc": 9, "est": 9},
+                               "spread": {"postea": 30, "poftea": 1, "hoc": 30, "est": 30}}))
+    findings = pf.run(path, work_dir=wd, lexicon_path=lex)["gates"]["long-s-swap"]["findings"]
+    assert any("'poftea' is no word" in f for f in findings), findings

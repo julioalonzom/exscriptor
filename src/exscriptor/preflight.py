@@ -1574,6 +1574,9 @@ def gate_long_s_witness(work_dir: Path, lex: dict | None) -> list[str]:
 def gate_long_s_swap(work_dir: Path, lex: dict | None, rows: list[dict] = ()) -> list[str]:
     """Every f/ſ word that is no word, in EITHER direction, whose f<->ſ swap is one (``exscriptor.longs``).
 
+    ``lex`` is the screen's vocabulary, the forms ``lexicon.SCREEN_SPREAD`` units attest: a misread
+    one live work staged (``poftea``) is no word here, as in the misreadings screen.
+
     The other long-s screens look one way (an f that may be ſ). Soto 1550 shipped `ſiunt`,
     `inſuſionem`, `Reſutatio`, `conſingunt` past all of them (2026-11-06): ſ written for f, which a
     corrector re-deciding every long s of an all-s draft introduces. Such a site is settled by the
@@ -2009,7 +2012,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         "long-s": [] if edit_only else gate_long_s(work_dir) + gate_long_s_decisions(work_dir, lex),
         "long-s-witness": [] if edit_only else gate_long_s_witness(work_dir, lex),
         "catchword": [] if edit_only else gate_catchword(work_dir),
-        "long-s-swap": [] if edit_only else gate_long_s_swap(work_dir, lex, [r for p in ledgers if Path(p).exists() for r in ledger.load(Path(p))]),
+        "long-s-swap": [] if edit_only else gate_long_s_swap(work_dir, vocab if vocab is not None else lex, [r for p in ledgers if Path(p).exists() for r in ledger.load(Path(p))]),
         "omission": [] if edit_only else gate_omission(work_dir, lex),
         "misreadings": misreadings + unreconciled_sites(
             site_reading_files(work_dir), [t for label, t in manifest_units(manifest, "la") if label.startswith("text:")],
