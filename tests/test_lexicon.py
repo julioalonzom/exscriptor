@@ -77,3 +77,17 @@ def test_build_records_manifest_files_and_excludes(tmp_path):
     assert r.exit_code == 0, r.output
     data = json.loads(out.read_text())
     assert data["files"] == [str((tmp_path / "a.json").resolve())] and data["exclude"] == ["*superseded*"]
+
+
+def test_build_rejects_forms_judged_misreads(tmp_path):
+    """A form the lexicon audit judged a misread stays out while its live fix is pending."""
+    from typer.testing import CliRunner
+    (tmp_path / "a.md").write_text("Dicit digit verbum.")
+    rej = tmp_path / "rejects.tsv"
+    rej.write_text("# form\tcorrection\nDigit\tdicit\n")
+    out = tmp_path / "lex.json"
+    r = CliRunner().invoke(lx.app, ["build", str(tmp_path / "*.md"), "--out", str(out), "--reject", str(rej)])
+    assert r.exit_code == 0, r.output
+    data = json.loads(out.read_text())
+    assert "digit" not in data["forms"] and "digit" not in data["spread"] and "dicit" in data["forms"]
+    assert data["rejected"]["forms"] == 1 and len(data["rejected"]["sha256"]) == 64

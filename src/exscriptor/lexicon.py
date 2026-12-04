@@ -32,6 +32,7 @@ from __future__ import annotations
 import fnmatch
 import glob as globmod
 import itertools
+import hashlib
 import json
 import re
 import unicodedata
@@ -215,6 +216,16 @@ def load(path: Path, min_spread: int = 1) -> Counter:
     return Counter({f: n for f, n in forms.items() if sp.get(f, 0) >= min_spread})
 
 
+def read_rejects(path: Path) -> set[str]:
+    """The forms a reject list names: first column, lower case; blank lines and # comments skipped."""
+    out = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        form = line.split("\t", 1)[0].strip().lower()
+        if form and not form.startswith("#"):
+            out.add(form)
+    return out
+
+
 def contamination(path: Path, work_dir: Path) -> str | None:
     """Why this lexicon cannot screen ``work_dir``'s text, or None.
 
@@ -336,6 +347,9 @@ def build_cmd(
              "(e.g. the series a volume belongs to); default: each file is its own")] = None,
     accept_unreviewed: Annotated[bool, typer.Option(
         help="Write the lexicon even though some forms are not letters (never for a screened work)")] = False,
+    reject: Annotated[Path | None, typer.Option(
+        help="TSV whose first column lists forms judged misreads: they never enter the lexicon, "
+             "even while the live text still has them")] = None,
 ):
     """Build a form-frequency lexicon from adjudicated texts.
 
@@ -348,6 +362,13 @@ def build_cmd(
     forms = build([t for _, t in texts])
     files = {str(Path(label.split(":text:", 1)[0]).resolve()) for label, _ in texts}
     sp = spread([(unit_of(label, unit), t) for label, t in texts])
+    # A form judged a misread stays out while its live fix is pending: two works that share a
+    # reader share its misreads (digit for dicit in two series), so spread alone does not
+    # keep it from screening as a word (lexicon audit, 2026-12-04).
+    rejected = read_rejects(reject) if reject else set()
+    for f in rejected & set(forms):
+        del forms[f]
+        sp.pop(f, None)
 
     refused = {why: rows for why, rows in audit(forms).items() if why.startswith("non-letter")}
     if refused:
@@ -360,6 +381,12 @@ def build_cmd(
             raise typer.Exit(2)
 
     save(forms, out, len(texts), files, exclude or [], sp)
+    if reject:
+        data = json.loads(out.read_text(encoding="utf-8"))
+        data["rejected"] = {"file": str(reject.resolve()), "forms": len(rejected),
+                            "sha256": hashlib.sha256(reject.read_bytes()).hexdigest()}
+        out.write_text(json.dumps(data, ensure_ascii=False))
+        print(f"rejected {len(rejected)} form(s) judged misreads ({reject})")
     units = len({unit_of(label, unit) for label, _ in texts})
     screen = sum(1 for f in forms if sp[f] >= SCREEN_SPREAD)
     print(f"{len(texts)} texts in {units} units -> {len(forms)} forms ({screen} attested by "
