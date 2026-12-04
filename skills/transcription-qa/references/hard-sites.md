@@ -116,6 +116,17 @@ low), a work-relative retained `crop`, its `crop_sha256`, the source
 too, so the record can be audited: hashes alone do not prove a blind
 visual read.
 
+Write it with the tool, never by hand. Give each reader the same prompt
+file (it names neither form). Have each reader answer in a TSV,
+`id<TAB>word<TAB>printed line`. Then record each reader under its own name:
+
+```
+python3 -m exscriptor.shared record-reads <work> --sites $S/sites.jsonl --answers $S/reader-1.tsv --reader subagent-1 --prompt $S/prompt.txt
+```
+
+Two agreeing reads from two names settle a form: the waiver's reason
+quotes `blind read: <form>`.
+
 Preflight refuses each of these:
 - a site sent to the reader without a reading;
 - a found reading that is not in the batch at its own line, or named in a
