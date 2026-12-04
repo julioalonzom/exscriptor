@@ -1,0 +1,49 @@
+schema_version: 1
+id: albertus-magnus-organon
+author: Albertus Magnus
+title: Commentaria in Organon Aristotelis
+language: la
+status: source_selected
+edition:
+  place: Paris
+  publisher: Louis Vivès
+  editor: Auguste Borgnet
+  year: 1890
+  rationale: Both volumes of the logical corpus are available from the same holding institution. Use this historical edition as the uniform transcription base; prefer the Editio Coloniensis for scholarly comparison wherever published.
+source:
+  holding_institution: Pontifical Institute of Mediaeval Studies Library, Toronto
+  host: Internet Archive
+  volumes:
+    - number: 1
+      item_url: https://archive.org/details/operaomniaexedit01albe
+      pdf_url: https://archive.org/download/operaomniaexedit01albe/operaomniaexedit01albe.pdf
+      pdf_pages: 910
+      contents:
+        - { title: Super Porphyrium De V universalibus, printed_pages: '1–148' }
+        - { title: De praedicamentis, printed_pages: '149–304' }
+        - { title: De sex principiis, printed_pages: '305–372' }
+        - { title: Peri hermeneias, printed_pages: '373–457' }
+        - { title: Analytica priora, printed_pages: '459–809' }
+    - number: 2
+      item_url: https://archive.org/details/operaomniaexedit02albe
+      pdf_url: https://archive.org/download/operaomniaexedit02albe/operaomniaexedit02albe.pdf
+      pdf_pages: 766
+      contents:
+        - { title: Analytica posteriora, printed_pages: '1–232' }
+        - { title: Topica, printed_pages: '233–524' }
+        - { title: De sophisticis elenchis, printed_pages: '525–713' }
+  access_checked: '2026-12-04'
+  verification: Both PDFs downloaded and opened; volume titles and contents checked against the Alberti Magni e-corpus. Not a leaf-by-leaf completeness check.
+rights:
+  original_latin_text: public_domain
+  publication_scope: Independent Latin transcription from Borgnet; link to the scans. Do not import a modern critical text, apparatus, translation, or facsimile images without a separate rights decision.
+textual_notes:
+  - The Bonn institute lists published critical editions of Super Porphyrium, De praedicamentis, and De sex principiis; its conspectus does not list the Analytics, Topics, or Sophistical Refutations as published.
+  - The institute provides marked reference copies of Super Porphyrium (2004) and De praedicamentis (2013). Open access to a PDF is not itself a republication licence.
+  - The wider Opera omnia is a separate expansion, not a bulk import. Check attribution and the best base edition work by work; Borgnet includes spurious works.
+references:
+  critical_edition_conspectus: https://institutionen.erzbistum-koeln.de/albertus-magnus-institut/editio_coloniensis/werkausgabe/
+  critical_edition_super_porphyrium: https://institutionen.erzbistum-koeln.de/export/sites/institutionen/albertus-magnus-institut/.content/.galleries/downloads/AMOO_1.1A26_Ed.-Santos-Noya_2004_gs.pdf
+  critical_edition_de_praedicamentis: https://institutionen.erzbistum-koeln.de/export/sites/institutionen/albertus-magnus-institut/.content/.galleries/downloads/AMOO_1.1B29_Ed.Santos-Noya-Steel-Donati_2013_gs.pdf
+  borgnet_and_jammy_volume_map: https://www.arts.uwaterloo.ca/~albertus/Downloading.html
+next_step: Pilot the opening tract of Topica I (Borgnet II, printed p. 233 onward), a part of the Organon for which there is no Aquinas commentary. Confirm the printed-to-PDF page map and review terminology before scaling.

@@ -1,0 +1,27 @@
+schema_version: 1
+id: de-koninck-laval-dissertations
+author: Various authors
+title: Dissertations from the circle of Charles De Koninck at Université Laval
+language: mul
+status: rights_review
+edition:
+  rationale: These are individual dissertations, not a single edited work. Prefer the original university-deposited copy or an author-approved edition, with a record and reuse decision for each title.
+source:
+  holding_institution: Université Laval Library
+  access_checked: '2026-12-04'
+  verification: Located digitized dissertation copies in a secondary index and checked an example title page; completeness, supervision and permissions have not been established for the collection.
+  candidates:
+    - author: Henri Dulac
+      title: The Modal Enunciation
+      institution: Université Laval, Faculty of Philosophy
+      year: 1949
+      note: Doctoral thesis title page verified from a scan. Start here because it connects Aristotle's Peri hermeneias, Cajetan, and Albert's logic. Find the university record and verify rights before reuse.
+rights:
+  publication_scope: Metadata and lawful source links only. Do not ingest or republish scans, OCR, or translations until an applicable licence, permission, or public-domain basis is established for each work.
+references:
+  laval_thesis_search: https://www.bibl.ulaval.ca/ressources-par-categories/recherche-de-memoires-et-de-theses
+  laval_repository: https://corpus.ulaval.ca/
+  laval_copyright_office: https://bibl.ulaval.ca/services/services-generaux/bureau-du-droit-dauteur-bda
+  de_koninck_project: https://www.cdkproject.com/
+  notre_dame_papers: https://maritain.nd.edu/collections/archival-collections/charles-de-koninck-papers/
+next_step: Match the candidate to a university catalogue record and establish authorship, supervision and reuse rights. Then expand the bibliography by individual title rather than importing the secondary collection.
