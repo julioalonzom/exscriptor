@@ -38,7 +38,7 @@ def test_declared_scouting_and_assembler(tmp_path):
     os.utime(page, (1, 1))
     st = status.compute(tmp_path)
     assert st["steps"][0] == {"done": True, "step": "scout: in README.md"}
-    assert st["next"] == "build the manifest"
+    assert st["next"].startswith("build the manifest: python3 -m exscriptor.build ")
 
 
 def test_every_manifest_is_checked(tmp_path):
@@ -162,7 +162,7 @@ def test_status_honors_excluded_pages_for_transcribe_and_assemble(tmp_path):
     (tmp_path / "assembled" / "ASSEMBLY.json").write_text(json.dumps({"sections": {"s1": {}}, "pages": pages_rec}))
     st = status.compute(tmp_path)
     assert st["pages"] == {"have": 2, "of": 2, "missing": ""}
-    assert st["next"] == "build the manifest"
+    assert st["next"].startswith("build the manifest: python3 -m exscriptor.build ")
 
 
 def test_status_reads_multiwork_assembly_records(tmp_path):
@@ -182,7 +182,7 @@ def test_status_reads_multiwork_assembly_records(tmp_path):
     (tmp_path / "assembled" / "ASSEMBLY-caietanus.json").write_text(json.dumps({"sections": {"c1": {}}, "pages": [rec_page]}))
     st = status.compute(tmp_path)
     assert st["assembly"] == {"sections": 2, "pages": 1, "stale_pages": []}
-    assert st["next"] == "build the manifest"
+    assert st["next"].startswith("build the manifest: python3 -m exscriptor.build ")
 
 
 def test_page_range_against_scans_and_a_gated_run(tmp_path):
@@ -204,3 +204,16 @@ def test_page_range_against_scans_and_a_gated_run(tmp_path):
     st = status.compute(tmp_path)
     assert not any("reach past" in s["step"] for s in st["steps"])
     assert "(1 passed its last gate)" in st["next"] and "--promote" in st["next"]
+
+
+def test_a_structure_builder_stands_for_structure_json_and_the_build_is_named(tmp_path):
+    (tmp_path / "work.json").write_text(json.dumps(
+        {"track": "modern", "pages": {"first": 1, "last": 1}, "languages": ["la"],
+         "structure_builder": "build_structure.py"}))
+    (tmp_path / "SCOUT.md").write_text("x")
+    assert status.compute(tmp_path)["next"].startswith("scout")          # the builder is not there yet
+    (tmp_path / "build_structure.py").write_text("")
+    (tmp_path / "transcription").mkdir()
+    (tmp_path / "transcription" / "pg-001.md").write_text("Textus.")
+    st = status.compute(tmp_path)
+    assert st["next"] == f"assemble: no assembled/ASSEMBLY.json (python3 -m exscriptor.build {tmp_path})"
