@@ -1,0 +1,62 @@
+schema_version: 1
+id: mauro-aristotelis-opera
+author: Silvestro Mauro (Silvester Maurus), S.J.
+title: Aristotelis opera omnia quae extant, brevi paraphrasi et litterae perpetuo inhaerente expositione illustrata
+language: la
+status: source_selected
+edition:
+  place: Paris
+  publisher: P. Lethielleux
+  years: '1885–1886'
+  editors: [Franz Ehrle, Bonifaz Felchlin, Franz Beringer, August Bringmann]
+  rationale: This reset edition is a practical OCR base for the books it includes; its editors regularized punctuation, sought to correct misprints, and provided Berlin-edition divisions. Use the 1668 Roman printing for omissions and to resolve uncertain readings.
+source:
+  host: Internet Archive
+  volumes:
+    - number: 1
+      year: 1885
+      contents: Logica, Rhetorica, Poetica
+      item_url: https://archive.org/details/aristotelisopera0001silv
+      pdf_url: https://archive.org/download/aristotelisopera0001silv/aristotelisopera0001silv.pdf
+      pdf_pages: 930
+      title_on_pdf_page: 11
+      editorial_preface_url: https://archive.org/download/aristotelisopera0001silv/aristotelisopera0001silv.pdf#page=17
+    - number: 2
+      year: 1886
+      contents: Ethica, Politica, Oeconomica
+      item_url: https://archive.org/details/aristotelisopera0002silv
+      pdf_url: https://archive.org/download/aristotelisopera0002silv/aristotelisopera0002silv.pdf
+      pdf_pages: 812
+      note: The title page reads MDCCCLXXXVI; the Archive catalogue says 1887.
+    - number: 3
+      year: 1886
+      contents: Physica, De caelo et mundo, De generatione et corruptione
+      item_url: https://archive.org/details/aristotelisopera0003silv
+      pdf_url: https://archive.org/download/aristotelisopera0003silv/aristotelisopera0003silv.pdf
+      combined_pdf_pages: 1158
+      title_on_pdf_page: 11
+    - number: 4
+      year: 1886
+      contents: De anima, Parva naturalia, Metaphysica
+      item_url: https://archive.org/details/aristotelisopera0003silv
+      pdf_url: https://archive.org/download/aristotelisopera0003silv/aristotelisopera0003silv.pdf#page=499
+      title_on_pdf_page: 499
+      printed_body_starts_on_pdf_page: 501
+      note: Bound after volume III in the same scan, despite the single-volume catalogue label.
+  access_checked: '2026-12-04'
+  verification: Downloaded the three PDFs and checked all four title pages and sampled content. Not a leaf-by-leaf completeness check.
+rights:
+  original_latin_text: public_domain
+  publication_scope: Independently transcribe Mauro's Latin commentary. Link to the scans; keep any Aristotle translation and modern editorial layers separate.
+textual_notes:
+  - The Paris editors explicitly say that they omitted the Greek to limit cost and substituted selected Latin translations for the older version printed by Mauro. It is not a Greek–Latin edition.
+  - The Paris edition groups the material in four volumes and does not reproduce the whole Roman set. In particular use Roman volumes III–IV for the omitted meteorological and zoological works; collate other omissions against the Roman contents before treating the corpus as complete.
+  - Keep Mauro's paraphrase separate from the facing or neighboring Aristotle text. Link by book and chapter to the Aristotle already in the library rather than importing a second Aristotle by default.
+references:
+  paris_catalogue: https://ci.nii.ac.jp/ncid/BA32894310
+  paris_four_volume_contents: https://cpbn.bn.gov.br/planor/handle/20.500.12156.6/15630
+  rome_catalogue: https://seminario.atcult.it/semarc/resource?uri=11616
+  rome_volume_1: https://archive.org/details/bub_gb_3qyLICrVw-4C
+  rome_volume_3: https://archive.org/details/bub_gb_aSGaJIDgjv0C
+  rome_volume_4: https://archive.org/details/bub_gb_Mfl2DZXIzKYC
+next_step: Pilot the opening logic material in volume I, using the Rome witness where Paris is unclear. Before a complete corpus run, compare the two editions' contents work by work.
