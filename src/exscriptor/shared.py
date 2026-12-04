@@ -680,6 +680,46 @@ def record_reads(
         raise typer.Exit(1)
 
 
+@app.command("waive-settled")
+def waive_settled(
+    work: Annotated[Path, typer.Argument(help="The work dir")],
+    report: Annotated[Path, typer.Option(help="The manifest's preflight report (<stem>.preflight.json)")],
+) -> None:
+    """Write the misreadings waiver for each open form the recorded blind reads settle: two
+    readers by name give the page's form and no recorded read gives anything else (the gate's
+    own rule, ``preflight.misreading_waived``). A form the readers read otherwise is a misread:
+    it is listed, to be fixed in the page file, never waived. Then build again."""
+    from exscriptor import preflight as pf
+    readings = pf.site_readings(pf.site_reading_files(work))
+    for form, words in pf.durable_blind_readings(work).items():
+        readings.setdefault(form, []).extend(words)
+    findings = json.loads(report.read_text(encoding="utf-8"))["gates"]["misreadings"]["findings"]
+    path = work / "preflight-waivers.json"
+    waivers = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    have = {(w.get("gate"), w.get("finding")) for w in waivers}
+    added, misread, unread = 0, [], []
+    for f in findings:
+        form = f.split(":")[0].strip()
+        reads = readings.get(pf._plain(form)) or []
+        reason = (f"blind read: {form}. Read from the line crop, neither form named: "
+                  + "; ".join(f"{r} -> {w}" for r, w in reads) + ".")
+        if pf.misreading_waived(form, reason, readings):
+            if ("misreadings", f) not in have:
+                waivers.append({"gate": "misreadings", "finding": f, "reason": reason})
+                added += 1
+        elif any(not pf.reads_as(w, form) for _, w in reads):
+            misread.append(f"{form} ({', '.join(f'{r}: {w}' for r, w in reads)})")
+        else:
+            unread.append(f"{form} ({len({r for r, _ in reads})} reader(s))")
+    path.write_text(json.dumps(waivers, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    typer.echo(f"waived {added}; misread {len(misread)} (fix the page); "
+               f"short of two agreeing readers {len(unread)}")
+    for m in misread:
+        typer.echo(f"  misread: {m}")
+    for u in unread:
+        typer.echo(f"  unread: {u}")
+
+
 @app.command()
 def packets(
     sites_path: Annotated[Path, typer.Argument(help="sites JSONL with crops")],

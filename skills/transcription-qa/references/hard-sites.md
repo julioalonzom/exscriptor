@@ -124,8 +124,15 @@ file (it names neither form). Have each reader answer in a TSV,
 python3 -m exscriptor.shared record-reads <work> --sites $S/sites.jsonl --answers $S/reader-1.tsv --reader subagent-1 --prompt $S/prompt.txt
 ```
 
-Two agreeing reads from two names settle a form: the waiver's reason
-quotes `blind read: <form>`.
+Two agreeing reads from two names settle a form. Write those waivers with
+the tool too, after a build has written the preflight report:
+
+```
+python3 -m exscriptor.shared waive-settled <work> --report <work>/manifests/<stem>.preflight.json
+```
+
+It lists the forms the readers read otherwise: those are misreads, fixed in
+the page file (`exscriptor.fix_words`), never waived.
 
 Preflight refuses each of these:
 - a site sent to the reader without a reading;
