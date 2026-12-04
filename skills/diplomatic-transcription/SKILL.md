@@ -121,7 +121,9 @@ The page file preserves its printed origin and wording. At the first governing c
   survive both expansion and assembly.
 - **What repeats on every printed line goes with the line breaks.** Many 19th-century prints open
   each line of a quotation with « or ». Keep the quotation's opening « and closing », and drop the
-  repeated line-start marks. They are never a note mark and never `*`.
+  repeated line-start marks. They are never a note mark and never `*`. Old prints do the same
+  with a low mark („, or `,,`): the page gate writes its opening as “ and its close as ”, and
+  drops the repeats.
 - On two-column pages, the left column in full, then the right.
 - **Headings** are whole bold lines (`**THESIS XIV.**`), whatever face the print uses. There, bold
   is structure: the work's `structure.json` matches it.

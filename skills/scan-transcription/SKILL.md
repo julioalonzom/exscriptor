@@ -53,6 +53,14 @@ and `TRANSCRIBE_INSTRUCTIONS.md` exist, and `work.json` names the reader.
      continuations. Collation ignores markup, so these surface nowhere else
      before preflight.
 
+   A batch API run lands in `runs/read/`, not in the page files:
+   `python3 -m exscriptor.page_gate check <work> --pages <first>-<last> --promote`
+   repairs what is mechanical (the print's line breaks and repeated
+   quotation marks, superscript ordinals, a bold drop cap, a space before a
+   stop, a `***title***` line), promotes each passing page, and lists the
+   refused ones with the reason. A refused page is fixed on its scan, in
+   `runs/read/`, and the command run again.
+
    A slip one reader makes twice goes into the brief for the next wave.
    Done when every page of the range has a page file and the scratch
    assembly reports only `⟦…?⟧` residue, the reader's own flags, which QA
@@ -100,6 +108,13 @@ and `TRANSCRIBE_INSTRUCTIONS.md` exist, and `work.json` names the reader.
    by the section tree, and refuses on any seam, note-continuation,
    structure or residue defect; the fix for each is in the page file, then
    `expand`. Done when it exits 0.
+
+   From here on, one command rebuilds everything forward:
+   `python3 -m exscriptor.build <work> [--screen "<platform screen command>"]`
+   runs expand (with the options `edition/EXPAND.json` recorded), assemble,
+   the manifest, the facsimile (aligned the first time, fixed after),
+   preflight and the screen. It stops at the first failure and names the
+   fix; after any fix to a page file, run it again.
 7. Hand over to `translation`, or to `corpus-import` for a Latin-only batch.
 
 ## The reader

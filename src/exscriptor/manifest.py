@@ -248,7 +248,16 @@ def build(work_dir: Path, mode: str, languages: list[str] | None, keys: list[str
             print(f"REFUSED: {work_dir / 'facsimile-manifest.json'} cannot be carried on a "
                   f"{len(works)}-work create batch; attach each work's facsimile separately")
             sys.exit(1)
-        works[0]["facsimile"] = pages
+        # A row filed under a section the batch does not emit (a hollow division handed its
+        # children up) cannot attach, and would refuse the whole facsimile. When its page is filed
+        # under an emitted section too, the row goes (Billuart V, attach_facsimile.py); otherwise
+        # it stays, and the check below names it.
+        emitted, _ = facsimile_mod.section_paths(works[0]["sections"])
+        filed = {r.get("filename") for r in pages if r.get("section_path") in emitted}
+        kept = [r for r in pages if r.get("section_path") in emitted or r.get("filename") not in filed]
+        if len(kept) < len(pages):
+            print(f"facsimile: {len(pages) - len(kept)} row(s) for sections the batch does not emit dropped")
+        works[0]["facsimile"] = pages = kept
         if fac_errors := facsimile_mod.validate_rows(works[0]):
             print(f"REFUSED: {len(fac_errors)} facsimile problem(s)")
             for e in fac_errors:

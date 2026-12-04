@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Rebuild a work forward from its page files, in one command:
+
+    python3 -m exscriptor.build <work> [--lexicon .cache/latin-lexicon.json] [--languages la]
+        [--screen "<command that takes the manifest path>"]
+
+expand -> assemble -> manifest -> facsimile (aligned the first time, fixed after)
+-> manifest -> preflight [-> screen]. Every step reads the work dir's contract
+(``work.json``: ``page_files``, ``pages``, ``manifest.batch_slug``;
+``structure.json``; ``decisions.tsv``; ``abbreviations.tsv``), so a fix is
+always: edit the page files (or ``decisions.tsv``, ``structure.json``), then run
+this again. It stops at the first step that fails, prints that step's own
+output and what to do, and exits 1; ``status`` names the same next step.
+
+Never edits a page file, never stages: staging is the submit wrapper's.
+"""
+from __future__ import annotations
+
+import json
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+import typer
+from typing_extensions import Annotated
+
+FIX = {
+    "expand": "settle pending.tsv and long-s.tsv in decisions.tsv (an editor pass on the scans), then build again",
+    "assemble": "fix the page files (or structure.json) at the pages named above, then build again",
+    "manifest": "fix what the builder names (structure titles, assembled sections), then build again",
+    "facsimile": "the leaves named above are unresolved: check them on the scans (blank leaves go in "
+                 "work.json pages.blank_pdf), then build again",
+    "preflight": "fix each finding in the page files (or record a waiver with a reason), then build again",
+    "screen": "the review page would warn: fix the texts in the page files, then build again",
+}
+
+
+def _run(step: str, cmd: list[str]) -> None:
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    out = (r.stdout + r.stderr).strip()
+    last = out.splitlines()[-1] if out else ""
+    if r.returncode:
+        typer.echo(f"[{step}] FAILED: {' '.join(shlex.quote(c) for c in cmd)}\n{out[-6000:]}\nnext: {FIX[step]}")
+        raise typer.Exit(1)
+    typer.echo(f"[{step}] ok  {last[:160]}")
+
+
+def main(work: Annotated[Path, typer.Argument(help="The work dir")],
+         lexicon: Annotated[Path | None, typer.Option(help="Corpus lexicon (default: the one EXPAND.json recorded)")] = None,
+         languages: Annotated[str, typer.Option(help="Languages to stage")] = "la",
+         screen: Annotated[str, typer.Option(help="A command run with the manifest path appended (the platform screen)")] = ""):
+    py = sys.executable
+    cfg = json.loads((work / "work.json").read_text(encoding="utf-8"))
+    pf = cfg.get("page_files") or {}
+    pages, first, last = work / (pf.get("dir") or "diplomatic"), cfg["pages"]["first"], cfg["pages"]["last"]
+    edition = work / "edition"
+    # The edition's options are the ones EXPAND.json recorded (paths relative to the work dir):
+    # expand refuses a rebuild under other ones. The first build picks them from the work dir.
+    rec = edition / "EXPAND.json"
+    flags = json.loads(rec.read_text(encoding="utf-8")) if rec.exists() else None
+    if lexicon is None and flags and flags.get("lexicon"):
+        lexicon = (work / flags["lexicon"]).resolve()
+    if not (work / "structure.json").exists():
+        typer.echo("[structure] FAILED: no structure.json\nnext: build the section tree from the headings "
+                   "(the scout's TOC, or the work's structure builder), then build again")
+        raise typer.Exit(1)
+    slug = (cfg.get("manifest") or {}).get("batch_slug")
+    if not slug:
+        typer.echo("[manifest] FAILED: work.json has no manifest.batch_slug\nnext: set it (<work-slug>-v1)")
+        raise typer.Exit(1)
+    manifest = work / "manifests" / f"{slug}.json"
+    manifest.parent.mkdir(exist_ok=True)
+
+    cmd = [py, "-m", "exscriptor.expand", "run", "--pages", str(pages / "pg-*.md"), "--out-dir", str(edition),
+           "--record", str(work / "expansions.tsv")]
+    if flags is None:
+        flags = {k: str(v) for k, v in (("table", work / "abbreviations.tsv"), ("decisions", work / "decisions.tsv"),
+                                         ("allow_file", work / "orthography-allow.txt"), ("lexicon", lexicon))
+                 if v and Path(v).exists()}
+        flags = {k: str(Path(v).resolve()) for k, v in flags.items()}
+    for k, v in flags.items():
+        cmd += [f"--{k.replace('_', '-')}"] if v is True else [f"--{k.replace('_', '-')}", str((work / v).resolve())]
+    _run("expand", cmd)
+    _run("assemble", [py, "-m", "exscriptor.assemble", "--pages", str(edition / "pg-{n:03d}.md"),
+                      "--range", f"{first}-{last}", "--structure", str(work / "structure.json"),
+                      "--out-dir", str(work / "assembled")])
+    build = [py, "-m", "exscriptor.manifest", str(work), "--mode", cfg.get("mode", "create"),
+             "--languages", languages, "--out", str(manifest)]
+    _run("manifest", build)
+    if not (work / "facsimile-manifest.json").exists():
+        ocr = work / "tmp" / "facsimile-ocr.json"
+        if not ocr.exists():
+            ocr.parent.mkdir(exist_ok=True)
+            scans = sorted(str(p) for p in (work / (pf.get("scans") or "pages")).glob("pg-*.jpg"))
+            _run("facsimile", [py, "-m", "exscriptor.shared", "ocr", *scans, "--out", str(ocr)])
+        _run("facsimile", [py, "-m", "exscriptor.facsimile", str(manifest), "--align", str(ocr),
+                           "--page-offset", str(-int(cfg["pages"].get("printed_offset", 0)))])
+        _run("manifest", build)
+    _run("facsimile", [py, "-m", "exscriptor.facsimile", str(manifest), "--fix"])
+    _run("manifest", build)
+    pre = [py, "-m", "exscriptor.preflight", str(manifest)]
+    _run("preflight", pre + (["--lexicon", str(lexicon)] if lexicon else []))
+    if screen:
+        _run("screen", shlex.split(screen) + [str(manifest)])
+    typer.echo(f"built {manifest}: stage it with the submit wrapper")
+
+
+app = typer.Typer(add_completion=False)
+app.command()(main)
+
+if __name__ == "__main__":
+    app()

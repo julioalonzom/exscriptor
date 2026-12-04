@@ -525,7 +525,11 @@ def expand_text(text: str, page: str, *, rules: list[Rule], decisions: list[Deci
                     if recase(cur, choice) != tok:
                         res.changes.append((tok, recase(cur, choice), "lexicon", status))
                     return recase(cur, choice)
-                if status == "none" and not keep_uv and not has_mark(cur) \
+                # A capital the lexicon does not know, inside a sentence, is a name in its own
+                # spelling (Juenin, Bouillon: Billuart V), never a Latin u to make a v.
+                before = m.string[:m.start()].rstrip(" \t*_“«\"([")
+                name = cur[:1].isupper() and bool(before) and before[-1] not in ".?!:\n"
+                if status == "none" and not keep_uv and not has_mark(cur) and not name \
                         and uv_pattern(cur.lower()) != cur.lower():
                     nxt = recase(cur, uv_pattern(cur.lower()))
                     res.changes.append((tok, nxt, "pattern", "consonantal u"))
