@@ -211,3 +211,30 @@ def test_record_reads_writes_what_the_misreadings_gate_audits(tmp_path):
     answers.write_text("m01\t\nm99\tfoo\n")                     # an empty answer and an unknown site
     with pytest.raises(typer.Exit):
         S.record_reads(w, sites_path=sites, answers=answers, reader="subagent-3", prompt=prompt)
+
+
+def test_waive_settled_waives_only_what_two_agreeing_readers_settle(tmp_path):
+    import json
+    w = tmp_path / "w"
+    (w / "qa-reports").mkdir(parents=True)
+    (w / "tmp").mkdir()
+    rows = []
+    for i, (form, reader, word) in enumerate([("confessione", "a", "confeſſione"), ("confessione", "b", "confessione"),
+                                              ("fessione", "a", "seſſione"), ("fessione", "b", "seſſione"),
+                                              ("novit", "a", "novit")]):
+        crop = w / "tmp" / f"c{i}.png"
+        crop.write_bytes(f"crop{i}".encode())
+        rows.append({"id": f"m{i}", "unit": "pg-001", "edition": form, "word": word, "reader": reader,
+                     "found": True, "confidence": "high", "printed_line": word, "crop": f"tmp/c{i}.png",
+                     "crop_sha256": S._sha(crop), "page_sha256": "0" * 64, "prompt_sha256": "1" * 64})
+    (w / "qa-reports" / "blind-readings.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    rep = w / "m.preflight.json"
+    rep.write_text(json.dumps({"gates": {"misreadings": {"findings": [
+        "confessione: once, one letter from confessio", "fessione: once, one letter from sessione",
+        "novit: once, one letter from novi"]}}}))
+    S.waive_settled(w, report=rep)
+    waivers = json.loads((w / "preflight-waivers.json").read_text())
+    assert [x["finding"].split(":")[0] for x in waivers] == ["confessione"]
+    assert waivers[0]["reason"].startswith("blind read: confessione.")
+    S.waive_settled(w, report=rep)                                   # idempotent
+    assert len(json.loads((w / "preflight-waivers.json").read_text())) == 1
