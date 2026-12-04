@@ -156,7 +156,9 @@ def compute(work: Path) -> dict:
 
     if cfg.get("scouted_in"):
         steps.append((True, f"scout: in {cfg['scouted_in']}"))
-    elif not (work / "SCOUT.md").exists() or not (work / "structure.json").exists():
+    elif not (work / "SCOUT.md").exists() or not ((work / "structure.json").exists()
+                                                   or (work / str(cfg.get("structure_builder") or "-")).is_file()):
+        # a work whose tree comes from its headings has a builder instead: the build writes structure.json
         steps.append((False, "scout: write SCOUT.md and structure.json (TOC first)"))
     if old and not (work / "abbreviations.tsv").exists():
         steps.append((False, "scout: write ABBREVIATIONS.md and abbreviations.tsv from sample pages"))
@@ -197,7 +199,7 @@ def compute(work: Path) -> dict:
             steps.append((not ed_missing and not stale and n_pend == 0 and n_long == 0,
                           f"expand: edition layer {'stale' if stale else ''} {len(ed_missing)} missing, "
                           f"{n_pend if n_pend is not None else '?'} pending, {n_long} long-s doubt(s) "
-                          f"(editor pass -> decisions.tsv, then python3 -m exscriptor.expand run)"))
+                          f"(editor pass -> decisions.tsv, then python3 -m exscriptor.build {work})"))
         rec = work / "assembled" / "ASSEMBLY.json"
         recs = [rec] if rec.exists() else (
             sorted((work / "assembled").glob("ASSEMBLY-*.json"))
@@ -231,7 +233,7 @@ def compute(work: Path) -> dict:
                           f"assemble: {len(changed)} page(s) changed since assembly; "
                           f"{len(pages_by_name)}/{expected_asm} pages assembled"))
         else:
-            steps.append((False, "assemble: no assembled/ASSEMBLY.json (python3 -m exscriptor.assemble)"))
+            steps.append((False, f"assemble: no assembled/ASSEMBLY.json (python3 -m exscriptor.build {work})"))
 
     led = work / "ledger.jsonl"
     if led.exists():
@@ -288,7 +290,7 @@ def compute(work: Path) -> dict:
         st["manifest"] = {"latest": manifests[-1].name, "preflight": st["manifests"][-1]["preflight"]}
         st["staged"] = st["manifests"][-1]["staged"]
     else:
-        steps.append((False, "build the manifest"))
+        steps.append((False, f"build the manifest: python3 -m exscriptor.build {work}"))
 
     st["steps"] = [{"done": ok, "step": s} for ok, s in steps]
     pending = [s for ok, s in steps if not ok]
