@@ -33,7 +33,9 @@ code over the text (`exscriptor`), never asked of a reader and trusted.
 
 - **Critic**: one or more agents other than the transcriber. They run the
   screens, compare a sample with the scans, and write ledger rows with
-  evidence; the text itself they leave as it is.
+  evidence (`python3 -m exscriptor.ledger add <work>/ledger.jsonl --unit …
+  --quoted … --issue … --category …`, which refuses an incomplete row; never
+  hand-written JSON); the text itself they leave as it is.
 - **Adjudicator / editor**: decides every row on the page, fixes the
   diplomatic page file (an edit, not a re-transcription), and closes the
   row with its evidence; as editor, answers `expand`'s doubts in

@@ -30,8 +30,13 @@ A word the lexicon lacks may still be good Latin (*diſſerebam*, *referatis*,
 *adferamus*): read the sentence before changing it. Preflight's
 non-waivable `long-s-swap` gate lists every f/ſ non-word whose swap is a
 word, in either direction. A genuine form stays with a ledger row on its
-page (`pg`, `quoted` = the token, verdict `retained`, evidence); a waiver
-is refused.
+page; a waiver is refused:
+
+```
+python3 -m exscriptor.ledger add <work>/ledger.jsonl --unit pg-123 --quoted diſſerebam \
+    --issue "long-s-swap: no word" --category misreading --verdict retained \
+    --rung scan --evidence "the scan sets diſſerebam, the verb differre"
+```
 
 A contextual f/ſ question is decided per page and occurrence: a decision for
 one word establishes no other occurrence, and preflight refuses broad

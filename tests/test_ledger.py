@@ -278,3 +278,20 @@ def test_ledger_accepts_punctuation_category():
     assert lg.validate([row(category="punctuation", verdict="corrected",
                             quoted="est, enim", final="est enim",
                             rung="scan", evidence="print has no comma")]) == []
+
+
+def test_add_appends_a_valid_row_and_refuses_an_incomplete_one(tmp_path):
+    """A weak agent writes ledger rows through a command, never as hand-made JSON."""
+    from typer.testing import CliRunner
+    from exscriptor import ledger as lg
+    path = tmp_path / "billuart-t6" / "ledger.jsonl"
+    path.parent.mkdir()
+    ok = ["add", str(path), "--unit", "pg-123", "--quoted", "diſſerebam", "--issue", "long-s-swap: no word",
+          "--category", "misreading", "--verdict", "retained", "--rung", "scan", "--evidence", "the scan sets diſſerebam"]
+    r = CliRunner().invoke(lg.app, ok)
+    assert r.exit_code == 0, r.output
+    row = json.loads(path.read_text(encoding="utf-8"))
+    assert row["id"] == "billuart-t6-0001" and row["pg"] == "pg-123" and lg.validate(lg.load(path)) == []
+    r = CliRunner().invoke(lg.app, ok[:-4])  # decided, with no rung or evidence
+    assert r.exit_code == 2 and "needs rung" in r.output
+    assert len(path.read_text(encoding="utf-8").splitlines()) == 1

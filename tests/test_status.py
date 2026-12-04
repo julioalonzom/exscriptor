@@ -203,7 +203,7 @@ def test_page_range_against_scans_and_a_gated_run(tmp_path):
     (run / "gate.json").write_text(json.dumps({"1": [], "2": ["no reading"]}))
     st = status.compute(tmp_path)
     assert not any("reach past" in s["step"] for s in st["steps"])
-    assert "(1 passed its last gate)" in st["next"] and "--promote" in st["next"]
+    assert "(1 passed the gate as it ran on " in st["next"] and "with today's gates" in st["next"] and "--promote" in st["next"]
 
 
 def test_a_structure_builder_stands_for_structure_json_and_the_build_is_named(tmp_path):
