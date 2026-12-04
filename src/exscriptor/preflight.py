@@ -1616,6 +1616,26 @@ def gate_long_s_swap(work_dir: Path, lex: dict | None, rows: list[dict] = ()) ->
     return out
 
 
+def gate_scripts(work_dir: Path) -> list[str]:
+    """A script in a work dir that work.json does not name is a step the next agent cannot find.
+
+    Billuart IV and V were finished with eleven one-off scripts in their work dirs; tome VI,
+    read on the same run, was left unfinished, because nothing said which to run, or when
+    (2026-12-04). A work.json work names its scripts: ``structure_builder``, or
+    ``"scripts": {"name.py": "what it does and when to run it"}``. A legacy work (no
+    work.json) keeps its scripts, frozen."""
+    try:
+        work = json.loads((work_dir / "work.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    named = {work.get("structure_builder")} | {k for k, v in (work.get("scripts") or {}).items() if str(v).strip()}
+    return [f"{p.name}: a script in the work dir that work.json does not name. A fix the next job also "
+            "needs belongs in exscriptor (a command, with a test); a one-off is deleted once its result is "
+            "in the page files; a script this work must keep goes under work.json \"scripts\" with what "
+            "it does and when to run it"
+            for p in sorted(work_dir.glob("*.py")) if p.name not in named]
+
+
 OMISSION_RUN = 8
 
 
@@ -2014,6 +2034,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         "catchword": [] if edit_only else gate_catchword(work_dir),
         "long-s-swap": [] if edit_only else gate_long_s_swap(work_dir, vocab if vocab is not None else lex, [r for p in ledgers if Path(p).exists() for r in ledger.load(Path(p))]),
         "omission": [] if edit_only else gate_omission(work_dir, lex),
+        "scripts": [] if edit_only else gate_scripts(work_dir),
         "misreadings": misreadings + unreconciled_sites(
             site_reading_files(work_dir), [t for label, t in manifest_units(manifest, "la") if label.startswith("text:")],
             site_pages(work_dir), {p.stem: p.read_text(encoding="utf-8") for p in (work_dir / "diplomatic").glob("*.md")}

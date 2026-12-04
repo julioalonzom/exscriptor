@@ -48,6 +48,7 @@ Usage:
 """
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
 import re
@@ -58,6 +59,7 @@ from typing_extensions import Annotated
 
 from exscriptor import ledger as lg
 from exscriptor import preflight
+from exscriptor import release
 
 
 def _excluded_pages(pages_cfg: dict, first: int, last: int, extra: list[int] | None = None) -> set[int]:
@@ -182,7 +184,11 @@ def compute(work: Path) -> dict:
         if runs:
             gate = json.loads(runs[-1].read_text(encoding="utf-8"))
             passing = sum(1 for k, v in gate.items() if not v and int(k) in missing)
-            hint = (f"; {runs[-1].parent.relative_to(work)} has readings ({passing} passed its last gate): "
+            # the count is the gate as it ran then: a gate tightened since refuses more (Billuart VI read
+            # 440 passing on 2026-12-02; the same pages met 7 refusals on 2026-12-04)
+            when = datetime.date.fromtimestamp(runs[-1].stat().st_mtime).isoformat()
+            hint = (f"; {runs[-1].parent.relative_to(work)} has readings ({passing} passed the gate as it ran on "
+                    f"{when}; page_gate checks them again with today's gates): "
                     f"python3 -m exscriptor.page_gate check {work} --run {runs[-1].parent.relative_to(work)} "
                     f"--pages {first}-{last} --promote --lexicon <corpus lexicon>, then fix the refused pages on the scan")
         steps.append((not missing, f"transcribe: {len(missing)} page(s) missing in {reading.name}/ ({_ranges(missing)}){hint}"))
@@ -317,6 +323,9 @@ def main(
         print(f"{st['work']}  mode={st['mode']}")
         for s in st["steps"]:
             print(f"  [{'x' if s['done'] else ' '}] {s['step']}")
+        # the shared clone every job imports: staging refuses it when it is changed, off main or behind
+        for problem in release.problems():
+            print(f"  [!] {problem}")
         print(f"next: {st['next']}")
         return
     for st in results:

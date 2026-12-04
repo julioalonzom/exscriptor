@@ -1574,3 +1574,13 @@ def test_long_s_swap_trusts_only_forms_two_sources_attest(tmp_path):
                                "spread": {"postea": 30, "poftea": 1, "hoc": 30, "est": 30}}))
     findings = pf.run(path, work_dir=wd, lexicon_path=lex)["gates"]["long-s-swap"]["findings"]
     assert any("'poftea' is no word" in f for f in findings), findings
+
+
+def test_scripts_a_work_dir_does_not_name_are_findings(tmp_path):
+    from exscriptor.preflight import gate_scripts
+    for name in ("build_structure.py", "fix_pages.py", "edition_rules.py"):
+        (tmp_path / name).write_text("")
+    assert gate_scripts(tmp_path) == []  # a legacy work (no work.json) keeps its scripts
+    (tmp_path / "work.json").write_text(json.dumps({"structure_builder": "build_structure.py",
+                                                     "scripts": {"edition_rules.py": "the print's ligatures; expand"}}))
+    assert [f.split(":")[0] for f in gate_scripts(tmp_path)] == ["fix_pages.py"]

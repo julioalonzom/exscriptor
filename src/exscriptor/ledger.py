@@ -441,6 +441,43 @@ def validate_cmd(ledger: Annotated[list[Path], typer.Argument(help="Ledger JSONL
         raise typer.Exit(1)
 
 
+@app.command("add")
+def add_cmd(
+    ledger: Annotated[Path, typer.Argument(help="The work's ledger.jsonl (created if missing)")],
+    unit: Annotated[str, typer.Option(help="Page (pg-NNN) or section key")],
+    quoted: Annotated[str, typer.Option(help="The text as the layer has it, exactly")],
+    issue: Annotated[str, typer.Option(help="What is doubtful, in a few words")],
+    category: Annotated[str, typer.Option(help=f"One of {sorted(CATEGORIES)}")],
+    verdict: Annotated[str, typer.Option(help=f"One of {sorted(VERDICTS)}")] = "open",
+    rung: Annotated[str | None, typer.Option(help=f"Decided rows: one of {sorted(RUNGS)}")] = None,
+    evidence: Annotated[str | None, typer.Option(help="Decided rows: what settles it (what the scan shows)")] = None,
+    final: Annotated[str | None, typer.Option(help="corrected / editorial-note rows: the text as it now reads")] = None,
+    layer: Annotated[str, typer.Option(help="la, or the translation's language")] = "la",
+    escalate: Annotated[bool, typer.Option(help="An unsettled reading, for a stronger re-read")] = False,
+    row_id: Annotated[str | None, typer.Option("--id", help="Default: <work>-NNNN, the next free number")] = None,
+):
+    """Append one row, refused unless it passes ``validate``: no hand-written JSON."""
+    rows = load(ledger) if ledger.exists() else []
+    if row_id is None:
+        stem, used = ledger.resolve().parent.name, {r.get("id") for r in rows}
+        row_id = next(f"{stem}-{n:04d}" for n in range(len(rows) + 1, len(rows) + 10 ** 6) if f"{stem}-{n:04d}" not in used)
+    row = {"id": row_id, "unit": unit, "quoted": quoted, "issue": issue, "category": category,
+           "verdict": verdict, "layer": layer}
+    if PAGE_KEY.fullmatch(unit):
+        row["pg"] = unit
+    row |= {k: v for k, v in (("rung", rung), ("evidence", evidence), ("final", final)) if v is not None}
+    if escalate:
+        row["escalate"] = True
+    n = len(rows) + 1
+    if errs := [e for e in validate([*rows, normalize(row) | {"_line": n}]) if e.startswith(f"line {n} ")]:
+        for e in errs:
+            print("refused:", e)
+        raise typer.Exit(2)
+    with ledger.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    print(f"{ledger}: added {row_id}")
+
+
 @app.command("triage")
 def triage_cmd(
     ledger: Annotated[Path, typer.Argument()],
