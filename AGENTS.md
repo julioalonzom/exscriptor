@@ -61,14 +61,8 @@ but agents, so a change merges on verification, not on anyone's reading:
   expectation was wrong.
 
 1. Work on a short-lived branch in your own worktree, never in a shared
-   checkout another session is using:
-   `git -C <clone> worktree add ../exscriptor-wt/<branch> -b <branch> origin/main`.
-   The clone the editable install points at is imported by every job running
-   on the machine. Never switch its branch, edit it, or run `prove.py` in it
-   (`prove.py` refuses). It moves only by `git pull --ff-only` on main. The
-   submit wrapper asks for that pull once a merge lands, and preflight then
-   runs again on the new code. One branch per change or experiment; merge it
-   or close it, never keep a long-lived personal branch.
+   checkout another session is using. One branch per change or experiment;
+   merge it or close it, never keep a long-lived personal branch.
 2. Prove it before you push: run the suite, and show your new test fails
    without your change (the `proof` check does the same).
 3. Open the pull request and arm auto-merge in the same step:

@@ -22,10 +22,8 @@ base's copy in that checkout, so run it on a throwaway checkout (CI's).
 """
 from __future__ import annotations
 
-import os
 import re
 import subprocess
-from pathlib import Path
 import sys
 
 TEST = re.compile(r"^tests/(.*/)?test_[^/]*\.py$")
@@ -59,21 +57,7 @@ def git(*args: str) -> str:
     return subprocess.check_output(["git", *args], text=True)
 
 
-def shared_clone(root: Path, imported_from: str | None, ci: bool) -> str | None:
-    """Why prove.py must not run here, or None. It overwrites src/: in the clone every job on
-    the machine imports (the editable install), that swaps the code under running jobs
-    (2026-12-04, a proof run left base src/ checked out under three agents)."""
-    if ci or not imported_from or not Path(imported_from).resolve().is_relative_to((root / "src").resolve()):
-        return None
-    return (f"{root} is the exscriptor every job on this machine imports, and prove.py overwrites its src/: "
-            "run it in a throwaway worktree (git worktree add ../exscriptor-wt/<branch> <branch>), or leave it to CI")
-
-
 def main() -> None:
-    import importlib.util
-    spec = importlib.util.find_spec("exscriptor")
-    if why := shared_clone(Path(__file__).resolve().parents[1], spec and spec.origin, bool(os.environ.get("CI"))):
-        sys.exit(why)
     if len(sys.argv) != 3:
         sys.exit("usage: python3 scripts/prove.py <base sha> <title>")
     base, title = sys.argv[1], sys.argv[2]

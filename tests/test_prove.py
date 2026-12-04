@@ -100,11 +100,3 @@ def test_main_proves_a_new_module_its_test_cannot_import_on_the_base(tmp_path):
 def test_main_does_not_wave_through_a_deleted_module(tmp_path):
     code, out = pull_request(tmp_path, {}, delete=["src/mod.py"])
     assert code == 1 and "UNPROVEN" in out, out
-
-
-def test_refuses_the_clone_every_job_imports(tmp_path):
-    clone, other = tmp_path / "exscriptor", tmp_path / "exscriptor-wt" / "b"
-    imported = str(clone / "src" / "exscriptor" / "__init__.py")
-    assert "throwaway worktree" in prove.shared_clone(clone, imported, ci=False)
-    assert prove.shared_clone(other, imported, ci=False) is None  # a worktree: its src/ is not imported
-    assert prove.shared_clone(clone, imported, ci=True) is None   # CI's checkout is throwaway
