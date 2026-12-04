@@ -182,3 +182,32 @@ def test_ocr_cache_is_shared_across_work_tmp_outputs(tmp_path):
     # A relative path: an absolute one may have a real `tmp` above it (the
     # system's /tmp on a CI runner), which the cache then rightly shares.
     assert shared.default_ocr_cache(Path('scratch/ocr.json')) == Path('scratch/.ocr-cache')
+
+
+def test_record_reads_writes_what_the_misreadings_gate_audits(tmp_path):
+    import json
+    import pytest
+    import typer
+    from exscriptor import preflight
+    w = tmp_path / "w"
+    (w / "pages").mkdir(parents=True)
+    (w / "tmp" / "crops").mkdir(parents=True)
+    (w / "pages" / "pg-012.jpg").write_bytes(b"leaf")
+    (w / "tmp" / "crops" / "pg-012-m01.png").write_bytes(b"crop")
+    sites = w / "tmp" / "sites.jsonl"
+    sites.write_text(json.dumps({"unit": "pg-012", "id": "m01", "a": "confessione",
+                                 "crop": str(w / "tmp" / "crops" / "pg-012-m01.png")}) + "\n")
+    prompt = w / "tmp" / "prompt.txt"
+    prompt.write_text("Transcribe this printed line exactly.")
+    answers = w / "tmp" / "a.tsv"
+    answers.write_text("m01\tconfeſſione\tde confeſſione facta\n")
+    for reader in ("subagent-1", "subagent-2"):
+        S.record_reads(w, sites_path=sites, answers=answers, reader=reader, prompt=prompt)
+    S.record_reads(w, sites_path=sites, answers=answers, reader="subagent-1", prompt=prompt)   # replaced, not doubled
+    rows = [json.loads(l) for l in (w / "qa-reports" / "blind-readings.jsonl").read_text().splitlines()]
+    assert len(rows) == 2 and rows[0]["crop"] == "tmp/crops/pg-012-m01.png"
+    assert preflight.durable_blind_readings(w) == {"confessione": [("subagent-2", "confeſſione"),
+                                                                   ("subagent-1", "confeſſione")]}
+    answers.write_text("m01\t\nm99\tfoo\n")                     # an empty answer and an unknown site
+    with pytest.raises(typer.Exit):
+        S.record_reads(w, sites_path=sites, answers=answers, reader="subagent-3", prompt=prompt)

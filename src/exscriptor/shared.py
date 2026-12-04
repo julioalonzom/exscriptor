@@ -634,6 +634,52 @@ def _fold(w: str) -> str:
     return re.sub(r"[^\w\s]", "", w).strip()
 
 
+def _sha(p: Path) -> str:
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+@app.command("record-reads")
+def record_reads(
+    work: Annotated[Path, typer.Argument(help="The work dir (crops must lie inside it)")],
+    sites_path: Annotated[Path, typer.Option("--sites", help="sites JSONL, as `crop` rewrote it")],
+    answers: Annotated[Path, typer.Option(help="the reader's answers: id<TAB>word[<TAB>printed line[<TAB>confidence]]")],
+    reader: Annotated[str, typer.Option(help="a name per reader: two reads agree only from two names")],
+    prompt: Annotated[Path, typer.Option(help="the exact prompt the reader was given (it names neither form)")],
+) -> None:
+    """Record a vision reader's blind reads in ``<work>/qa-reports/blind-readings.jsonl``,
+    the durable form the misreadings gate audits: each read bound to its crop, page and
+    prompt by hash. A reader that is not ``gemini_sites`` (a subagent, a person) writes its
+    answers as a TSV; a site without a crop inside the work dir, or an empty answer, is
+    refused, never guessed. Rows already there for the same (site, reader) are replaced."""
+    work = work.resolve()
+    sites = {r["id"]: r for r in _load_jsonl(sites_path)}
+    out, refused = [], []
+    for line in answers.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        sid, word, printed, conf = (line.split("\t") + ["", "", "", ""])[:4]
+        site, word = sites.get(sid.strip()), word.strip()
+        crop = Path(site["crop"]).resolve() if site and site.get("crop") else None
+        page = Path(site.get("page") or work / "pages" / f"{site['unit']}.jpg") if site else None
+        if not site or not word or not crop or not crop.is_file() or not crop.is_relative_to(work) \
+                or not page.is_file():
+            refused.append(sid.strip() or line)
+            continue
+        out.append({"id": sid.strip(), "unit": site["unit"], "edition": site["a"], "word": word,
+                    "reader": reader, "found": True, "confidence": conf.strip() or "high",
+                    "printed_line": printed.strip() or word, "crop": str(crop.relative_to(work)),
+                    "crop_sha256": _sha(crop), "page_sha256": _sha(page), "prompt_sha256": _sha(prompt)})
+    dest = work / "qa-reports" / "blind-readings.jsonl"
+    keep = [r for r in (_load_jsonl(dest) if dest.exists() else [])
+            if (r.get("id"), r.get("reader")) not in {(n["id"], reader) for n in out}]
+    _write_jsonl(dest, keep + out)
+    typer.echo(f"recorded {len(out)} read(s) by {reader} -> {dest} ({len(keep) + len(out)} rows)")
+    if refused:
+        typer.echo(f"refused {len(refused)} (unknown site, empty answer, or no crop/page inside the work): "
+                   f"{', '.join(refused[:10])}")
+        raise typer.Exit(1)
+
+
 @app.command()
 def packets(
     sites_path: Annotated[Path, typer.Argument(help="sites JSONL with crops")],
