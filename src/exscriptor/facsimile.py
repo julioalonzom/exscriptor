@@ -410,7 +410,9 @@ def validate_rows(work: dict, *, language: str | None = None,
         if count > 1:
             errors.append(f"facsimile {path} has {count} pages at sequence {seq}")
 
-    missing_sha = [r.get("filename") for r in rows if not r.get("sha256")]
+    # An edit batch re-sets a live facsimile: a row with no hash names an image the Custos stored
+    # before (scans/<work>/<filename>), which the platform finds in its store or refuses at submit.
+    missing_sha = [] if mode == "edit" else [r.get("filename") for r in rows if not r.get("sha256")]
     if require_sha256 and missing_sha:
         sample = ", ".join(str(f) for f in dict.fromkeys(missing_sha) if f)[:120]
         errors.append(
