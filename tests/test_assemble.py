@@ -373,6 +373,11 @@ def test_renumber_footnotes_one_pass():
         "a^[1. x] b^[2. Editor's note: y] c^[3. z]"
 
 
+def test_a_note_that_is_only_a_numeral_keeps_it():
+    # « Isaiae liii^[12.] » is verse 12, not a serial: Leonine XI went live with verse 8.
+    assert asm.renumber_footnotes("a^[7. x] Isaiae liii^[12.] b^[5. y]") == "a^[1. x] Isaiae liii^[12.] b^[2. y]"
+
+
 def write(tmp_path, n, body):
     (tmp_path / f"p{n:03d}.md").write_text(body, encoding="utf-8")
 
@@ -1125,3 +1130,12 @@ def test_a_seam_waived_for_preflight_is_waived_for_the_assembler(tmp_path, capsy
     assert asm._waive_seams([err, "other"], w) == ["other"]
     # a title line removed above it shifts the block: the waiver still holds
     assert asm._waive_seams([err.replace("block 9", "block 8")], w) == []
+
+
+def test_a_margin_note_keeps_its_leading_numeral(tmp_path):
+    write(tmp_path, 1, "**QUAESTIO I.**\n\n**De Deo.**\n\nUt Isaiae liii^[⟦M⟧ 12. Cf. infra.] dicitur^[3. Nota.] et finis.\n")
+    (tmp_path / "s.json").write_text(json.dumps(STRUCTURE))
+    r = CliRunner().invoke(asm.app, ["--pages", str(tmp_path / "p{n:03d}.md"), "--structure",
+                                     str(tmp_path / "s.json"), "--out-dir", str(tmp_path / "out"), "--range", "1-1"])
+    assert r.exit_code == 0, r.output
+    assert "liii^[12. Cf. infra.] dicitur^[1. Nota.]" in (tmp_path / "out/q1.md").read_text()

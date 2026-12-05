@@ -143,7 +143,9 @@ NOTES_COMMENT = re.compile(rf"<!--\s*(?:{'|'.join(check_markers.COMMENT_KEYS)}):
 ANY_COMMENT = re.compile(r"<!--.*?-->", re.S)
 JOINS = re.compile(r"joins-next:\s*(hyphen|space|para)\b")
 JOINS_ANY = re.compile(r"joins-next:\s*(\S+)")
-FN_ANY = re.compile(r"\^\[(?:\d+\.\s*(?:Editor's note:\s)?|Editor's note:\s)")
+# A note's serial: « ^[7. ». A note that is only a numeral (« Isaiae liii^[12.] », a verse)
+# has no serial to replace; renumbering it would print verse 8 for 12 (Leonine XI, live).
+FN_ANY = re.compile(r"\^\[(?:\d+\.(?!\s*\])\s*(?:Editor's note:\s)?|Editor's note:\s)")
 TERMINAL = re.compile(r"[.!?…]\s*['\"”’»)\]*_]*\s*$")
 LIST_MARK = re.compile(r"[*_]*[a-zα-ωά-ώ]\)[*_]*\s")
 RESIDUE = {
@@ -909,10 +911,12 @@ def assemble(pages: list[Page], *, structure: dict | None = None, zones: tuple[s
             body = publish_rubrics(body)
         except AssemblyError as exc:
             errors.append(f"{key}: {exc}")
-        body = re.sub(r"\^\[" + MARGINAL + r"\s*", "^[", body)
+        # Renumber while a marginal note still carries its mark: a margin note is never a
+        # numbered footnote, and its leading numeral (« ^[⟦M⟧ 12. Cf. …] ») is the citation's.
         body = renumber_footnotes(body, numbered_author_notes=numbered_author_notes, start=note_count)
         note_count += len(FN_ANY.findall(body)) if numbered_author_notes else len(
             re.findall(r"\^\[\d+\. Editor's note: ", body))
+        body = re.sub(r"\^\[" + MARGINAL + r"\s*", "^[", body)
         sections[key] = body
         if key in non_prose:
             report.append(f"{key}: declared non-prose; no sentence-terminal stop required")
