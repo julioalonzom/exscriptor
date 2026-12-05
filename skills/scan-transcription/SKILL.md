@@ -142,18 +142,41 @@ stall is fixed with fewer agents, backoff and skip-if-exists.
   (`../README.md`, "Money"). A key in the environment is not
   authorization, and neither is a funded balance or the size of the run.
   `exscriptor.gemini_batch_run` submits only with an explicit `--model`. If credits run out mid-run, stop and report.
-- **The OCR layer** is always the independent witness (QA's coverage and
-  omission screens). On a modern print with a clean layer it can be the
-  reader, with the same text-only cleanup (`references/lessons.md`, "The
-  OCR-only workflow"), or a collation witness for a fine-tuned small page
-  reader. On an early-modern print read by a strong full-page vision model,
-  do not run full-text OCR collation: early-modern OCR layers carry heavy
-  long-s and ligature noise that inflates false sites and degrades accuracy;
-  use `exscriptor.page_gate check` and `exscriptor.omission` instead.
+### One read per page; the OCR layer is not a witness by default
 
-The two readers of a page are independent: different vendors or
-architectures. Two readers of one family, or a run guided by its own
-earlier draft, share their errors.
+Measured, not assumed (the end-to-end benchmark of 2026-11-23: five
+scan-verified slices, 14,153 words, old print, modern print and the
+two-zone Leonine). Against one high-resolution vision read of each page
+followed by the deterministic screens:
+
+- full-text OCR collation with vision reads of its sites cost 2.7-3.7x
+  more and matched or lost accuracy (95% of its sites escalated anyway);
+- a second full read, adjudicating the disagreements, was the most
+  expensive arm and the least accurate (two diplomatic reads disagree
+  constantly on trivia);
+- a reader asked to normalize directly made 57-66 u/v errors where
+  diplomatic + `expand` made 1;
+- `medium` resolution saved ~5% and lost accuracy everywhere.
+
+So the route is: one diplomatic read per page at high resolution, then
+`page_gate`, `expand` (`pending.tsv`, `long-s.tsv`), `lexicon oov`,
+`seams` and `preflight`. A page that fails several screens is read again
+whole, not patched. On 2026-12-05 the OCR omission screen was run on two
+vision-read works: its flags were nearly all OCR noise.
+
+The OCR layer earns a place in three cases only:
+
+- on a modern print with a clean layer it may be **the reader**, with a
+  text-only cleanup (`references/lessons.md`, "The OCR-only workflow");
+- a reader that can skip a column (a fine-tuned small model such as
+  lector) is checked for omissions against it (`exscriptor.omission`);
+- a **free, zero-noise witness** (a hand-keyed text of the same edition,
+  such as Corpus Thomisticum for the Leonine St Thomas) is collated.
+
+Reopen this only with a new benchmark run, never on intuition. Where a
+page does get a second reader, the two must be independent (different
+vendors or architectures): two readers of one family, or a run guided by
+its own earlier draft, share their errors.
 
 Before dispatching a vision reader, run `pdffonts`. Real font names (not a
 single synthetic `GlyphLessFont`) mean italics and bold are exact data in

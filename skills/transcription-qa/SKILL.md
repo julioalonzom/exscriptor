@@ -173,7 +173,10 @@ pages (`diplomatic/`; a legacy modern work without `page_files`:
       heading that skips the TOC and a split that does not round-trip. A
       page whose words are all right and all in the wrong zone passes every
       accuracy screen.
-   2. **Omission against the OCR witness**: `exscriptor.omission` (runs of
+   2. **Omission against the OCR witness**, only where the reader can
+      skip a column or the OCR is the reader (`scan-transcription`, "One
+      read per page"; on a vision read its flags are OCR noise):
+      `exscriptor.omission` (runs of
       consecutive witness words the page lacks, lexicon-filtered against
       OCR noise). `exscriptor.coverage` scores recall and precision, but on
       a work with footnotes the house's conventions (no running head; notes
@@ -183,7 +186,9 @@ pages (`diplomatic/`; a legacy modern work without `page_files`:
       Recall falls when a column chunk is omitted, precision when text is
       invented at a seam; calibrate the threshold on pages you adjudicated
       by hand.
-   3. **Second reading, diffed**, where the route has two readers:
+   3. **Second reading, diffed**, only where the route has two readers,
+      which is not the default (a second full read measured worse and
+      dearer):
       adjudicate only the disagreements, letting the OCR layer settle what
       it can first. Each disagreement is a site made with
       `exscriptor.shared witness-sites` and read blind on its own line:
