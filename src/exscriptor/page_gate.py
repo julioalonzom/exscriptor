@@ -250,10 +250,43 @@ def split_words(text: str, vocab: set) -> list[str]:
     return out
 
 
+# What a print's margins hold, declared at scouting in work.json ``margins``: "none", or the kinds
+# present. The page-file contract fixes each kind's treatment: a rubric (a whole-paragraph summary,
+# ``^[⟦M⟧⟦R⟧ …]``) is published as the paragraph's italic run-in opener; a note (a local label, a
+# citation, a gloss, ``^[⟦M⟧ …]``) stays a note at its anchor; a numeral becomes ``**N.**``.
+MARGIN_KINDS = {"rubric", "note", "numeral"}
+
+
+def margin_spec(work: dict) -> str | set:
+    """work.json's ``margins``, refused when scouting has not decided it."""
+    spec = work.get("margins")
+    if spec == "none" or (isinstance(spec, list) and spec and set(spec) <= MARGIN_KINDS):
+        return spec if spec == "none" else set(spec)
+    raise typer.BadParameter(
+        f"work.json margins is {spec!r}: scouting declares what the print's margins hold, "
+        f'"none" or a list of {sorted(MARGIN_KINDS)} (reconnaissance §4)')
+
+
+def margin_issues(text: str, spec: str | set) -> list[str]:
+    tags, rubrics = text.count("⟦M⟧"), text.count("⟦R⟧")
+    m = re.search(r"<!-- notes:.*?\bmargins:\s*(\d+)", text, re.S)
+    if spec == "none":
+        return [f"{tags} marginal notes ⟦M⟧, but work.json declares the print has no margins"] if tags else []
+    if not m:
+        return ["the final comment has no « margins: N » (the number of printed marginal items, 0 if none)"]
+    out = []
+    if int(m[1]) != tags:
+        out.append(f"the final comment says margins: {m[1]}, the page has {tags} ⟦M⟧: "
+                   "one ⟦M⟧ per printed marginal item, none dropped or doubled")
+    if rubrics and "rubric" not in spec:
+        out.append(f"{rubrics} rubric ⟦R⟧, but work.json margins has no rubric: write them as ^[⟦M⟧ …]")
+    return out
+
+
 def check(text: str, ocr_words: int | None = None, vocab: set | None = None,
-          title_after: str | None = None) -> list[str]:
+          title_after: str | None = None, margins: str | set | None = None) -> list[str]:
     """The problems of one reading (after ``repair``); [] when it passes."""
-    problems = []
+    problems = margin_issues(text, margins) if margins else []
     if "```" in text:
         problems.append("code fence in the reading")
     if not re.search(r"<!-- notes:.*-->\s*\Z", text, re.S):
@@ -322,6 +355,7 @@ def check_cmd(work: Path,
               title_after: Annotated[str, typer.Option(help="Regex of heading lines whose title follows as one bold line")] = "",
               lexicon: Annotated[Path, typer.Option(help="Corpus lexicon JSON, for words split at a line end")] = None):
     w = _work(work)
+    margins = margin_spec(w)
     pdf = work / w["source_pdf"] if w.get("source_pdf") else None
     offset = int(w.get("pages", {}).get("pdf_offset", 0))
     pf = work / w.get("page_files", {}).get("dir", "diplomatic")
@@ -347,7 +381,7 @@ def check_cmd(work: Path,
         if prev_text:
             text, dup_catch = strip_duplicate_catchword(prev_text, text)
         ocr_n = ocr_word_count(pdf, p + offset) if pdf and pdf.exists() else None
-        report[p] = check(text, ocr_n, vocab, title_after or None)
+        report[p] = check(text, ocr_n, vocab, title_after or None, margins)
         if promote and not report[p]:
             pf.mkdir(exist_ok=True)
             dest.write_text(text)

@@ -279,6 +279,7 @@ Done when `SCOUT.md` states the u/v practice with its sample and the era.
   "page_pattern": "pg-{n:03d}.md",
   "page_files": {"contract": "diplomatic-v1", "print": "old | modern", "dir": "diplomatic", "scans": "pages"},
   "uv": "normalize | as-printed",
+  "margins": "none | [\"rubric\", \"note\", \"numeral\"]",
   "reader": {"name": "<who reads the pages>"}
 }
 ```
@@ -288,6 +289,14 @@ Done when `SCOUT.md` states the u/v practice with its sample and the era.
   otherwise.
 - **`uv`** is `as-printed` when the print already follows the house rule
   (`expand --keep-uv`).
+- **`margins`** is decided here, on the sample pages with the image in hand
+  (§4): `"none"`, or the list of kinds the print's margins hold. A `rubric`
+  is a whole-paragraph summary, published as the paragraph's italic run-in
+  opener (as in Suárez's *Disputationes metaphysicae*); a `note` is a local
+  label, citation or gloss, kept as a note at its anchor; a `numeral` becomes
+  `**N.**`. No kind is ever omitted. `page_gate` refuses every page until
+  this is set, refuses a page whose `margins: N` differs from its `⟦M⟧`
+  count, and refuses `⟦R⟧` on a print declared without rubrics.
 - **`page_files`** puts the work on the shared pipeline: diplomatic → `expand`
   → `edition/`.
 - **`reader`** is chosen on two or three sample pages, each read by the
