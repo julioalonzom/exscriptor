@@ -188,20 +188,22 @@ Each of these was once a judgement call. Apply the rule; do not re-decide it.
    page before it in the reader. Prefaces, dedications, approbations and
    indexes that carry text stay. Preflight enforces both (`title-page`, and
    `facsimile`, which passes the gap a blank leaf leaves).
-11. **Latin glosses in a translation** (2026-12-05) are written
-   `English [*Latin*]`. A gloss goes where the Latin is a term of art
-   ("being by participation [*per participationem*]", "formal reason
-   [*ratio formalis*]"), or where it tells apart terms that one English word
-   renders ("being [*esse*]" against "being [*ens*]"). It never glosses
-   ordinary vocabulary ("teacher [*doctor*]", "beginners [*incipientes*]",
-   "unfitting [*inconveniens*]"), and it never repeats the English word
-   ("species [*species*]"). A word italicized as the term under discussion
-   may carry its Latin. A translation prompt states this rule, not
-   "gloss the technical terms": the Gemini English of the Prima Pars,
-   prompted that way, glossed ordinary words 466 times. Preflight's `gloss`
-   gate refuses ordinary and repeated glosses (`exscriptor.gloss`, whose
-   list grows with each new case). `exscriptor.gloss.trim` removes them and
-   leaves the English as it is.
+11. **Latin glosses in a translation** (Julio, 2026-12-05) are written
+   `English [*Latin*]`, and only where the Latin matters for following the
+   argument: the argument turns on the term itself ("being by participation
+   [*per participationem*]", "formal reason [*ratio formalis*]"), or one
+   English word renders Latin terms the argument distinguishes ("being
+   [*esse*]" against "being [*ens*]"). Being technical is not enough: where
+   the English already says it, the Latin adds nothing ("virtue [*virtus*]",
+   "soul [*anima*]"). Never gloss ordinary vocabulary ("teacher [*doctor*]",
+   "beginners [*incipientes*]") or repeat the English word ("species
+   [*species*]"). A translation prompt states this rule. "Gloss the
+   technical terms" made the Gemini English of the Prima Pars gloss 9,653
+   times, 466 of them for ordinary words; the stated rule cut a heavy
+   article from 47 glosses to 5. Preflight's `gloss` gate refuses ordinary
+   and repeated glosses (`exscriptor.gloss`, whose list grows with each new
+   case). Whether a term matters to the argument is the translator's
+   judgment, and no gate checks it.
 
 ## Defect tolerance: fix, don't bounce
 
