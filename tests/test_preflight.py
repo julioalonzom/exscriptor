@@ -971,7 +971,12 @@ def test_a_page_that_skipped_a_column_is_refused(tmp_path):
     (d / "pg-060.md").write_text(col1)
     found = pf.gate_omission(tmp_path)
     assert len(found) == 1 and found[0].startswith("pg-060: 12 consecutive words")
-    (tmp_path / "work.json").write_text(json.dumps({"page_files": {"print": "old"}}))  # no witness declared
+    # no witness declared: refused, not skipped (25 of 27 works never ran this gate)
+    (tmp_path / "work.json").write_text(json.dumps({"page_files": {"print": "old"}}))
+    assert "declares no OCR witness" in pf.gate_omission(tmp_path)[0]
+    (tmp_path / "work.json").write_text(json.dumps({"page_files": {"print": "old"}, "witness": {"none": "no scan"}}))
+    assert pf.gate_omission(tmp_path) == []
+    (tmp_path / "work.json").write_text(json.dumps({"mode": "create"}))  # a legacy work: no page files
     assert pf.gate_omission(tmp_path) == []
 
 

@@ -15,6 +15,9 @@
   "print": "old",
   "dir": "diplomatic"
  },
+ "witness": {
+  "none": "a test fixture: no page images, so no OCR layer"
+ },
  "uv": "normalize",
  "manifest": {
   "batch_slug": "sample-v1",
