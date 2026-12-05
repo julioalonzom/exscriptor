@@ -191,7 +191,7 @@ def _note_end_ok(body: str) -> bool:
     A body ending in a comma, a conjunction or a lowercase Latin word was
     cut in half: the rest of the note was parsed as body text."""
     strip = body.strip()
-    strip = re.sub(r"[\*\_»\"'’”\)\]]+$", "", strip).rstrip()
+    strip = re.sub(r"[\*\_»\"'’”“„‘‚‹\)\]]+$", "", strip).rstrip()  # German closes with “
     if not strip:
         return True
     if _TERMINAL.search(strip) or strip.endswith(":") or strip.endswith(";"):
@@ -262,22 +262,34 @@ def _attribution_line(prev: str, b: str) -> bool:
             and len(b.split()) <= 6 and b.endswith("."))
 
 
-def seam_violations(text: str, *, has_children: bool = False):
+# Greek editions do not capitalize a sentence's first word, and Greek ends a
+# question with « ; » (U+003B or U+037E) and pauses with « · »: the lower-case
+# tests do not apply, and those marks end a block (live audit 2026-12-05:
+# 1,588 of 3,635 LOWER-START findings were Greek, all legitimate).
+_GREEK_END = re.compile(r"[;;··][\s'\"”’»)\]*_]*$")
+# A blockquote that continues the sentence before it (« …inquit, » then
+# « > nemo promittat… »): the « > » carries the boundary, as « « » does.
+_BLOCKQUOTE = re.compile(r"^\s*>")
+
+
+def seam_violations(text: str, *, has_children: bool = False, language: str = ""):
     blocks = [x.strip() for x in text.split("\n\n")
               if x.strip() and not x.strip().startswith("^[")]
+    greek = language.startswith("grc")
     out = []
     for i, b in enumerate(blocks):
         if not b or _LIST.match(b) or _heading(b) or _markdown_table(b) or _NOTE_DEF.match(b):
             continue
         # 1) lower-start
         fl = _first_letter(b)
-        if fl and fl.islower() and not _ELLIPSIS.match(b) and not _QUOTE_OPEN.match(b) \
+        if fl and fl.islower() and not greek and not _ELLIPSIS.match(b) and not _QUOTE_OPEN.match(b) \
                 and not _TERM_OPEN.match(b) and not _CITE_OPEN.match(b) \
+                and not (_BLOCKQUOTE.match(b) and i and not _nterm(blocks[i - 1])) \
                 and not _attribution_line(blocks[i - 1] if i else "", b):
             out.append((i, "LOWER-START", b[:80]))
             continue
         # 2) pair-seam: this block doesn't end with a terminal, next starts lowercase
-        if i + 1 < len(blocks) and not _nterm(b):
+        if i + 1 < len(blocks) and not _nterm(b) and not (greek and _GREEK_END.search(b)):
             nxt = blocks[i + 1]
             nfl = _first_letter(nxt) if nxt else ""
             if _markdown_table(nxt):
@@ -286,7 +298,8 @@ def seam_violations(text: str, *, has_children: bool = False):
             if nxt and not _heading(nxt) and _HANGING.search(_FN.sub("", b).strip() or b):
                 out.append((i, "PAIR-SEAM", f"{b[-40:]} || {nxt[:40]}"))
                 continue
-            if nxt and nfl and nfl.islower() and not _ELLIPSIS.match(nxt) \
+            if nxt and nfl and nfl.islower() and not greek and not _ELLIPSIS.match(nxt) \
+                    and not _BLOCKQUOTE.match(nxt) \
                     and not _LIST.match(nxt) and not _heading(nxt) and not _markdown_table(nxt) \
                     and not _QUOTE_OPEN.match(nxt) and not _TERM_OPEN.match(nxt) and not _CITE_OPEN.match(nxt):
                 out.append((i, "PAIR-SEAM", f"{b[-40:]} || {nxt[:40]}"))
@@ -301,7 +314,7 @@ def seam_violations(text: str, *, has_children: bool = False):
             if strip.endswith("-"):
                 out.append((len(blocks) - 1, "TAIL-TERMINAL",
                             f"ends with hyphen: {strip[-60:]}"))
-            elif not _TERMINAL.search(strip) and not (has_children and re.search(r"[:,][\"'”’»\)\]]*$", strip)):
+            elif not _TERMINAL.search(strip) and not (greek and _GREEK_END.search(strip)) and not (has_children and re.search(r"[:,][\"'”’»\)\]]*$", strip)):
                 out.append((len(blocks) - 1, "TAIL-TERMINAL",
                             f"no sentence-terminal: {strip[-60:]}"))
     return out

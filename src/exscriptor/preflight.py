@@ -109,7 +109,7 @@ from typing_extensions import Annotated
 from exscriptor import alignment, facsimile, house, ledger, lexicon, release, seams, spotcheck, validate, work_series
 from exscriptor.expand import DROP_CAP_SMALL
 from exscriptor.check_markers import NOTE_CUT, note_defects
-from exscriptor.orthography_screen import failing, manifest_units, read_allow_file, screen_text
+from exscriptor.orthography_screen import drop_editorial_notes, failing, manifest_units, read_allow_file, screen_text
 
 # XXX is also the numeral 30, and a citation marks it as one: after an
 # abbreviation or a title (« qu. XXX », « *Prov.* XXX »), after a numbered
@@ -125,7 +125,7 @@ _NUMBERED = ("chapter", "chapters", "question", "questions", "cuestión", "cuest
 XXX_PLACEHOLDER = (
     "".join(f"(?<!(?i:{re.escape(w)}) )" for w in _NUMBERED)
     + r"(?<![IVXLCDM] et )"  # a numeral joined by "et" (« disput. XXIX et XXX »)
-    + r"(?<![.*,] )\bXXX\b(?![.,;:)\]^])"
+    + r"(?<![.*,] )(?<!\bin )\bXXX\b(?![.,;:)\]^])(?!\s*\*)"  # « in XXX *Moral.* »: a book
     + r"(?!\s+(?:and|et|y|e|ac|atque|vel|or|o)\s+[IVXLCDM]+\b)(?!\s+Distinc)"
 )
 # An asterisk after a space that opens nothing: an emptied italic (« ** »,
@@ -196,7 +196,8 @@ FOOTNOTE = re.compile(r"\^\[")
 # The one note allowed in one language only (schola-translate, "Footnotes"):
 # parity counts the print's apparatus, not the editor's. Editor's notes are
 # translated (house style), so a translation's note counts as one too.
-EDITORIAL = re.compile(r"\^\[(?:Editor(?:'|’)s note|Editorial note|Nota del editor|Nota editorial)")
+EDITORIAL = re.compile(r"\^\[(?:Editor(?:'|’)s note|Editorial note|Nota del editor|Nota editorial|"
+                       r"Translator(?:'|’)s note|Nota del traductor)")
 LINK = re.compile(r"(?<!\^)\[\[")  # « ^[[haec …] » is a note opening on a bracket
 
 
@@ -261,6 +262,9 @@ def gate_residue(manifest) -> list[str]:
             checks = {**RESIDUE, **LATIN_ONLY} if lang == "la" else RESIDUE
             for label, rx in checks.items():
                 text = FENCE.sub("", content) if label == "double space" else content  # a diagram aligns with spaces
+                if label in LATIN_ONLY:
+                    # an Editor's note quotes the misread on purpose (« the print reads *praeAictum* »)
+                    text = drop_editorial_notes(text)
                 n = len(rx.findall(text))
                 if n:
                     m = rx.search(text)
@@ -453,7 +457,8 @@ def gate_seams(manifest, sources: list[dict] = ()) -> list[str]:
 def _seam_findings(key: str, lang: str, content: str, *, has_children: bool = False) -> list[str]:
     return (
         [f"{key} [{lang}] block {idx + 1}: {kind}: {snip[:90]!r}"
-         for idx, kind, snip in seams.seam_violations(content, has_children=has_children)]
+         for idx, kind, snip in seams.seam_violations(content, has_children=has_children,
+                                                     language=lang.split(",")[0])]
         + [f"{key} [{lang}] block {idx + 1}: {kind}: {snip[:90]!r}"
            for idx, kind, snip in seams.note_violations(content)]
     )
@@ -466,6 +471,8 @@ def parity(langs: dict[str, str]) -> list[str]:
                            ("footnotes", lambda c: len(FOOTNOTE.findall(c)) - len(EDITORIAL.findall(c))),
                            ("links", lambda c: len(LINK.findall(c)))):
         counts = {lang: measure(c) for lang, c in langs.items()}
+        if label == "blocks" and (any(l.startswith("grc") for l in counts) or 1 in counts.values()):
+            continue  # a Greek text or a source set as one block has its own paragraphs (2026-12-05)
         if len(set(counts.values())) > 1:
             out.append(f"{label} differ: " + ", ".join(f"{l}={n}" for l, n in sorted(counts.items())))
     return out
@@ -650,13 +657,19 @@ def duplicate_pages(work_dir: Path, *, min_words: int = 40, threshold: float = 0
     return out
 
 
+# Blocks the print itself repeats (live audit 2026-12-05, 18 of 19 duplicate findings):
+# the *Parallela* list under each article, a short « Sed contra est » citing the same
+# verse, a one-line bold heading.
+PRINTED_REPEAT = re.compile(r"^\s*(?:\*Parallela:|\*\*Sed contra est\*\*.{0,200}$|\*\*[^*\n]{1,116}\*\*\s*$)", re.S)
+
+
 def gate_duplicates(manifest) -> list[str]:
     seen: dict[tuple[str, str], str] = {}
     out = []
     for key, lang, content in ledger.manifest_texts(manifest):
         for i, block in enumerate(alignment.blocks(content)):
             w = words(block)
-            if len(w) < DUPLICATE_MIN_WORDS:
+            if len(w) < DUPLICATE_MIN_WORDS or PRINTED_REPEAT.match(block):
                 continue
             k = (lang, " ".join(w))
             if k in seen:

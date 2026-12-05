@@ -58,7 +58,7 @@ URL_RE = re.compile(r"https?://\S+")
 HTML_ENTITY_RE = re.compile(r"&(?:#\d+|#x[0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]+);")
 WORD_RE = re.compile(r"[^\W\d_]+")
 MARKUP_RE = re.compile(r"[*_`]+")
-ROMAN_RE = re.compile(r"^[IVXLCDM]+$")
+ROMAN_RE = re.compile(r"^[IVXLCDM]+[⁰¹²³⁴⁵⁶⁷⁸⁹]*$")  # « IV³⁰ »: a chapter and its verse
 
 TIRONIAN_ET = "⁊"
 E_CAUDATA = "ęĘ"
