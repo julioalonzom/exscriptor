@@ -93,6 +93,7 @@ QUE_MARK = re.compile(r"(?<=[^\W\d_])q[;3ꝫ](?![\d])")
 DROP_CAP_SMALL = re.compile(r"(?m)^((?:\^\[[^\]\n]*\])?[ \t]*\*{0,2})(?![IVXLCDM]+(?:a|ae|æ|us|um|o)?\b|SS|DD)"
                             # after the paragraph's margin note too; a word all in capitals (« UTINAM »,
                             # « DE ») is the print's opening style, kept
+                            r"(?!(?:AE|OE)[a-zæœſ])"  # « AEgyptiis »: a digraph, the orthography screen's
                             r"([A-Z])([A-ZÆŒ][a-zæœſ]+)")
 LIGATURES = {"æ": "ae", "œ": "oe", "Æ": "Ae", "Œ": "Oe"}
 COMMENT = re.compile(r"<!--.*?-->", re.S)

@@ -1,4 +1,5 @@
 import json
+import re
 
 import pytest
 
@@ -1584,3 +1585,42 @@ def test_scripts_a_work_dir_does_not_name_are_findings(tmp_path):
     (tmp_path / "work.json").write_text(json.dumps({"structure_builder": "build_structure.py",
                                                      "scripts": {"edition_rules.py": "the print's ligatures; expand"}}))
     assert [f.split(":")[0] for f in gate_scripts(tmp_path)] == ["fix_pages.py"]
+
+
+def test_measured_false_alarms_are_exempt():
+    """Live audit 2026-12-05 (precision.md): each pattern was judged legitimate on the live text."""
+    from exscriptor import seams
+    # Greek opens sentences in lower case and ends a question with « ; »
+    grc = "ἦ γάρ;\n\nκαὶ μάλα, ἔφη."
+    assert seams.seam_violations(grc, language="grc") == []
+    assert seams.seam_violations(grc, language="la")  # the Latin test is unchanged
+    # a blockquote continuing the sentence before it
+    assert seams.seam_violations("Sic enim inquit,\n\n> nemo promittat quod non habet.") == []
+    # a note closed with a German quotation mark
+    assert seams.note_violations("Text.^[Vgl. „Die Kirche.“]") == []
+    # the print's own repeats: a Parallela list, a one-line bold heading
+    rep = "*Parallela: I Sent., dist. 3, q. 1, a. 1; De Ver., q. 10, a. 7; Cont. Gent. III, 47; De Pot., q. 9, a. 9.*"
+    m = {"works": [{"slug": "w", "sections": [
+        {"section_key": f"a{i}", "texts": [{"language": "la", "content": f"Articulus {i}.\n\n{rep}"}]} for i in (1, 2)]}]}
+    assert pf.gate_duplicates(m) == []
+    # a Greek text or a one-block source has its own paragraphs; notes by the translator are not the print's
+    assert pf.parity({"grc": "α.\n\nβ.", "en": "A."}) == []
+    assert pf.parity({"la": "Unum.", "en": "One.\n\nTwo."}) == []
+    assert pf.parity({"la": "Verba.", "en": "Words.^[Translator's note: a gloss.]"}) == []
+    # « in XXX Moral. »: a book number, not a placeholder
+    assert not re.search(pf.XXX_PLACEHOLDER, "Gregorius in XXX *Moral.* docet.")
+    # an Editor's note quotes the misread on purpose
+    ed = {"works": [{"slug": "w", "sections": [{"section_key": "s", "texts": [{"language": "la",
+          "content": "Verbum praedictum.^[Editor's note: the print reads *praeAictum*; read *praedictum*.]"}]}]}]}
+    assert not any("capital inside a word" in f for f in pf.gate_residue(ed))
+
+
+def test_the_digraph_ae_is_not_a_drop_cap():
+    from exscriptor.expand import DROP_CAP_SMALL
+    assert not DROP_CAP_SMALL.search("AEgyptiis datum est.")
+    assert DROP_CAP_SMALL.search("DIco primo.")
+
+
+def test_a_roman_chapter_with_its_verse_is_a_numeral():
+    from exscriptor.orthography_screen import ROMAN_RE
+    assert ROMAN_RE.match("IV³⁰")
