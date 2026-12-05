@@ -80,6 +80,11 @@ Rules 1–6 apply handbook **§latin-orthography**, 7 **§punctuation**, 9
      before translation, so translators read the revised Latin
      (`transcription-qa`, "The punctuation pass").
    - A work already live keeps its print's punctuation until it is reopened.
+   - **A modern critical edition (the Leonine) keeps its editors' punctuation
+     and capitals**, reopened or not: they are part of the text the edition
+     establishes. No `punctuation.tsv` rows; only the mechanical stop spacing
+     runs. The closed list is for early prints, whose punctuation is the
+     printer's (2026-11-22).
 8. **Greek/Hebrew** preserved as-is; no Latin rule touches them.
 9. **Quotation marks in a translation.** Translators write the target
    language's marks (English “…” with ‘…’ inside; Spanish « »).
@@ -204,6 +209,22 @@ Each of these was once a judgement call. Apply the rule; do not re-decide it.
    and repeated glosses (`exscriptor.gloss`, whose list grows with each new
    case). Whether a term matters to the argument is the translator's
    judgment, and no gate checks it.
+12. **No word enters the lexicon unchecked** (2026-12-03, revised 2026-12-04).
+   The `misreadings` and `long-s-swap` gates trust the corpus lexicon. A form
+   admitted there silences the screen that would have caught the same misread
+   in the next work: the defect outlives the work that introduced it. Two
+   guards:
+   - **Spread.** The screens trust only forms that two independent units
+     attest (`exscriptor.lexicon.SCREEN_SPREAD`; `build --unit` makes a
+     series one unit).
+   - **The reject list**: every form a lexicon audit judged a misread. One
+     reader repeats its misreads across series (`digit` for *dicit*), so
+     spread alone does not stop them. Every rebuild passes `--reject
+     <rejects>.tsv`. A form leaves the list only by a new audit verdict.
+
+   Billuart t4 offers the caution: of 32 forms the screen flagged, **14 were
+   defects** (`constituun-…tur`, `poftea`, `petii` for *pretii*, `fuperius`,
+   `haerefis`, `Idu-mæus`, `quoſis`, `ſunta`, `proindeqne`).
 
 ## Defect tolerance: fix, don't bounce
 
@@ -268,6 +289,14 @@ are copied verbatim.
      meaning (`⁊` → *et*). A table expansion that yields a word the lexicon
      has never seen goes to step 3 instead (`ꝓcisam` → *procisam* is the
      wrong p-mark).
+   - a drop cap read with the small capital the print sets after it
+     (`DIco`, `QUæritur`) → one word, `Dico`. A word wholly in capitals at
+     the opening (`UTINAM`) is the print's style and stays (2026-12-04).
+   - a run of spaces inside a line → one space.
+
+   `page_gate` sets the ordinal as `º` in the page file. A superscript o,
+   a zero or a degree sign after a figure (`2⁰.`, `2ᵒ.`, `2°.`) are all the
+   print's `º`; the letter o is not (`lib. 1o.` may be 10).
 
    - the corpus spelling map (rule 6) and the stop spacing (rule 7), from
      `exscriptor.house`, applied last.
@@ -367,8 +396,9 @@ Two steps stay with the agent:
   superseded, rejected and pre-fix version, and one misread staged once
   (Soto's `Resutatio`) then passes every later work's gates. Fetch the
   published texts through the public API (`api.md`), then `python3 -m
-  exscriptor.lexicon build '<live texts>' --exclude '<work>/*' --out
-  <lexicon>.json`. The lexicon records its sources: `oov` and
+  exscriptor.lexicon build '<live texts>' --exclude '<work>/*' --unit
+  '<series regex>' --reject <rejects>.tsv --out <lexicon>.json` (`--unit`
+  makes the volumes of a series one unit; rule 12). The lexicon records its sources: `oov` and
   preflight refuse one built from this work's files.
 - [ ] A distributed sample is collated against the cited edition's scan
   (`transcription-qa`, the critic's sample).
