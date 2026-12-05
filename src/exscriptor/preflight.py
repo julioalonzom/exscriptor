@@ -1944,6 +1944,58 @@ def _work_spot_check_config(work_dir: Path) -> tuple[bool, float]:
     return False, spotcheck.DEFAULT_MAX_WER
 
 
+# The ratchet. An edit batch answers for the defects it adds, never for those it finds
+# (the review page's own rule, screen_batch). Each put_text names the live text it
+# replaces (expected_text_id); preflight reads that very version, runs the same text
+# gates over it, and a finding the live text already had is pre-existing: reported,
+# counted in the live debt, but not the batch's to carry. Without the live text
+# (offline, a text since replaced) the whole section answers, as before.
+RATCHET = ("residue", "orthography", "spelling", "quotes", "seams", "parity", "duplicates")
+
+
+def live_before(manifest: dict, api: str | None = None) -> dict[tuple[int, str], str]:
+    """{(section_id, language): content} of each live text a put_text replaces, while it is still current."""
+    import urllib.parse
+    from exscriptor import snapshot
+    api = api or snapshot.credential("SCHOLA_API_URL", required=False) or snapshot.API
+    out = {}
+    for w in manifest.get("works") or []:
+        ops = [o for o in w.get("operations") or [] if o.get("op") == "put_text" and o.get("expected_text_id")]
+        ids, current = sorted({o["section_id"] for o in ops}), {}
+        for i in range(0, len(ids), snapshot.PER_REQUEST):
+            q = urllib.parse.urlencode([("section_ids", x) for x in ids[i:i + snapshot.PER_REQUEST]])
+            path = f"/api/works/{urllib.parse.quote(str(w.get('slug')))}/sections/texts?{q}"
+            current.update({s["id"]: s.get("texts") or {} for s in snapshot.get(api, path)["sections"]})
+        for o in ops:
+            t = (current.get(o["section_id"]) or {}).get(o["language"]) or {}
+            if t.get("id") == o["expected_text_id"]:
+                out[(o["section_id"], o["language"])] = t["content"]
+    return out
+
+
+def before_manifest(manifest: dict, before: dict[tuple[int, str], str]) -> dict:
+    """The manifest as the live texts stand: only the put_texts whose live text was read,
+    holding that text (titles and other operations stay out, so none is excused)."""
+    m = {k: v for k, v in manifest.items() if k != "works"}
+    m["works"] = [{k: v for k, v in w.items() if k != "operations"} | {"operations": [
+        o | {"content": before[(o["section_id"], o["language"])]}
+        for o in w.get("operations") or []
+        if o.get("op") == "put_text" and (o.get("section_id"), o.get("language")) in before]}
+        for w in manifest.get("works") or []]
+    return m
+
+
+def _ratchet_key(gate: str, finding: str) -> tuple[str, int]:
+    """(key, count): a finding as the live text's matches it, without the context it
+    quotes (an edit beside it changes that). « 7 × uncertainty mark » is that kind 7
+    times: the batch may lower the count, never raise it."""
+    if gate == "seams":
+        return seams.waiver_key(finding), 1
+    f = re.sub(r" near '.*'$", "", finding, flags=re.S)
+    m = re.match(r"(.*?: )(\d+) × (.*)$", f, flags=re.S)
+    return (m[1] + m[3], int(m[2])) if m else (f, 1)
+
+
 def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         sources: list[Path] = (), ledgers: list[Path] = (), lexicon_path: Path | None = None,
         source_flow: list[Path] = (), source_language: str = "la",
@@ -2053,6 +2105,18 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         "server-validate": sv_findings,
         "ledger": gate_ledger(manifest, ledgers, ledger.read_layer(str(work_dir / "diplomatic" / "*.md"))),
     }
+    before, prior, ratchet_info = {}, {}, {}
+    if not offline and any(o.get("op") == "put_text" for w in works_list or [] for o in w.get("operations") or []):
+        try:
+            before = live_before(manifest)
+        except SystemExit as e:  # the platform unreadable: the whole section answers
+            ratchet_info = {"skipped": str(e)}
+    if before:
+        bm = before_manifest(manifest, before)
+        prior = {"residue": gate_residue(bm), "orthography": gate_orthography(bm, allow),
+                 "spelling": gate_spelling(bm, spelling, allow), "quotes": gate_quotes(bm),
+                 "seams": gate_seams(bm, src_docs), "parity": gate_parity(bm, src_docs),
+                 "duplicates": gate_duplicates(bm)}
     readings = site_readings(site_reading_files(work_dir))
     for form, words in durable_blind_readings(work_dir).items():
         readings.setdefault(form, []).extend(words)
@@ -2062,7 +2126,17 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
     for gate, items in findings.items():
         waived = []
         open_items = []
+        preexisting = []
+        left = Counter()
+        for f in prior.get(gate, []):
+            k, n = _ratchet_key(gate, f)
+            left[k] += n
         for item in items:
+            k, n = _ratchet_key(gate, item)
+            if n <= left[k]:
+                left[k] -= n
+                preexisting.append(item)
+                continue
             same = (lambda a, b: seams.waiver_key(a) == seams.waiver_key(b)) if gate == "seams" else str.__eq__
             w = next((w for w in waivers if w.get("gate") == gate and same(str(w.get("finding")), item)
                       and str(w.get("reason") or "").strip()
@@ -2070,7 +2144,8 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
                       and (gate != "misreadings" or misreading_waived(item.split(":")[0], w["reason"], readings)
                            or contextual_misreading_waived(item, w, manifest))), None)
             (waived.append({"finding": item, "reason": w["reason"]}) if w else open_items.append(item))
-        gates[gate] = {"passed": not open_items, "findings": open_items, "waived": waived}
+        gates[gate] = {"passed": not open_items, "findings": open_items, "waived": waived,
+                       **({"preexisting": preexisting} if preexisting else {})}
         if gate == "misreadings":
             refused = {f.split(":")[0]: readings[_plain(f.split(":")[0])] for f in open_items
                        if readings.get(_plain(f.split(":")[0]))}
@@ -2096,6 +2171,11 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
             if why_refused:
                 gates[gate]["waiver_refused"] = why_refused
     info = {"spelling-map": {"path": str(map_path), "sha": house.map_hash(map_path)}}
+    if before:
+        ratchet_info = {"live_texts": len(before),
+                        "preexisting": {g: len(v["preexisting"]) for g, v in gates.items() if v.get("preexisting")}}
+    if ratchet_info:
+        info["ratchet"] = ratchet_info
     if oov_info:
         info["oov"] = oov_info
     if spot_check_info:

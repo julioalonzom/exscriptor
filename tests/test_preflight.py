@@ -1584,3 +1584,38 @@ def test_scripts_a_work_dir_does_not_name_are_findings(tmp_path):
     (tmp_path / "work.json").write_text(json.dumps({"structure_builder": "build_structure.py",
                                                      "scripts": {"edition_rules.py": "the print's ligatures; expand"}}))
     assert [f.split(":")[0] for f in gate_scripts(tmp_path)] == ["fix_pages.py"]
+
+
+def test_an_edit_batch_answers_only_for_the_defects_it_adds(tmp_path, monkeypatch):
+    """Scotus Academicus V and VII (2026-12-04): fixing a misread in a section that
+    still held a ⟦…⟧ or a seam failed preflight, so 66 good fixes were held back."""
+    wd = tmp_path / "work"
+    (wd / "manifests").mkdir(parents=True)
+    live = "Primum ⟦?⟧ argumentum tacit hoc."
+    def edit(content):
+        return {"title": "X", "summary": "Corrections.", "works": [{"slug": "w", "import_mode": "edit",
+                "operations": [{"op": "put_text", "section_id": 12, "language": "la",
+                                "content": content, "expected_text_id": 7}]}]}
+    mp = wd / "manifests" / "fix-v1.json"
+    monkeypatch.setattr(pf, "live_before", lambda m, api=None: {(12, "la"): live})
+    mp.write_text(json.dumps(edit("Primum ⟦?⟧ argumentum facit hoc.")))
+    rep = pf.run(mp, work_dir=wd)
+    assert rep["gates"]["residue"]["passed"] and rep["gates"]["residue"]["preexisting"]
+    assert rep["info"]["ratchet"]["preexisting"] == {"residue": 1}
+    # a defect the batch adds still fails, beside the one it found
+    mp.write_text(json.dumps(edit("Primum ⟦?⟧ argumentum ⟦??⟧ facit hoc.")))
+    assert not pf.run(mp, work_dir=wd)["gates"]["residue"]["passed"]
+    # without the live text (offline, or replaced since), the whole section answers
+    monkeypatch.setattr(pf, "live_before", lambda m, api=None: {})
+    mp.write_text(json.dumps(edit("Primum ⟦?⟧ argumentum facit hoc.")))
+    assert not pf.run(mp, work_dir=wd)["gates"]["residue"]["passed"]
+
+
+def test_before_manifest_excuses_only_texts_whose_live_version_was_read():
+    m = {"works": [{"slug": "w", "import_mode": "edit", "operations": [
+        {"op": "put_text", "section_id": 1, "language": "la", "content": "new", "expected_text_id": 5},
+        {"op": "put_text", "section_id": 2, "language": "la", "content": "stale", "expected_text_id": 6},
+        {"op": "update_section", "section_id": 1, "set": {"title": "T"}}]}]}
+    bm = pf.before_manifest(m, {(1, "la"): "old"})
+    assert bm["works"][0]["operations"] == [
+        {"op": "put_text", "section_id": 1, "language": "la", "content": "old", "expected_text_id": 5}]
