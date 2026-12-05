@@ -141,6 +141,12 @@ unless production changes in between.
    and predecessor is a retry, not a second batch. Done when the batch is
    pending without a warning.
 
+   It also refuses when the exscriptor it imports is not merged code: a
+   clone with changes, or not at origin's main. When that clone is another
+   session's, follow the refusal's commands to stage from a pinned
+   checkout, running preflight and submit with the same `PYTHONPATH`: the
+   report records the code that wrote it.
+
 7. **Report** the batch id, slug, status, the counts in
    `validation_report.works`, and what you verified. Done when nothing in
    the report asks the approver to check content.
