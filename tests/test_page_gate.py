@@ -41,7 +41,7 @@ def test_split_words():
 
 
 def test_check_promotes_passing_pages_only(tmp_path):
-    (tmp_path / "work.json").write_text(json.dumps({"page_files": {"dir": "diplomatic"}}))
+    (tmp_path / "work.json").write_text(json.dumps({"page_files": {"dir": "diplomatic"}, "margins": "none"}))
     run = tmp_path / "runs" / "read"
     run.mkdir(parents=True)
     (run / "pg-001.md").write_text(PAGE)
@@ -88,7 +88,7 @@ def test_strip_duplicate_catchword_across_pages(tmp_path):
     unchanged, caught2 = g.strip_duplicate_catchword(p1_hyph, p2)
     assert caught2 is None and unchanged == p2
     # End-to-end check_cmd promotes with duplicate catchword stripped and logs it.
-    (tmp_path / "work.json").write_text(json.dumps({"page_files": {"dir": "diplomatic"}}))
+    (tmp_path / "work.json").write_text(json.dumps({"page_files": {"dir": "diplomatic"}, "margins": "none"}))
     run = tmp_path / "runs" / "read"
     run.mkdir(parents=True)
     (run / "pg-001.md").write_text(p1)
@@ -200,3 +200,24 @@ def test_repair_reflows_a_hard_wrapped_page():
                           "Forma autem ſupponit materiam, cum qua tamquam cum parte eſſentiali.\n\n**DISSERTATIO II.**")
     assert "Reſpondent Scotiſtæ inter plura alia, laudata Concilia." in got
 
+
+
+def test_margins_are_declared_and_counted():
+    page = PAGE.replace("egit,", "egit,^[⟦M⟧ *q. 2.*]").replace("footnotes: 0;", "footnotes: 0; margins: 1;")
+    assert g.check(page, margins={"note"}) == []
+    dropped = page.replace("^[⟦M⟧ *q. 2.*]", "")
+    assert any("margins: 1, the page has 0" in p for p in g.check(dropped, margins={"note"}))
+    assert any("no « margins: N »" in p for p in g.check(PAGE, margins={"note"}))
+    assert any("no margins" in p for p in g.check(page, margins="none"))
+    assert g.check(PAGE, margins="none") == []
+    rubric = page.replace("⟦M⟧ *q. 2.*", "⟦M⟧⟦R⟧ De processione.")
+    assert any("no rubric" in p for p in g.check(rubric, margins={"note"}))
+    assert g.check(rubric, margins={"rubric", "note"}) == []
+    assert g.margin_spec({"margins": ["rubric"]}) == {"rubric"}
+    for bad in ({}, {"margins": "footnotes"}, {"margins": []}):
+        try:
+            g.margin_spec(bad)
+        except Exception as e:
+            assert "scouting declares" in str(e)
+        else:
+            raise AssertionError(bad)
