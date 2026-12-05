@@ -8,8 +8,10 @@ from exscriptor.gemini_batch_run import make_config, make_request
 def test_make_config_default(tmp_path):
     cfg = make_config()
     assert cfg["temperature"] == 0
-    assert "mediaResolution" not in cfg
+    # high by default: medium saved ~5% and lost accuracy on every slice (e2e benchmark 2026-11-23)
+    assert cfg["mediaResolution"] == "MEDIA_RESOLUTION_HIGH"
     assert "thinkingConfig" not in cfg
+    assert "mediaResolution" not in make_config(resolution="default")
 
 
 def test_make_config_knobs():

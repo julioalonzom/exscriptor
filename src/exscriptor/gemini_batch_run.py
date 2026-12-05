@@ -91,7 +91,7 @@ RESOLUTIONS = {
 }
 
 
-def make_config(resolution: str = "default", thinking: str | None = None, *, model: str | None = None) -> dict:
+def make_config(resolution: str = "high", thinking: str | None = None, *, model: str | None = None) -> dict:
     """generationConfig for a page request (work-agnostic knobs).
 
     Models support different thinking levels, and thinking tokens cost money.
@@ -110,7 +110,7 @@ def make_config(resolution: str = "default", thinking: str | None = None, *, mod
 
 
 def make_request(num: int, images: Path, prompt: str,
-                 resolution: str = "default", thinking: str | None = None,
+                 resolution: str = "high", thinking: str | None = None,
                  key: bool = False) -> dict:
     jpeg = (images / f"pg-{num:03d}.jpg").read_bytes()
     req = {
@@ -160,7 +160,7 @@ def too_small(images: Path, pages: list[int], min_side: int = MIN_SIDE) -> list[
 
 def submit(out: Path, images: Path, pages: list[int], chunk: int,
            jobs_path: Path, prompt: str, display_prefix: str = "digitize",
-           resolution: str = "default", thinking: str | None = None,
+           resolution: str = "high", thinking: str | None = None,
            *, model: str):
     make_config(resolution, thinking, model=model)  # refuse unsupported settings before a paid request
     jobs = json.loads(jobs_path.read_text()) if jobs_path.is_file() else []
@@ -287,7 +287,7 @@ def main(
     pages: Annotated[str | None, typer.Option(help='Pages to submit, e.g. "1-50,77" (omit to only poll)')] = None,
     chunk: Annotated[int, typer.Option(help="Pages per batch")] = 15,
     display_prefix: Annotated[str, typer.Option] = "digitize",
-    resolution: Annotated[str, typer.Option(help="mediaResolution: default|low|medium|high")] = "default",
+    resolution: Annotated[str, typer.Option(help="mediaResolution: high (measured best, 2026-11-23)|medium|low|default (the API's own)")] = "high",
     thinking: Annotated[str | None, typer.Option(help="Model-supported thinking level; required for Gemini 3.8 Flash")] = None,
     poll_wait: Annotated[int, typer.Option(help="Seconds to keep polling after submitting")] = 0,
     model: Annotated[str | None, typer.Option(help='Model resource name, e.g. "models/<name>". Required with --pages; there is no default')] = None,
