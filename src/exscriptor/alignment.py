@@ -53,6 +53,7 @@ from pathlib import Path
 import typer
 from typing_extensions import Annotated
 
+from exscriptor import gloss
 from exscriptor.ledger import manifest_texts, per_work
 
 LOW, HIGH = 0.5, 2.0
@@ -114,8 +115,16 @@ def pairs_by_section(manifest: dict, source: str, target: str,
             if lang == source and key not in src:
                 src[key] = content
     live = already_live(manifest)
+    # A target that is the live one less its needless glosses keeps the live pairing:
+    # only bracketed Latin left it (exscriptor.gloss.trim).
+    live_target = {}
+    for doc in sources:
+        for key, lang, content in manifest_texts(doc):
+            if lang == target:
+                live_target.setdefault(key, content)
     for key, lang, content in manifest_texts(manifest):
-        if lang == target and key not in live:
+        if lang == target and key not in live and not (
+                key in live_target and content == gloss.trim(live_target[key])):
             tgt[key] = content
     return {k: (src.get(k), v) for k, v in tgt.items()}
 

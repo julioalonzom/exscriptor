@@ -73,6 +73,25 @@ def test_translate_only_source_from_live_snapshot(tmp_path):
     assert r.exit_code == 1 and "no disposition" in r.output
 
 
+def test_a_gloss_trim_of_the_live_translation_needs_no_new_reading():
+    # Removing needless glosses (exscriptor.gloss.trim) leaves the live pairing as it was;
+    # any other change to the live English is read again. A note holding an italic word
+    # (« says^[*Ibid.*] ») is never a gloss.
+    live_en = EN.replace("number 2,", "number 2 [*numerus*], a teacher [*doctor*], as he says^[*Ibid.*],")
+    live = {"id": 3, "slug": "w", "sections": [{"id": 7, "parent_id": None, "slug": "q1", "section_type": "quaestio",
+                                               "texts": {"la": {"content": LA}, "en": {"content": live_en}},
+                                               "children": []}]}
+
+    def edit(content):
+        return {"works": [{"slug": "w", "import_mode": "edit", "operations": [
+            {"op": "put_text", "section_id": 7, "language": "en", "content": content, "expected_text_id": 1}]}]}
+
+    trimmed = live_en.replace(" [*doctor*]", "")
+    assert al.pairs_by_section(edit(trimmed), "la", "en", [live]) == {}
+    assert al.pairs_by_section(edit(trimmed.replace("^[*Ibid.*]", "^[Ibid.]")), "la", "en", [live])
+    assert al.pairs_by_section(edit(trimmed.replace("number 3", "no. 3")), "la", "en", [live])
+
+
 def test_two_works_sharing_section_keys_are_paired_within_their_work():
     from exscriptor.alignment import pairs_by_section
     manifest = {"works": [

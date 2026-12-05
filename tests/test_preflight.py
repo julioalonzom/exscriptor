@@ -678,6 +678,8 @@ def test_gloss_refuses_ordinary_and_echoed_latin_and_trim_keeps_terms_of_art():
         {"op": "put_text", "section_id": 7, "language": "la", "content": "doctor [*doctor*]",
          "expected_text_id": 2}]}]}
     assert len(pf.gate_gloss(edit)) == 4
+    note = "as the Apostle says^[*Doctor* gentium.] and a teacher^[*doctor*] said"
+    assert gloss.needless(note) == [] and gloss.trim(note) == note
 
 
 def test_metadata_holds_slugs_and_paths_to_the_platform_patterns():
