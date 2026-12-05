@@ -136,3 +136,45 @@ def test_an_adjudicated_reading_is_marked_so_the_evidence_says_how_it_was_read(t
     site = {"id": "s40", "kind": "ocr-only", "a": "Qu lv art 2", "a_text": "Qu. lv, art. 2", "ocr": "dictum est et ideo"}
     reading, evidence = tiebreak_verdict(site, row)
     assert reading == "=a" and evidence.startswith("adjudicated")
+
+
+def test_several_sites_of_one_page_go_in_one_request_and_come_back_as_one_reading_each(tmp_path, monkeypatch):
+    # Measuring the Scotus V/VII/VIII repair: one request per site costs ~$0.0014, the page image and the
+    # instructions paid again for every site; a page's sites in one request pay them once.
+    import exscriptor.gemini_sites as G
+    from PIL import Image
+    Image.new("RGB", (40, 60), "white").save(tmp_path / "p1.jpg")
+    Image.new("RGB", (40, 60), "white").save(tmp_path / "p2.jpg")
+    def site(i, page):
+        return {"id": i, "unit": "pg-011", "a": f"a{i}", "b": f"b{i}", "context": f"c […] {i}", "line": f"line {i}", "page": str(tmp_path / page)}
+    sites = [site("s1", "p1.jpg"), site("s2", "p1.jpg"), site("s3", "p1.jpg"), site("s4", "p2.jpg")]
+    sent = []
+    monkeypatch.setattr(G, "call", lambda path, payload=None, method="GET": sent.append(payload) or {"name": "batches/1"})
+    out = tmp_path / "run"
+    out.mkdir()
+    G.submit(sites, out, "models/m", 12, adjudicate=True, per_page=2)
+    reqs = sent[0]["batch"]["input_config"]["requests"]["requests"]
+    assert [q["metadata"]["key"] for q in reqs] == ["s1+s2#multi", "s3#multi", "s4#multi"]
+    parts = reqs[0]["request"]["contents"][0]["parts"]
+    assert len(parts) == 2 and all(x in parts[0]["text"] for x in ("[s1]", "[s2]", "as1", "bs2", "line s2")) and "[s3]" not in parts[0]["text"]
+    assert reqs[0]["request"]["generationConfig"]["responseSchema"] == G.MULTI_SCHEMA
+    jobs = json.loads((out / "jobs.json").read_text())
+    assert jobs[0]["ids"][0] == "s1+s2#multi"
+    # a second submit while that batch is pending sends nothing: the ids of a multi key are pending
+    sent.clear()
+    G.submit(sites, out, "models/m", 12, adjudicate=True, per_page=2)
+    assert not sent
+    answer = [{"id": "s2", "found": True, "word": "x2", "confidence": "high", "note": ""},
+              {"id": "s1", "found": True, "word": "x1", "confidence": "high", "note": ""}]
+    st = {"response": {"inlinedResponses": {"inlinedResponses": [{"metadata": {"key": "s1+s2#multi"}, "response": {
+        "candidates": [{"content": {"parts": [{"text": json.dumps(answer)}]}}], "usageMetadata": {"promptTokenCount": 3000}}},
+        {"metadata": {"key": "s3#multi"}, "response": {"candidates": [{"content": {"parts": [{"text": "[]"}]}}]}}]}}}
+    assert G.harvest(st, {s["id"]: s for s in sites}, out) == 3
+    rows = {r["id"]: r for r in map(json.loads, (out / "readings.jsonl").read_text().splitlines())}
+    assert (rows["s1"]["word"], rows["s2"]["word"]) == ("x1", "x2")
+    assert rows["s1"]["adjudicated"] and rows["s1"]["multi"] == 2 and rows["s1"]["usage"]["promptTokenCount"] == 1500
+    assert "error" in rows["s3"]  # left out of the answer: a re-run reads it again
+    jobs[0]["harvested"] = True
+    (out / "jobs.json").write_text(json.dumps(jobs))
+    G.submit(sites, out, "models/m", 12, adjudicate=True, per_page=2)
+    assert [q["metadata"]["key"] for q in sent[0]["batch"]["input_config"]["requests"]["requests"]] == ["s3#multi", "s4#multi"]
