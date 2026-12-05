@@ -10,6 +10,9 @@ one row per site id; a re-run skips ids already read.
 Usage (paid route: only on a job the owner authorized):
   python3 -m exscriptor.gemini_sites --sites sites.jsonl --out runs/sites \
       --model models/<name> --poll-wait 3600
+
+With --adjudicate --per-page N, up to N sites of one page share one request (the page image and the
+instructions are sent once); readings still land one row per site id.
 """
 from __future__ import annotations
 
@@ -47,6 +50,29 @@ Reading B ({b_from}): {b}
 As word, give the disputed text exactly as printed, letter for letter, covering the same words as reading A. Read the place where reading A sits in the transcription's line: if it is in a marginal note, read the note, not the body text beside it. Do not correct the printer and do not judge by the sense: the print is the only authority. If the print there cannot be read, set confidence to "low" and say in note what you see. If the passage is not in the images, set found to false."""
 ADJ = "#adj"  # an adjudication request carries this on its key
 
+# Several sites of one page in one request: the page is sent once, so the page image and the shared
+# instructions are paid once per page, not once per site. No crops: the reader finds each place by
+# its words, as it does for a site resent with its whole page.
+ADJUDICATE_PAGE = """This image is one whole page of a Latin book printed {printed}.
+
+{n} places on it are disputed between two witnesses. Settle each on the print. For each place you are given
+its words in modernized spelling, the transcription's line (markup: ^[⟦M⟧ …] is a marginal note at its reference mark,
+^[…] a footnote, **…** a heading), reading A (the transcription) and reading B ({b_from}).
+
+{sites}
+
+For each place answer with its id and, as word, the disputed text exactly as printed, letter for letter, covering the
+same words as reading A. Read the place where reading A sits in the transcription's line: if it is in a marginal note,
+read the note, not the body text beside it. Do not correct the printer and do not judge by the sense: the print is the
+only authority. If the print there cannot be read, set confidence to "low" and say in note what you see. If the place is
+not on the page, set found to false. Answer every id, in order."""
+SITE_BLOCK = """[{id}]
+passage: {context}
+line: {line}
+A: {a}
+B: {b}"""
+MULTI = "#multi"  # a request for several sites of one page: its key is the ids joined by "+", then this
+
 # The print is described, never assumed: a 19th-century print described as 17th-century invites
 # long s and abbreviation marks that are not there.
 PRINTED = "in the 17th century"
@@ -70,6 +96,22 @@ SCHEMA = {
         "note": {"type": "STRING"},
     },
     "required": ["found", "word", "printed_line", "confidence", "note"],
+}
+
+
+MULTI_SCHEMA = {
+    "type": "ARRAY",
+    "items": {
+        "type": "OBJECT",
+        "properties": {
+            "id": {"type": "STRING"},
+            "found": {"type": "BOOLEAN"},
+            "word": {"type": "STRING"},
+            "confidence": {"type": "STRING", "enum": ["high", "medium", "low"]},
+            "note": {"type": "STRING"},
+        },
+        "required": ["id", "found", "word", "confidence", "note"],
+    },
 }
 
 
@@ -115,16 +157,40 @@ def make_site_request(site: dict, prompt: str = PROMPT, thinking: str | None = N
             "request": {"contents": [{"role": "user", "parts": parts}], "generationConfig": config}}
 
 
+def make_page_request(sites: list[dict], thinking: str | None = None, printed: str = PRINTED) -> dict:
+    """One adjudication request for several sites of one page: the whole page once, then each site's
+    passage, line and both readings. The key is the site ids joined by "+", then ``#multi``."""
+    if len({s.get("page") for s in sites}) != 1 or not sites[0].get("page"):
+        raise ValueError("a per-page request needs sites that share one page image")
+    blocks = "\n\n".join(SITE_BLOCK.format(id=s["id"], context=s["context"], line=s.get("line") or s["a"], a=s["a"],
+                                            b=s.get("b") or "") for s in sites)
+    b_from = sites[0].get("b_from") or "the OCR layer, often garbled; it mixes marginal notes into the text"
+    text = ADJUDICATE_PAGE.format(printed=printed, n=len(sites), sites=blocks, b_from=b_from)
+    config = make_config(thinking=thinking) | {"responseMimeType": "application/json", "responseSchema": MULTI_SCHEMA,
+                              "maxOutputTokens": MAX_OUTPUT}
+    parts = [{"text": text}, page_part(Path(sites[0]["page"]))]
+    return {"metadata": {"key": "+".join(s["id"] for s in sites) + MULTI},
+            "request": {"contents": [{"role": "user", "parts": parts}], "generationConfig": config}}
+
+
 def read_rows(path: Path) -> list[dict]:
     return [json.loads(l) for l in path.read_text().splitlines() if l.strip()] if path.is_file() else []
 
 
+def _ids(key: str) -> list[str]:
+    """The site ids a request key stands for."""
+    if key.endswith(MULTI):
+        return key.removesuffix(MULTI).split("+")
+    return [key.removesuffix(WIDE).removesuffix(ADJ)]
+
+
 def submit(sites: list[dict], out: Path, model: str, chunk: int, thinking: str | None = None,
-           wide: frozenset[str] = frozenset(), printed: str = PRINTED, adjudicate: bool = False):
+           wide: frozenset[str] = frozenset(), printed: str = PRINTED, adjudicate: bool = False,
+           per_page: int = 0):
     make_config(thinking=thinking, model=model)  # validate before submitting any paid batch
     jobs_path = out / "jobs.json"
     jobs = json.loads(jobs_path.read_text()) if jobs_path.is_file() else []
-    pending = {k.removesuffix(WIDE).removesuffix(ADJ) for j in jobs if not j.get("harvested") for k in j["ids"]}
+    pending = {i for j in jobs if not j.get("harvested") for k in j["ids"] for i in _ids(k)}
     latest = {r["id"]: r for r in read_rows(out / "readings.jsonl")}
     todo = []
     for s in sites:
@@ -143,15 +209,28 @@ def submit(sites: list[dict], out: Path, model: str, chunk: int, thinking: str |
                 todo.append((s, not s.get("crop")))
         elif not r.get("found") and not r.get("wide") and s.get("page"):
             todo.append((s, True))  # not in the crop: once more, with the whole page
-    for i in range(0, len(todo), chunk):
-        grp = todo[i:i + chunk]
-        reqs = [make_site_request(s, thinking=thinking, wide=w, printed=printed, adjudicate=adjudicate) for s, w in grp]
-        payload = {"batch": {"display_name": f"sites-{grp[0][0]['id']}-{grp[-1][0]['id']}",
+    if per_page and adjudicate:
+        # up to ``per_page`` sites of one page per request; a site with no page image stays a request of its own
+        by_page: dict[str, list] = {}
+        singles = []
+        for s, w in todo:
+            (by_page.setdefault(s["page"], []) if s.get("page") else singles).append((s, w))
+        units = [("page", [x[0] for x in g[i:i + per_page]]) for g in by_page.values() for i in range(0, len(g), per_page)]
+        units += [("site", [s]) for s, _ in singles]
+    else:
+        units = [("site", [s]) if not w else ("wide", [s]) for s, w in todo]
+    for i in range(0, len(units), chunk):
+        grp = units[i:i + chunk]
+        reqs = [make_page_request(g, thinking=thinking, printed=printed) if kind == "page"
+                else make_site_request(g[0], thinking=thinking, wide=kind == "wide", printed=printed, adjudicate=adjudicate)
+                for kind, g in grp]
+        first, last = grp[0][1][0]["id"], grp[-1][1][-1]["id"]
+        payload = {"batch": {"display_name": f"sites-{first}-{last}",
                              "input_config": {"requests": {"requests": reqs}}}}
         resp = call(f"{model}:batchGenerateContent", payload, method="POST")
         jobs.append({"name": resp["name"], "model": model, "ids": [q["metadata"]["key"] for q in reqs], "state": "?"})
         jobs_path.write_text(json.dumps(jobs, indent=1))
-        print(f"submitted {grp[0][0]['id']}-{grp[-1][0]['id']} -> {resp['name']}")
+        print(f"submitted {first}-{last} -> {resp['name']}")
 
 
 def harvest(st: dict, sites: dict, out: Path, ids: list[str] = ()) -> int:
@@ -170,6 +249,22 @@ def harvest(st: dict, sites: dict, out: Path, ids: list[str] = ()) -> int:
             finish = (r.get("candidates") or [{}])[0].get("finishReason")
             if finish and finish != "STOP":
                 reading = {"error": f"finishReason {finish}"}
+            if key and key.endswith(MULTI):
+                ids_ = _ids(key)
+                whole = reading  # a list of answers, or {"error": …} when the request failed or was cut
+                by_id = {x.get("id"): x for x in whole if isinstance(x, dict)} if isinstance(whole, list) else {}
+                err = whole.get("error") if isinstance(whole, dict) else None
+                usage = r.get("usageMetadata") or {}
+                share = {k: round(v / len(ids_)) if isinstance(v, (int, float)) else v for k, v in usage.items()}
+                for sid in ids_:
+                    one = by_id.get(sid)
+                    one = {k: v for k, v in one.items() if k != "id"} if one else {"error": err or "missing from the page's answer"}
+                    site = sites.get(sid, {})
+                    fh.write(json.dumps({"id": sid, "unit": site.get("unit"), "edition": site.get("a"), "near": site.get("b"),
+                                         "context": site.get("context"), **one, "adjudicated": True, "multi": len(ids_),
+                                         "usage": share, "model": r.get("modelVersion")}, ensure_ascii=False) + "\n")
+                    got += 1
+                continue
             wide, adj = bool(key) and key.endswith(WIDE), bool(key) and key.endswith(ADJ)
             key = key.removesuffix(WIDE).removesuffix(ADJ) if key else key
             site = sites.get(key, {})
@@ -215,12 +310,14 @@ def main(
     wide: Annotated[list[str], typer.Option(help="Site id to resend with its whole page (repeatable)")] = [],
     printed: Annotated[str, typer.Option(help='Where/when the book was printed, e.g. "in Rome in 1889"')] = PRINTED,
     adjudicate: Annotated[bool, typer.Option(help="Second pass: show both readings and the line (rows from collate site-rows --a-dir)")] = False,
+    per_page: Annotated[int, typer.Option(help="With --adjudicate: up to this many sites of one page per request "
+                                                "(the page image is sent once); 0 = one request per site")] = 0,
 ):
     """Submit the sites not yet read, then optionally poll and harvest."""
     rows = read_rows(sites)
     out.mkdir(parents=True, exist_ok=True)
     if model:
-        submit(rows, out, model, chunk, thinking, frozenset(wide), printed, adjudicate)
+        submit(rows, out, model, chunk, thinking, frozenset(wide), printed, adjudicate, per_page)
     if poll_wait:
         poll(rows, out, poll_wait)
 
