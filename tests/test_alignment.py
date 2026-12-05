@@ -37,6 +37,15 @@ def test_check_needs_dispositions_and_unchanged_text():
     assert "changed" in al.check(changed, rep)[0]
 
 
+def test_check_without_source_names_the_flag():
+    # A translate-only batch carries no source; preflight checks it against the
+    # live snapshot only when given one, and must say so.
+    pairs = al.pairs_by_section(manifest(), "la", "en")
+    rep = {"sections": al.screen(pairs, seed=3)}
+    problems = al.check({"q1": (None, EN)}, rep)
+    assert len(problems) == 1 and "--source" in problems[0]
+
+
 def test_rescreen_keeps_dispositions_of_unchanged_sections():
     pairs = al.pairs_by_section(manifest(), "la", "en")
     first = al.screen(pairs, seed=3)

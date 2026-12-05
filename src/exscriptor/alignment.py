@@ -196,7 +196,7 @@ def check(pairs: dict[str, tuple[str | None, str]], report: dict) -> list[str]:
             problems.append(f"{key}: {entry['error']}")
             continue
         if s is None:
-            problems.append(f"{key}: no source text to check against")
+            problems.append(f"{key}: no source text to check against; pass the live snapshot with --source")
             continue
         if entry["source_sha"] != sha(s) or entry["target_sha"] != sha(t):
             problems.append(f"{key}: text changed since the screen (re-run screen and re-read)")
