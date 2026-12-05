@@ -57,8 +57,9 @@ Record, before anything else:
   apparatus or modern translation can carry its own live right.
 - **Whether the PDF has a usable text layer, and how good it is.** Check two
   pages with `pdftotext -f N -l N` and give the words right as a percentage.
-  - That layer is your independent witness later, and on a modern print with a
-    clean layer it may be the reader itself.
+  - It decides one thing: on a modern print with a clean layer it may be the
+    reader itself. It is not a default witness (`scan-transcription`, "One
+    read per page").
   - On an early print, test whether it distinguishes the printed `f` from long
     `s`. If it does not, record that blind spot, so QA supplies independent scan
     review for it.

@@ -53,8 +53,12 @@ digitized), so a symmetric test would invent one.
 
 ### The three screens, and what each alone would miss
 
-Run all three (on one quaestio this found 11 real errors in ~10k words,
-including two where both reader passes were wrong and OCR was right):
+Superseded as a default by the 2026-11-23 benchmark (`scan-transcription`,
+"One read per page"): one vision read plus the deterministic screens beat
+OCR diff plus a second pass, at a third of the cost. The three below
+remain for a route that has them (a lector draft, an OCR reader, a free
+hand-keyed witness). On one quaestio they found 11 real errors in ~10k
+words, two where both reader passes were wrong and OCR was right:
 
 1. **OCR layer diff** — the only witness with no domain knowledge, so the
    only one that catches silent classicizing.
