@@ -236,7 +236,7 @@ def main(
     )
     source = {
         "source_key": source_key, "title": resolved_source_title, "source_url": source_url,
-        "license_code": licence.CODE, "license_url": licence.URL, "rights_basis": "own_contribution",
+        "license_code": licence.own()[0], "license_url": licence.own()[1], "rights_basis": "own_contribution",
         "attribution_text": attribution,
         # extra provenance first: it may add fields, never replace these or exempt the licence
         "metadata": {**extra,

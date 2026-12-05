@@ -40,6 +40,7 @@ A staged batch carries no placeholder: no `⟦…⟧`, no `[illegible]`, no bare
 - A third party's text keeps its own licence: `open_license` with its code, or `public_domain` when the text itself is out of copyright (Jowett, a CSEL edition, a digital text taken as is), naming whose it is. Under `public_domain_edition`, `public_domain_life_70` or `own_contribution` the builders and `exscriptor.submit` take the text for ours unless `metadata.schola_license_exempt` says whose it is. A live source keeps its metadata byte for byte, so the exemption goes on a new `source_key`.
 - A live source keeps its terms. A continuation under different terms declares a new `source_key`.
 - An `edit` batch is not licence-checked: a correction inherits the licence of the text it corrects.
+- **Which licence is "ours" depends on who runs exscriptor.** A contributor (the default) dedicates their text under CC0 1.0, as the submission terms say: the builders and `exscriptor.submit` require `license_code` `CC0-1.0` and `license_url` `https://creativecommons.org/publicdomain/zero/1.0/`, with no Vetera Novis credit, and refuse CC-BY. The maintainers' own environment sets `EXSCRIPTOR_LICENCE=CC-BY-4.0`, which switches every rule above on. A review cannot change a licence afterwards.
 - Contributions made on the website run under the site's submission terms, which
   dedicate a contributor's own text under `CC0-1.0`; they go through the review
   queue, not this API. Text staged here as our own work is `CC-BY-4.0`, and
