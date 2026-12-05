@@ -218,3 +218,21 @@ def test_blocks_keep_a_multi_paragraph_note_in_its_block():
     # the blank line either; nor does an escaped bracket close a note.
     assert al.blocks("A ^[x\n\nB") == ["A ^[x", "B"]
     assert al.blocks("A^[x \\] y\n\nz] B\n\nC") == ["A^[x \\] y\n\nz] B", "C"]
+
+
+def test_citation_gaps_compare_cited_numerals_as_numbers():
+    # Roman and Arabic agree; a note's serial and the pronoun I are not citations.
+    assert al.citation_gaps("ut ait Ioan. XV, 26.^[285. Gal. 4, 6.]",
+                            "as John 15:26 says.^[12. Gal. 4, 6.] I answer.") == ([], [])
+    assert al.citation_gaps("Tridentinum, Sess. 14. cap. 3.", "Trent, sess. XI, ch. 3.") == ([14], [11])
+    assert al.citation_gaps("lib. 3. c. 38, et l. IV. fol. 247. sqq.", "book 3, ch. 38, book 4, fol. 247ff.") == ([], [])
+    # a dropped note loses its citations
+    assert al.citation_gaps("Verbum.^[Ioan. 16, 13.]^[Gal. 4, 6.]", "Word.^[Gal. 4, 6.]") == ([13, 16], [])
+
+
+def test_screen_flags_a_pair_whose_citation_changed():
+    la = LA.replace("numero 9 satis longa.", "numero nono, Matth. 25. satis longa.")
+    en = EN.replace("number 9, long enough.", "number nine, Matt. 24, long enough.")
+    rep = al.screen(al.pairs_by_section(manifest(la=la, en=en), "la", "en"), seed=1)
+    flag = next(f for f in rep["q1"]["flags"] if f["index"] == 9)
+    assert "citation" in flag["kinds"] and flag["lost"] == [25] and flag["added"] == [24]

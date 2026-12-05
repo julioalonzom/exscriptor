@@ -30,7 +30,9 @@ unless the alignment report covers its current text.
 
    It flags, per section, ratio outliers (target/source length outside
    0.5–2.0), the last pair of every section, and a seeded random sample of
-   internal pairs (`--rate`, at least one per section). A section whose block
+   internal pairs (`--rate`, at least one per section), and every pair
+   whose cited numerals disagree (`citation`: « q. 16 » or « Matth. XXV »
+   in one text and not in the other; `show` prints which). A section whose block
    counts differ is an error: fix the structure first. The seed is stored in
    the report, so the sample is reproducible. Done when `screen` reports no
    count error.
@@ -54,6 +56,13 @@ unless the alignment report covers its current text.
    prose, repeated quotations, and a displacement that continues past the
    flagged block. When an offset appears, trace consecutive blocks until the
    mapping demonstrably returns, and repair it pair by pair.
+   A `citation` flag is settled on the print: open the page and see which
+   numeral it has. A translation that changed or dropped it is fixed in the
+   translation; a Latin misreading the translator silently corrected
+   (« Matth. II » where the print has 11) is fixed in the page file and
+   rebuilt; a print's own error stays, with the translator's note. Only a
+   numeral the other language legitimately writes in words (« Conc. VIII »,
+   "the Eighth Council") is `aligned` as it stands.
    Footnote numbers must correspond 1:1 in order, not just in count: a new
    numbered note in the source shifts every later number, and the
    translation is renumbered to match before staging.
