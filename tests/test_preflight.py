@@ -658,6 +658,28 @@ def test_translation_avoid_finds_a_banned_rendering_in_any_block(tmp_path):
     assert pf.gate_translation_avoid(manifest(), pf.read_avoid(wd / "translation-avoid.tsv")) == []
 
 
+def test_gloss_refuses_ordinary_and_echoed_latin_and_trim_keeps_terms_of_art():
+    from exscriptor import gloss
+    en = ("A teacher [*doctor*] instructs beginners [*incipientes*], which is fitting [*conveniens*]; "
+          "a *difficult* [*difficile*] thing, species [*species*] and being [*esse*] by participation "
+          "[*per participationem*].")
+    m = manifest(en=en)
+    assert pf.gate_gloss(m) == [
+        "q1 en: 1 × echo gloss [*species*]",
+        "q1 en: 1 × ordinary gloss [*conveniens*]",
+        "q1 en: 1 × ordinary gloss [*doctor*]",
+        "q1 en: 1 × ordinary gloss [*incipientes*]",
+    ]
+    assert gloss.trim(en) == (
+        "A teacher instructs beginners, which is fitting; a *difficult* [*difficile*] thing, species "
+        "and being [*esse*] by participation [*per participationem*].")
+    edit = {"works": [{"slug": "w", "import_mode": "edit", "operations": [
+        {"op": "put_text", "section_id": 7, "language": "en", "content": en, "expected_text_id": 1},
+        {"op": "put_text", "section_id": 7, "language": "la", "content": "doctor [*doctor*]",
+         "expected_text_id": 2}]}]}
+    assert len(pf.gate_gloss(edit)) == 4
+
+
 def test_metadata_holds_slugs_and_paths_to_the_platform_patterns():
     m = manifest()
     m["works"][0]["sections"][0].update({"slug": "cap2_5_s1", "section_key": "cap2_5_s1"})

@@ -188,6 +188,20 @@ Each of these was once a judgement call. Apply the rule; do not re-decide it.
    page before it in the reader. Prefaces, dedications, approbations and
    indexes that carry text stay. Preflight enforces both (`title-page`, and
    `facsimile`, which passes the gap a blank leaf leaves).
+11. **Latin glosses in a translation** (2026-12-05) are written
+   `English [*Latin*]`. A gloss goes where the Latin is a term of art
+   ("being by participation [*per participationem*]", "formal reason
+   [*ratio formalis*]"), or where it tells apart terms that one English word
+   renders ("being [*esse*]" against "being [*ens*]"). It never glosses
+   ordinary vocabulary ("teacher [*doctor*]", "beginners [*incipientes*]",
+   "unfitting [*inconveniens*]"), and it never repeats the English word
+   ("species [*species*]"). A word italicized as the term under discussion
+   may carry its Latin. A translation prompt states this rule, not
+   "gloss the technical terms": the Gemini English of the Prima Pars,
+   prompted that way, glossed ordinary words 466 times. Preflight's `gloss`
+   gate refuses ordinary and repeated glosses (`exscriptor.gloss`, whose
+   list grows with each new case). `exscriptor.gloss.trim` removes them and
+   leaves the English as it is.
 
 ## Defect tolerance: fix, don't bounce
 

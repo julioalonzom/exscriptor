@@ -69,6 +69,9 @@ finished").
    - the glossary's terms; the source's breaks, headings, bold, italics,
      lists and numbering exactly; grammatically needed words supplied
      without brackets;
+   - a Latin gloss `[*…*]` only for a term of art or to tell apart terms one
+     English word renders, never for ordinary words (house style, "Latin
+     glosses"; preflight's `gloss` gate refuses the rest);
    - skip a unit whose output file exists, reporting its counts; write the
      file in one go, then report the source and target counts.
 
