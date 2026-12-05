@@ -83,7 +83,9 @@ _ELLIPSIS = re.compile(r"^\s*…")
 # is exempt from the lowercase-start screens in both their strict and their
 # refusing form. ASCII '"' is NOT exempt: a block starting '"novam"' is a
 # lowercase start whose first character happens to be a quote.
-_QUOTE_OPEN = re.compile(r"^\s*«")
+# The English translation sets the same mark as “ (house style: English quotation marks), so a
+# translated premise carries its boundary the same way (Scotus quotes, 2026-11-30).
+_QUOTE_OPEN = re.compile(r"^\s*[«“]")
 # A block that OPENS with an italic lemma (`*providentia* est «ratio…»`, a
 # term-by-term gloss) carries its boundary in the italics, like a list label:
 # exempt from both lowercase-start screens.

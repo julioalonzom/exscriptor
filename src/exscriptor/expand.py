@@ -648,6 +648,18 @@ def brief_cmd(table: Annotated[Path, typer.Argument(help="The edition's abbrevia
 FLAGS_NAME = "EXPAND.json"
 
 
+def work_uv(work_json: Path, keep_uv: bool) -> bool:
+    """The print's u/v choice comes from work.json (``"uv": "as-printed" | "normalize"``), so a
+    forgotten flag cannot restyle a modern print (Franzelin, 2026-10-11; the French, 2026-10-30)."""
+    try:
+        uv = json.loads(work_json.read_text(encoding="utf-8")).get("uv")
+    except (OSError, ValueError):
+        return keep_uv
+    if uv == "normalize" and keep_uv:
+        raise typer.BadParameter(f'{work_json} declares "uv": "normalize"; --keep-uv contradicts it')
+    return keep_uv or uv == "as-printed"
+
+
 def _flags(out_dir: Path, **opts) -> dict:
     """The options that shape the edition, paths relative to the work dir (the
     edition's parent), so the record holds on another machine."""
@@ -704,6 +716,7 @@ def main(
     paths = sorted({Path(p) for g in pages for p in (globmod.glob(g) or [g]) if Path(p).is_file()})
     if not paths:
         raise typer.BadParameter("no page files matched")
+    keep_uv = work_uv(out_dir.resolve().parent / "work.json", keep_uv)
     flags = _flags(out_dir, table=table, lexicon=lexicon, decisions=decisions, allow_file=allow_file,
                    keep_uv=keep_uv, spelling_map=spelling_map, punctuation=punctuation, paragraphs=paragraphs)
     recorded_path = out_dir / FLAGS_NAME

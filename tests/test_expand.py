@@ -366,3 +366,17 @@ def test_a_drop_cap_read_with_its_small_capital_is_one_word_in_the_edition():
     assert res.text.startswith("Dico 1º. Absolvendus est.\n\n**Quaeritur** an sit.\n\nIIae partis.\n\nSSmi Sacramenti.")
     assert "*Dico*: Iure." in res.text and "Haec quaestio.^[ibid.] 2º. Medicus." in res.text
     assert "DE impedimento.\n\nIV quaestio.\n\nDIXI hoc." in res.text      # whole capitals stay
+
+
+def test_the_u_v_choice_comes_from_work_json(tmp_path):
+    """A forgotten --keep-uv once restyled a modern print; work.json now decides."""
+    import pytest, typer
+    from exscriptor.expand import work_uv
+    wj = tmp_path / "work.json"
+    assert work_uv(wj, False) is False  # no work.json: the flag alone
+    wj.write_text('{"uv": "as-printed"}')
+    assert work_uv(wj, False) is True
+    wj.write_text('{"uv": "normalize"}')
+    assert work_uv(wj, False) is False
+    with pytest.raises(typer.BadParameter):
+        work_uv(wj, True)

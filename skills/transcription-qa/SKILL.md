@@ -22,8 +22,9 @@ obvious. What reaches production reads perfectly: an English summary where
 the reader declined a page, one junk token standing in for many words, a
 duplicated clause, a dropped column chunk, the commented author's text in
 front of the commentator's. Reading the output finds none of these; only
-comparison with something independent does: a second reader, the scan's OCR
-layer, a digital edition, a lexicon, the page image. Each has different
+comparison with something independent does: the page image read again, a
+digital edition, a lexicon, the deterministic screens, and, on a clean print,
+its OCR layer (`scan-transcription`, "One read per page"). Each has different
 blind spots, and any one alone has shipped an error past the others.
 
 **Structure beats instruction.** What the layout guarantees is checked in
