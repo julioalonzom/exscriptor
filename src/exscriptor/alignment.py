@@ -14,6 +14,12 @@ refuses a manifest whose text changed after the reading.
 * ``sample`` -- a seeded random sample of internal pairs (``--rate``, at
   least one per section), so a sustained offset with ordinary ratios is
   still caught;
+* ``citation`` -- a numeral cited in one text (after an abbreviation's
+  period: « q. 16 », « Matth. 25 », « dist. XIX ») that the other text lacks,
+  Roman and Arabic compared as numbers. The flag carries ``lost`` and
+  ``added``. Measured on 22,817 published pairs (2026-12-05): 725 flagged (3.2%),
+  among them dropped notes, « Sess. 14 » translated « sess. XI », and Latin
+  misreadings the translator silently corrected (« Matth. II » for 11);
 
 and writes a report with each section's source and target sha256. A section
 whose block counts differ is an error that no disposition can clear.
@@ -48,6 +54,7 @@ import hashlib
 import json
 import random
 import re
+from collections import Counter
 from pathlib import Path
 
 import typer
@@ -57,6 +64,45 @@ from exscriptor import gloss
 from exscriptor.ledger import manifest_texts, per_work
 
 LOW, HIGH = 0.5, 2.0
+
+# A numeral: Arabic, Roman capitals (a lone I, V or X only before « . » or « , »,
+# so the English pronoun is not one), or Roman minuscules (not a lone l or c,
+# the abbreviations of liber and caput).
+_N = r"(?:\d+|[IVXLCDM]{2,}|[IVX](?=[.,])|[ivxlc]{2,}|[ivx])"
+# Cited numerals: right after an abbreviation's period, with their list
+# (« c. 3, 4 », « nn. 27–28 ») and a « sqq. ».
+_SQQ = r"(?:s|ss|sq|sqq|f|ff)?(?!\w)"  # « 77s », « 247ff »
+_CITE = re.compile(r"(?<=[A-Za-z]\.)\s*(%s(?:\s*[,–-]\s*%s)*)%s" % (_N, _N, _SQQ))
+_ANY = re.compile(r"(?<!\w)(%s)%s" % (_N, _SQQ))
+_ROMAN = dict(I=1, V=5, X=10, L=50, C=100, D=500, M=1000)
+
+
+def _value(numeral: str) -> int:
+    if numeral.isdigit():
+        return int(numeral)
+    r = [_ROMAN[c] for c in numeral.upper()]
+    return sum(-v if v < w else v for v, w in zip(r, r[1:] + [0]))
+
+
+def _plain(text: str) -> str:
+    """Link targets and note serials (« ^[285. ») are labels, not citations."""
+    text = re.sub(r"\[\[([^|\]]*)\|[^\]]*\]\]", r"\1", text)
+    return re.sub(r"\^\[\d+\.\s*", "^[", text)
+
+
+def cited(text: str) -> Counter:
+    return Counter(_value(n) for m in _CITE.finditer(_plain(text))
+                   for n in re.findall(_N, m.group(1)))
+
+
+def numerals(text: str) -> Counter:
+    return Counter(_value(n) for n in _ANY.findall(_plain(text)))
+
+
+def citation_gaps(source: str, target: str) -> tuple[list[int], list[int]]:
+    """Numerals cited in the source and absent from the target, and the reverse."""
+    lost, added = cited(source) - numerals(target), cited(target) - numerals(source)
+    return sorted(lost.elements()), sorted(added.elements())
 VERDICTS = {"aligned", "outlier-ok"}
 
 
@@ -171,10 +217,15 @@ def screen(pairs: dict[str, tuple[str | None, str]], *, seed: int = 0, rate: flo
             out[key] = entry
             continue
         kinds: dict[int, set] = {}
+        gaps = {}
         for i, (a, b) in enumerate(zip(sb, tb), 1):
             r = len(b) / max(len(a), 1)
             if r < LOW or r > HIGH:
                 kinds.setdefault(i, set()).add("ratio")
+            lost, added = citation_gaps(a, b)
+            if lost or added:
+                kinds.setdefault(i, set()).add("citation")
+                gaps[i] = {"lost": lost, "added": added}
         if sb:
             kinds.setdefault(len(sb), set()).add("final")
             internal = list(range(1, len(sb)))
@@ -188,7 +239,7 @@ def screen(pairs: dict[str, tuple[str | None, str]], *, seed: int = 0, rate: flo
             a, b = sb[i - 1], tb[i - 1]
             entry["flags"].append({
                 "index": i, "kinds": sorted(kinds[i]), "ratio": round(len(b) / max(len(a), 1), 2),
-                "source": a[:80], "target": b[:80], "disposition": old.get(i)})
+                "source": a[:80], "target": b[:80], **gaps.get(i, {}), "disposition": old.get(i)})
         out[key] = entry
     return out
 
@@ -319,6 +370,9 @@ def show_cmd(
             i = f["index"]
             print(f"=== {pair_key(key, i, sb[i - 1], tb[i - 1])} block {i}/{len(sb)} "
                   f"{','.join(f['kinds'])} ratio={f['ratio']}")
+            if "citation" in f["kinds"]:
+                print(f"  numerals cited in SRC, absent from TGT: {f.get('lost')}; "
+                      f"cited in TGT, absent from SRC: {f.get('added')}")
             if i > 1:
                 print(f"  prev SRC …{sb[i - 2][-120:]}\n  prev TGT …{tb[i - 2][-120:]}")
             print(f"  SRC {sb[i - 1]}\n  TGT {tb[i - 1]}")
