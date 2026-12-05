@@ -228,3 +228,22 @@ def test_call_defaults_to_post_with_payload_surfaces_stderr_and_tags_billing(mon
     )
     with pytest.raises(RuntimeError, match="BILLING/QUOTA HTTP 402"):
         gbr.call("m:batchGenerateContent", {"batch": {}})
+
+
+def _jpeg(w, h):
+    """SOI, an APP0 segment, then a baseline frame header carrying the size."""
+    return (b"\xff\xd8" + b"\xff\xe0\x00\x04ab" + b"\xff\xc0\x00\x11\x08"
+            + h.to_bytes(2, "big") + w.to_bytes(2, "big") + b"\x03" + b"\x00" * 9)
+
+
+def test_a_thumbnail_is_refused_before_any_request(tmp_path, monkeypatch):
+    """Brizeño's 94x159 leaves came back as fluent Latin that is on no page: refuse, don't pay."""
+    from exscriptor import gemini_batch_run as g
+    assert g.jpeg_size(_jpeg(94, 159)) == (94, 159)
+    (tmp_path / "pg-001.jpg").write_bytes(_jpeg(2000, 3000))
+    (tmp_path / "pg-002.jpg").write_bytes(_jpeg(94, 159))
+    monkeypatch.setattr(g, "call", lambda *a, **k: (_ for _ in ()).throw(AssertionError("network")))
+    import pytest
+    with pytest.raises(SystemExit, match="pg-002 is 94x159"):
+        g.submit(tmp_path / "out", tmp_path, [1, 2], 15, tmp_path / "jobs.json", "p", model="models/m")
+    assert g.too_small(tmp_path, [1]) == []

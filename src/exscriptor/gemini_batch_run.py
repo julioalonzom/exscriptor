@@ -130,6 +130,34 @@ def make_request(num: int, images: Path, prompt: str,
     return out
 
 
+# A page image smaller than this is a thumbnail, not a scan: on Brizeño's 94x159 leaves Gemini wrote
+# fluent Latin that is on no page (2026-12-05). Refuse it rather than pay for an invention.
+MIN_SIDE = 600
+
+
+def jpeg_size(data: bytes) -> tuple[int, int] | None:
+    """(width, height) from a JPEG's frame header; None if there is none."""
+    i = 2
+    while i + 9 < len(data):
+        if data[i] != 0xFF:
+            return None
+        marker, length = data[i + 1], int.from_bytes(data[i + 2:i + 4], "big")
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            return int.from_bytes(data[i + 7:i + 9], "big"), int.from_bytes(data[i + 5:i + 7], "big")
+        i += 2 + length
+    return None
+
+
+def too_small(images: Path, pages: list[int], min_side: int = MIN_SIDE) -> list[str]:
+    out = []
+    for n in pages:
+        f = images / f"pg-{n:03d}.jpg"
+        size = jpeg_size(f.read_bytes()) if f.exists() else None
+        if size and min(size) < min_side:
+            out.append(f"pg-{n:03d} is {size[0]}x{size[1]}")
+    return out
+
+
 def submit(out: Path, images: Path, pages: list[int], chunk: int,
            jobs_path: Path, prompt: str, display_prefix: str = "digitize",
            resolution: str = "default", thinking: str | None = None,
@@ -140,6 +168,10 @@ def submit(out: Path, images: Path, pages: list[int], chunk: int,
     # a page rejected at harvest (cut, blocked) has no file, so a re-run resubmits it.
     in_flight = {n for j in jobs if j.get("state") not in TERMINAL for n in j["pages"]}
     todo = [n for n in pages if n not in in_flight and not (out / f"pg-{n:03d}.md").exists()]
+    if small := too_small(images, todo):
+        raise SystemExit(f"REFUSED: {len(small)} page images are thumbnails, smaller than {MIN_SIDE}px on a side "
+                         f"({', '.join(small[:10])}): a model invents text it cannot see. Fetch the full-size "
+                         "leaves, or leave these pages out of --pages.")
     print(f"{len(todo)} pages to submit in {(len(todo)+chunk-1)//chunk} batches")
     for i in range(0, len(todo), chunk):
         grp = todo[i:i + chunk]
