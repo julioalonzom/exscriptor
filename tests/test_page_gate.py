@@ -205,6 +205,8 @@ def test_repair_reflows_a_hard_wrapped_page():
 def test_margins_are_declared_and_counted():
     page = PAGE.replace("egit,", "egit,^[⟦M⟧ *q. 2.*]").replace("footnotes: 0;", "footnotes: 0; margins: 1;")
     assert g.check(page, margins={"note"}) == []
+    # Molina pg-081: a doubt in the comment that names the tag is not a margin
+    assert g.check(page.replace("margins: 1;", "margins: 1; uncertainties: the ⟦M⟧ anchor;"), margins={"note"}) == []
     dropped = page.replace("^[⟦M⟧ *q. 2.*]", "")
     assert any("margins: 1, the page has 0" in p for p in g.check(dropped, margins={"note"}))
     assert any("no « margins: N »" in p for p in g.check(PAGE, margins={"note"}))

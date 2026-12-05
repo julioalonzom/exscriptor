@@ -268,7 +268,8 @@ def margin_spec(work: dict) -> str | set:
 
 
 def margin_issues(text: str, spec: str | set) -> list[str]:
-    tags, rubrics = text.count("⟦M⟧"), text.count("⟦R⟧")
+    body = re.sub(r"<!--.*?-->", " ", text, flags=re.S)  # a comment may name ⟦M⟧ in a doubt (Molina pg-081)
+    tags, rubrics = body.count("⟦M⟧"), body.count("⟦R⟧")
     m = re.search(r"<!-- notes:.*?\bmargins:\s*(\d+)", text, re.S)
     if spec == "none":
         return [f"{tags} marginal notes ⟦M⟧, but work.json declares the print has no margins"] if tags else []
