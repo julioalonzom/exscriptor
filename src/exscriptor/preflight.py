@@ -67,6 +67,9 @@ Gates:
   translation-avoid  no translation carries a rendering the work's calibration
                banned (``<work>/translation-avoid.tsv``: phrase<TAB>reason, matched
                case-insensitively).
+  gloss        no translation glosses ordinary Latin (« teacher [*doctor*] ») or repeats
+               its English word (« species [*species*] ») in brackets
+               (``exscriptor.gloss``; house style, "Latin glosses").
   ledger       ``<work>/ledger.jsonl`` (or ``--ledger``): valid, no open row,
                and every correction present in this manifest's text.
   misreadings  with ``--lexicon`` (built without this work, else refused as info):
@@ -106,7 +109,7 @@ from pathlib import Path
 import typer
 from typing_extensions import Annotated
 
-from exscriptor import alignment, facsimile, house, ledger, lexicon, release, seams, spotcheck, validate, work_series
+from exscriptor import alignment, facsimile, gloss, house, ledger, lexicon, release, seams, spotcheck, validate, work_series
 from exscriptor.expand import DROP_CAP_SMALL
 from exscriptor.check_markers import NOTE_CUT, note_defects
 from exscriptor.orthography_screen import drop_editorial_notes, failing, manifest_units, read_allow_file, screen_text
@@ -1922,6 +1925,18 @@ def gate_translation_avoid(manifest, avoid: list[tuple[str, str]]) -> list[str]:
     return out
 
 
+def gate_gloss(manifest, source_language: str = "la") -> list[str]:
+    """Bracketed Latin glosses the house style removes, per translation text.
+    ``exscriptor.gloss.trim`` removes them and leaves the English as it is."""
+    out = []
+    for key, t in text_records(manifest):
+        if t.get("language") in (None, source_language) or not isinstance(t.get("content"), str):
+            continue
+        found = Counter((why, "[" + g.split("[", 1)[1]) for why, g in gloss.needless(t["content"]))
+        out += [f"{key} {t['language']}: {n} × {why} gloss {g}" for (why, g), n in sorted(found.items())]
+    return out
+
+
 def gate_revision(manifest_path: Path, raw: bytes, work_dir: Path) -> list[str]:
     """A staged manifest is never revised in place: its batch slug is spent (HTTP 409, Hurtado
     p3-023). The revision is <stem>-v2.json, which build_manifest gives its own slug."""
@@ -2112,6 +2127,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         "facsimile-start": gate_facsimile_start(manifest, _leaf_ocr(leaf_ocr or work_dir / "tmp" / "facsimile-ocr.json"),
                                                 source_language, work_dir / "edition"),
         "print-reads": gate_print_reads(manifest, src_docs),
+        "gloss": gate_gloss(manifest, source_language),
         "translation-avoid": gate_translation_avoid(manifest, read_avoid(work_dir / "translation-avoid.tsv")),
         "spot-check": spot_check_findings,
         "spot-check-translation": spot_check_tr_findings,
@@ -2129,7 +2145,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         prior = {"residue": gate_residue(bm), "orthography": gate_orthography(bm, allow),
                  "spelling": gate_spelling(bm, spelling, allow), "quotes": gate_quotes(bm),
                  "seams": gate_seams(bm, src_docs), "parity": gate_parity(bm, src_docs),
-                 "duplicates": gate_duplicates(bm)}
+                 "duplicates": gate_duplicates(bm), "gloss": gate_gloss(bm, source_language)}
     readings = site_readings(site_reading_files(work_dir))
     for form, words in durable_blind_readings(work_dir).items():
         readings.setdefault(form, []).extend(words)
