@@ -18,6 +18,12 @@ def corpus_lexicon(forms: dict) -> str:
 
 
 @pytest.fixture(autouse=True)
+def no_live_text(monkeypatch):
+    """Preflight reads the live text an edit replaces (the ratchet); these tests never reach the platform."""
+    monkeypatch.setattr(pf, "live_before", lambda manifest, api=None: {})
+
+
+@pytest.fixture(autouse=True)
 def corpus_map(tmp_path):
     """Every work sits under the corpus spelling map (an empty one here)."""
     (tmp_path / "spelling-map.tsv").write_text("form\tedition\treason\n")
