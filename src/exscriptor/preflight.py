@@ -155,6 +155,9 @@ RESIDUE = {
     # a raised letter written with an opening caret and no closing one (« II^a II^ae », « qu^a 1 »,
     # « 3^a^m »): the reader prints the caret. The print's form is « IIª IIae », « quª 1 ».
     "open superscript": re.compile(r"(?<=\w)\^[\w(][^\s^\[\]]{0,3}(?!\^)(?=[\s,.;:)\]]|$)", re.M),
+    # a note opener written backwards (« vt patet [^1 … »): an inline note is « ^[ … ] », so the
+    # reader prints the bracket and caret (work 79, batch 980; schola-thomistica #599)
+    "inverted note opener": re.compile(r"\[\^"),
     # two spaces between words: a key or note removed with the spaces around it (« quia [α] omnino »)
     "double space": re.compile(r"(?<=\S)[ \t]{2,}(?=\S)"),
     # TODO inside a run of capitals is the Spanish word («DE TODO GÉNERO»)
@@ -1402,6 +1405,18 @@ def unread_sites(run_files, ledger_rows: list[dict]) -> list[str]:
     return out
 
 
+CORPUS_COUNT = re.compile(r"\(\d[\d,]* in the corpus\)")
+
+
+def waiver_key(gate: str, finding: str) -> str:
+    """A finding as a waiver matches it: without the numbers the tool regenerates. A corpus count
+    moves with every lexicon or text change, so a waiver written against « (12905 in the corpus) »
+    stopped applying at the next build (Leonine tome II: an afternoon of waivers invalidating each
+    other, schola-thomistica #649); a seam's block number shifts with any change above it."""
+    finding = CORPUS_COUNT.sub("(N in the corpus)", finding)
+    return seams.waiver_key(finding) if gate == "seams" else finding
+
+
 def misreading_waived(form: str, reason: str, readings: dict[str, list[tuple[str, str]]]) -> bool:
     """Require the claimed form, two distinct readers whose recorded reads give it, and no
     recorded read of the site that gives anything else.
@@ -2166,7 +2181,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
                 left[k] -= n
                 preexisting.append(item)
                 continue
-            same = (lambda a, b: seams.waiver_key(a) == seams.waiver_key(b)) if gate == "seams" else str.__eq__
+            same = lambda a, b: waiver_key(gate, a) == waiver_key(gate, b)
             w = next((w for w in waivers if w.get("gate") == gate and same(str(w.get("finding")), item)
                       and str(w.get("reason") or "").strip()
                       and contextual_waiver_allowed(gate, item)
@@ -2182,7 +2197,8 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
                 gates[gate]["site_reader_read"] = refused
             why_refused = {}
             for item in open_items:
-                matched = [w for w in waivers if w.get("gate") == gate and w.get("finding") == item]
+                matched = [w for w in waivers if w.get("gate") == gate
+                           and waiver_key(gate, str(w.get("finding"))) == waiver_key(gate, item)]
                 if not matched:
                     continue
                 form = item.split(":")[0]

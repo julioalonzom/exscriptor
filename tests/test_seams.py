@@ -256,3 +256,9 @@ def test_lowercase_continuation_after_a_long_block_is_still_flagged():
     # the attribution exemption needs a bold name just before and a short block
     text = ("Thesis dicit quod multa.\n\nsed ideo non est verum quod dicitur hic longe.")
     assert [v[1] for v in seams.seam_violations(text)] == ["LOWER-START"]
+
+
+def test_an_english_premise_opening_with_a_curly_quote_is_not_a_seam():
+    """The translation of a «-opened premise opens with “: the same printed boundary."""
+    text = "“Whatever is commanded, is lawful:\n\n“but this is forbidden;\n\n“therefore it is not lawful.”"
+    assert not [v for v in seams.seam_violations(text) if v[1] in ("LOWER-START", "NONTERMINAL-END")]

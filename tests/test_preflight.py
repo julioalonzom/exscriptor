@@ -1689,3 +1689,20 @@ def test_the_digraph_ae_is_not_a_drop_cap():
 def test_a_roman_chapter_with_its_verse_is_a_numeral():
     from exscriptor.orthography_screen import ROMAN_RE
     assert ROMAN_RE.match("IV³⁰")
+
+
+def test_an_inverted_note_opener_is_residue():
+    from exscriptor import preflight as pf
+    m = {"works": [{"sections": [{"section_key": "s1", "texts": [
+        {"language": "la", "content": "vt patet [^1 Aug. de Trin.] in fine.", "role": "transcription"}]}]}]}
+    assert any("inverted note opener" in f for f in pf.gate_residue(m))
+    m["works"][0]["sections"][0]["texts"][0]["content"] = "vt patet^[1 Aug. de Trin.] in fine."
+    assert not any("inverted note opener" in f for f in pf.gate_residue(m))
+
+
+def test_a_waiver_survives_a_regenerated_corpus_count():
+    from exscriptor.preflight import waiver_key
+    a = "cauſa: once in the batch, one letter from 'causa' (12905 in the corpus): a likely misreading"
+    b = "cauſa: once in the batch, one letter from 'causa' (12,977 in the corpus): a likely misreading"
+    assert waiver_key("misreadings", a) == waiver_key("misreadings", b)
+    assert waiver_key("misreadings", a) != waiver_key("misreadings", a.replace("cauſa", "caufa"))
