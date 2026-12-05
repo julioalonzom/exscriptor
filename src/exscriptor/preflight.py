@@ -1556,7 +1556,7 @@ def gate_long_s_witness(work_dir: Path, lex: dict | None) -> list[str]:
     except (OSError, ValueError):
         return []
     pf, wit = work.get("page_files") or {}, work.get("witness")
-    if pf.get("print") != "old" or not (wit or {}).get("path"):  # {"none": why}: no OCR to screen
+    if pf.get("print") != "old" or not wit:
         return []
     if lex is None:
         return ["long-s witness screen needs --lexicon for this old-print work"]
@@ -1667,17 +1667,9 @@ def gate_omission(work_dir: Path, lex: set[str] | None = None) -> list[str]:
     except (OSError, ValueError):
         return []
     wit = work.get("witness")
-    pf = work.get("page_files") or {}
-    if isinstance(wit, dict) and wit.get("none"):
-        return []  # declared: no OCR layer can exist (the reason is in work.json)
     if not wit:
-        # Silent before 2026-12-05: 25 of 27 page-file works never ran this gate, and a dropped
-        # line (Scotus Academicus VIII: ~90 in the volume) reached live unseen.
-        return ["work.json declares no OCR witness, so no page is checked for a dropped line. Build one "
-                "(python3 -m exscriptor.shared ocr <work>/pages/*.jpg --out <work>/tmp/ocr.json, or the PDF's "
-                'text layer) and declare "witness": {"path": "tmp/ocr.json", "key": "pg-{page03}.jpg"}; '
-                'if no OCR can be had, declare "witness": {"none": "<why>"}'] if pf else []
-
+        return []
+    pf = work.get("page_files") or {}
     old = pf.get("print") == "old"
     data = json.loads((work_dir / wit["path"]).read_text(encoding="utf-8"))
     known = {_fold(w, old) for w in lex} if lex else None

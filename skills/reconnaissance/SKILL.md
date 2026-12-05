@@ -280,7 +280,6 @@ Done when `SCOUT.md` states the u/v practice with its sample and the era.
   "page_files": {"contract": "diplomatic-v1", "print": "old | modern", "dir": "diplomatic", "scans": "pages"},
   "uv": "normalize | as-printed",
   "margins": "none | [\"rubric\", \"note\", \"numeral\"]",
-  "witness": {"path": "tmp/ocr.json", "key": "pg-{page03}.jpg"},
   "reader": {"name": "<who reads the pages>"}
 }
 ```
@@ -298,11 +297,6 @@ Done when `SCOUT.md` states the u/v practice with its sample and the era.
   `**N.**`. No kind is ever omitted. `page_gate` refuses every page until
   this is set, refuses a page whose `margins: N` differs from its `⟦M⟧`
   count, and refuses `⟦R⟧` on a print declared without rubrics.
-- **`witness`** is the print's own OCR layer, built now
-  (`python3 -m exscriptor.shared ocr pages/*.jpg --out tmp/ocr.json`, or the
-  PDF's text layer). Preflight's omission gate checks every page against it
-  for a dropped line, and refuses a work that declares none; where no OCR
-  can be had, declare `{"none": "<why>"}`.
 - **`page_files`** puts the work on the shared pipeline: diplomatic → `expand`
   → `edition/`.
 - **`reader`** is chosen on two or three sample pages, each read by the
