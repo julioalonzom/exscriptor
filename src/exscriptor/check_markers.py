@@ -168,7 +168,7 @@ def markup_issues(text: str, name: str, apparatus_keys: bool = False) -> list[st
     return issues
 
 
-def wrap_issues(text: str, name: str, term: str = '.:;!?»"', min_breaks: int = 3) -> list[str]:
+def wrap_issues(text: str, name: str, term: str = '.:;!?»"”’', min_breaks: int = 3) -> list[str]:
     """Flag a page file that kept the PRINT's line breaks (hard wrapping).
 
     The house style is one paragraph per line: a printed line that ends
