@@ -273,6 +273,8 @@ def submit(work: Path,
     jobs_path = run / ("jobs-revise.json" if revise else "jobs.json")
     jobs = read_jobs(jobs_path)
     in_flight = {(u["key"], u["lo"]) for j in jobs if j.get("state") not in TERMINAL for u in j["units"]}
+    rej = run / "rejected.jsonl"
+    refused = {(r["key"], r["lo"], r["hi"]) for r in map(json.loads, rej.read_text().splitlines())} if rej.is_file() else set()
     system = brief.read_text() + (PROTOCOL_REVISE if revise else PROTOCOL_TRANSLATE)
     todo = []
     for key in (keys.split(",") if keys else sorted(p.stem for p in (work / "assembled").glob("*.md"))):
@@ -291,7 +293,12 @@ def submit(work: Path,
         for lo, hi in partition(latin, max_blocks, max_chars):
             if (key, lo) in in_flight or part_path(root, key, lo, hi, revise).exists():
                 continue
-            todo.append((key, lo, hi, latin[lo - 1:hi], draft[lo - 1:hi] if draft else None))
+            # a part refused before is cut into one-block parts: the blocks that pass land, the one that fails is isolated
+            cuts = [(n, n) for n in range(lo, hi + 1)] if hi > lo and (key, lo, hi) in refused else [(lo, hi)]
+            for a, b in cuts:
+                if (key, a) in in_flight or part_path(root, key, a, b, revise).exists():
+                    continue
+                todo.append((key, a, b, latin[a - 1:b], draft[a - 1:b] if draft else None))
     print(f"{len(todo)} parts to submit")
     for i in range(0, len(todo), per_batch):
         grp = todo[i:i + per_batch]

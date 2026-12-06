@@ -71,3 +71,18 @@ def test_harvest_writes_part_doubts_and_refuses_bad_blocks(tmp_path):
     g.harvest(job, st("<<<BLOCK 1>>>\nEnglish one without the note here\n<<<BLOCK 2>>>\nEnglish two\n"), tmp_path, "en", False)
     assert not (root / "parts" / "k.1-2.md").exists()
     assert "notes 1 -> 0" in (tmp_path / "runs" / "translate-en" / "rejected.jsonl").read_text()
+
+
+def test_submit_cuts_a_refused_part_into_single_blocks(tmp_path, monkeypatch):
+    (tmp_path / "assembled").mkdir()
+    (tmp_path / "assembled" / "k.md").write_text("\n\n".join(f"Latin {i}." for i in range(1, 5)) + "\n")
+    run = tmp_path / "runs" / "translate-en"
+    run.mkdir(parents=True)
+    (run / "rejected.jsonl").write_text(json.dumps({"id": "u0", "key": "k", "lo": 1, "hi": 4, "why": ["x"]}) + "\n")
+    sent = []
+    monkeypatch.setattr(g, "call", lambda path, body=None, method="GET": sent.append(body) or {"name": "b", "metadata": {}})
+    monkeypatch.setattr(g.time, "sleep", lambda s: None)
+    (tmp_path / "brief.md").write_text("brief")
+    r = CliRunner().invoke(g.app, ["submit", str(tmp_path), "--brief", str(tmp_path / "brief.md"), "--model", "models/m"])
+    assert r.exit_code == 0 and "4 parts to submit" in r.output
+    assert [(u["lo"], u["hi"]) for u in json.loads((run / "jobs.json").read_text())[0]["units"]] == [(1, 1), (2, 2), (3, 3), (4, 4)]
