@@ -1998,6 +1998,8 @@ LEAD_NUMBER = re.compile(r"^\**(\d{1,4})[°º]?\.(?=[\s^*])")
 PREFIX_LEAK = re.compile(r"^\**(?:LATIN|ENGLISH|SPANISH|TRANSLATION|SOURCE|TARGET|ORIGINAL|TEXT)\**\s*:", re.I)
 ENDS_CLAUSE = re.compile(r"[.?!;:»”’)\]]\W*$")
 OPEN_END = re.compile(r"[\w,]$")
+# A footnote marker after the closing stop (« foreknowledge.¹ », « God.’" 2 ») closes the sentence.
+FOOTNOTE_TAIL = re.compile(r"(?<=[.?!;:»”’\")\]])\s*(?:[⁰¹²³⁴-⁹]+|\d{1,3})$")
 ITALIC = re.compile(r"\*[^*\n]+\*")
 # A number standing alone between two ordinary words: « five 10 ways ». A citation (« book 1 of »,
 # « ch. 3 ») is a translator's rendering of an ordinal and is not flagged.
@@ -2047,7 +2049,7 @@ def gate_translation(manifest, source_language: str = "la") -> list[str]:
                          if x[1] not in CITE_WORDS and not have.get(int(x[2]))]
                 if stray:
                     out.append(f"{at}: stray numeral(s) {stray} the source does not have")
-                if ENDS_CLAUSE.search(strip_notes(s).strip()) and OPEN_END.search(strip_notes(t).strip()):
+                if ENDS_CLAUSE.search(strip_notes(s).strip()) and OPEN_END.search(FOOTNOTE_TAIL.sub("", strip_notes(t).strip())):
                     out.append(f"{at}: cut off: ends {strip_notes(t).strip()[-40:]!r} where the source ends a sentence")
     return out
 

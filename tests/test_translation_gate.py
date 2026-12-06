@@ -49,6 +49,12 @@ def test_a_block_cut_off():
     assert any("cut off" in f for f in found([EN[0], EN[1][:120].rsplit(" ", 1)[0]]))
 
 
+def test_a_footnote_marker_after_the_stop_is_not_a_cut():
+    assert found([EN[0], EN[1] + "¹"]) == []
+    assert found([EN[0], EN[1][:-1] + '.’" 2']) == []
+    assert any("cut off" in f for f in found([EN[0], EN[1][:-1] + "¹"]))
+
+
 def test_a_critical_apparatus_quotes_latin_and_is_not_flagged():
     app = "^[Apparatus: 13 Filii] est add. LNRTVW. 15 est] om. BCMPR. 16 est] om. T. ergo] igitur BCMV, om. T. 3 esse trp. quod et sed ut enim autem vel"
     assert not any("Latin" in f for f in found([EN[0], app]))
