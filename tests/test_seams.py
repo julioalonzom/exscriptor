@@ -262,3 +262,15 @@ def test_an_english_premise_opening_with_a_curly_quote_is_not_a_seam():
     """The translation of a «-opened premise opens with “: the same printed boundary."""
     text = "“Whatever is commanded, is lawful:\n\n“but this is forbidden;\n\n“therefore it is not lawful.”"
     assert not [v for v in seams.seam_violations(text) if v[1] in ("LOWER-START", "NONTERMINAL-END")]
+
+
+def test_a_margin_label_or_a_citation_ends_a_note_but_a_comma_does_not():
+    """Torquemada sets the print's margin labels as notes (2,147 waivers); citation notes end
+    on their number. Both are complete; a note cut on a comma is not."""
+    assert seams.note_violations("Prologus incipit.^[Divisio summae] Et sequitur textus.") == []
+    assert seams.note_violations("Ut dicitur.^[*S. Thom.* I q. 2, art. 2] Et sequitur.") == []
+    assert seams.note_violations("Ut dicitur.^[Cf. Pa VII, 100b] Et sequitur.") == []
+    cut = "Ut dicitur.^[Hoc autem esse tribuendum gratiae, negavit Faustus,] Et sequitur."
+    assert [v[1] for v in seams.note_violations(cut)] == ["NOTE-END"]
+    long = "Ut dicitur.^[Voluntas creata quo modo sit causa mali et quomodo non sit] Et sequitur."
+    assert [v[1] for v in seams.note_violations(long)] == ["NOTE-END"]

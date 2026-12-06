@@ -1744,3 +1744,18 @@ def test_unknown_words_in_an_editors_note_are_its_english(tmp_path):
 
 def test_latex_left_in_the_text_is_residue():
     assert pf.gate_residue(manifest(la=r"Primum $\mathrm{x}$ argumentum.\newpage", en=None))
+
+
+def test_a_waiver_cannot_claim_pre_existing_the_ratchet_decides(tmp_path):
+    """1,757 of 5,859 waivers in scriptorium said 'pre-existing in the live text': the ratchet
+    measures that against the live text itself, so the claim waives nothing."""
+    m = manifest(en=None)
+    m["works"][0]["sections"][0]["texts"][0]["content"] = "Textus primus est.\n\nsed continuatio sequitur."
+    wd, path = make_work(tmp_path, m)
+    [finding] = pf.run(path, work_dir=wd)["gates"]["seams"]["findings"]
+    (wd / "preflight-waivers.json").write_text(json.dumps(
+        [{"gate": "seams", "finding": finding, "reason": "Pre-existing in the live text: unchanged"}]))
+    rep = pf.run(path, work_dir=wd)
+    assert not rep["gates"]["seams"]["passed"]
+    assert rep["gates"]["seams"]["waiver_refused"] == {finding: "a pre-existing finding is the ratchet's to "
+                                                                "measure against the live text, not a waiver's"}
