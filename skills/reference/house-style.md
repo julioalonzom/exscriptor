@@ -120,7 +120,10 @@ Each of these was once a judgement call. Apply the rule; do not re-decide it.
    `*Ioan.* XIV`, `Cf. num. XIX`, translations included (`q. CXIII`, never
    `q. 113`). The print's small capitals are capitals. Figures stay figures
    where the print has figures (`art. 4`, `ad 2`, `n. 5`, verses). This
-   supersedes the earlier two-tier rule (subdivisions lowercase).
+   supersedes the earlier two-tier rule (subdivisions lowercase). Applied by
+   `expand run` (a numeral right after `qu. art. dist. lib. cap. lect.`…); a
+   translation by `python3 -m exscriptor.house citations`; the `residue` gate
+   refuses what is left.
 2. **The page is not the paragraph.** Running heads, page numbers, signatures
    and catchwords are never text. A page or column break never ends a
    paragraph: a new block starts where the print signals one (for example an

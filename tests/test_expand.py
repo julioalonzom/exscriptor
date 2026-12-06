@@ -116,7 +116,7 @@ def test_a_nasal_stroke_cut_like_an_accent_is_a_nasal_bar():
 
 
 def test_roman_numerals_untouched():
-    assert run("lib. iv, cap. xv, lxv, v. XIV vlli").text == "lib. iv, cap. xv, lxv, v. XIV ulli"
+    assert run("lib. iv, cap. xv, lxv, v. XIV vlli").text == "lib. IV, cap. XV, lxv, v. XIV ulli"  # u/v never touches a numeral; rule 1 capitalizes a citation one
 
 
 def test_lexicon_never_turns_a_word_into_a_numeral():
