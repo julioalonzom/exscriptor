@@ -115,6 +115,8 @@ def main(work: Annotated[Path, typer.Argument(help="The work dir")],
                                          ("allow_file", work / "orthography-allow.txt"), ("lexicon", lexicon))
                  if v and Path(v).exists()}
         flags = {k: str(Path(v).resolve()) for k, v in flags.items()}
+    elif lexicon:
+        flags["lexicon"] = str(Path(lexicon).resolve())  # an explicit --lexicon is never dropped
     for k, v in flags.items():
         cmd += [f"--{k.replace('_', '-')}"] if v is True else [f"--{k.replace('_', '-')}", str((work / v).resolve())]
     _run("expand", cmd)
