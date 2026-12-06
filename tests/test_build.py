@@ -61,3 +61,18 @@ def test_an_explicit_lexicon_reaches_expand_when_expand_json_lacks_one(tmp_path,
     r = CliRunner().invoke(build.app, [str(tmp_path), "--lexicon", str(lex)])
     assert r.exit_code == 0, r.output
     assert str(lex.resolve()) in cmds["expand"]
+
+
+def test_edition_rules_and_dropped_layers_reach_assemble(tmp_path, monkeypatch):
+    # Berthold on Proclus (2026-12-06): the commentary prints the text it comments on; each is its own work
+    (tmp_path / "work.json").write_text(json.dumps({"pages": {"first": 1, "last": 1}, "facsimile": False,
+                                                    "edition_rules": "edition_rules.py", "drop_layers": ["PROCLUS"],
+                                                    "manifest": {"batch_slug": "w-v1"}}))
+    (tmp_path / "structure.json").write_text(json.dumps({"sections": []}))
+    cmds = {}
+    monkeypatch.setattr(build, "_run", lambda step, cmd: cmds.setdefault(step, cmd))
+    r = CliRunner().invoke(build.app, [str(tmp_path)])
+    assert r.exit_code == 0, r.output
+    a = cmds["assemble"]
+    assert a[a.index("--edition-rules") + 1] == str(tmp_path / "edition_rules.py")
+    assert a[a.index("--drop-layer") + 1] == "PROCLUS"
