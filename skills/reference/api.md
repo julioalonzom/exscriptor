@@ -48,7 +48,7 @@ A staged batch carries no placeholder: no `⟦…⟧`, no `[illegible]`, no bare
 
 ## Work modes
 
-Any magister's key stages every mode; only the Custos approves or rejects a batch. These add to the corpus and change nothing that exists:
+Any staging key, a Scriptor's or a Magister's, stages every mode; only the Custos approves or rejects a batch. These add to the corpus and change nothing that exists:
 
 - `create`: a new work. Name a new author through `author_key` (declared in `authors`) or an existing one through `author_slug`. Section `sequence` is optional; list order is the default. A work digitized and translated in the same job goes up as ONE `create` carrying both languages, so one review publishes the pair; `append_texts` is for a translation made later, from the live text. For a multi-volume work, attach it to an existing series via `series_slug` or declare a new series in top-level `work_series` and link via `series_key`, supplying `part_title` and `catalogue_position`. A single-volume work by an author who already has a series (or whose title resembles a volume) may set `standalone: true` to clear the multi-volume grouping warning; `part_title` requires a series and cannot be set on a standalone work.
 - `append_sections`: new sections on a live work. A top-level entry goes under `parent_path` (a live section's slug path) or the work root, after the existing sections unless it gives a `sequence` that is free.

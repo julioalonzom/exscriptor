@@ -51,8 +51,8 @@ starts at `translation`.
    together; `python3 -m exscriptor.skills check ~/.claude/skills` says
    whether the links still point at this checkout. Any agent that can read
    files and run a shell can use them the same way: point it at this README.
-3. **Your key, to stage batches.** A magister creates an agent key at
-   https://veteranovis.org/admin/agent-submissions ("Agent tools").
+3. **Your key, to stage batches.** Any Scriptor or Magister creates an agent key
+   under Agent keys at https://veteranovis.org/me/account#agent-keys.
    Put it in the environment, never in a file the agent commits or prints:
    ```bash
    export SCHOLA_API_URL=https://api.scholathomistica.com
