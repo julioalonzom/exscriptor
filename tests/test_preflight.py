@@ -1798,3 +1798,15 @@ def test_a_page_list_refresh_carries_the_live_gaps_without_owning_them():
     gaps = pf.refreshed_coverage(m, set(), leaves=lambda slug: live)
     assert gaps and gaps == facsimile.coverage_errors(m["works"][0])
     assert pf.refreshed_coverage(m, set(), leaves=lambda slug: live | {"pg-003.jpg"}) == []
+
+
+def test_a_numbered_editors_note_counts_for_an_escalated_reading():
+    # Álvarez pg-070 (2026-12-06): the assembler numbers notes, ^[12. Editor's note: ...]
+    from exscriptor.preflight import escalations_without_note
+    final = "argumentum^[12. Editor's note: argumentum is restored where ink obscures the middle letters.]"
+    row = {"id": "x", "unit": "pg-070", "verdict": "editorial-note", "escalate": True, "final": final}
+    assert not escalations_without_note([row], {"pg-070": f"hoc {final} est"}, {})
+    # Álvarez pg-560: the row's final is the note itself
+    note = "Editor's note: the second numeral is obscured by ink; 86 is read from the argument."
+    page = f"infra,^[⟦M⟧ *Diſp. 86.*]^[{note}] intelligendum"
+    assert not escalations_without_note([dict(row, unit="pg-560", final=note)], {"pg-560": page}, {})
