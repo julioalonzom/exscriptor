@@ -311,6 +311,15 @@ def test_a_correction_of_the_source_language_needs_no_alignment(tmp_path):
     assert pf.run(path, work_dir=wd)["gates"]["alignment"]["passed"]
 
 
+def test_a_correction_of_an_original_in_another_language_declares_its_role(tmp_path):
+    """The open Greek of Aristotle mended beside its Latin is an original, not a translation: role transcription."""
+    def edit(**extra):
+        return {"title": "X", "summary": "Notes closed.", "works": [{"import_mode": "edit", "slug": "w", "operations": [
+            {"op": "put_text", "section_id": 1, "language": "grc", "content": "Ἡ περὶ φύσεως ἐπιστήμη.", "expected_text_id": 5, **extra}]}]}
+    wd, path = make_work(tmp_path, edit(role="transcription"))
+    assert pf.run(path, work_dir=wd)["gates"]["alignment"]["passed"]
+
+
 def test_residue_refuses_unclosed_doubled_and_nested_notes(tmp_path):
     ok = "Verba^[46. Verba Hugonis … censeas. [Editor's note: the print reads *Quiquid*; read *Quidquid*.]] sunt."
     assert pf.note_defects(ok) == []

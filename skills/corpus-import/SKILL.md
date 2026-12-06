@@ -52,6 +52,8 @@ correction to live text is an `edit`. Each operation is guarded as
 `expected_text_id`, a field change by its current value in `expected`), and
 the batch summary carries the evidence.
 
+A `put_text` that mends an ORIGINAL text (the open Greek of Aristotle beside its Latin, a transcription) says `"role": "transcription"`: without a role the alignment gate takes the language for a translation and asks for a disposition of every pair.
+
 **Staging is a full dry run.** The server applies the batch to production
 inside a transaction and rolls it back, so every error approval would raise
 comes back now and the batch is refused. A staged batch passes approval
