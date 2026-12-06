@@ -169,6 +169,10 @@ RESIDUE = {
     # an italic span that swallows a paragraph numeral (« 1*. Ratio …* »,
     # « *27.* Ad »): rendered as a literal asterisk or an unnumbered paragraph
     "italic numeral": re.compile(r"^(?:\d+\*\.|\*\d+\.\*)\s", re.M),
+    # the print's paragraph mark kept as a character (Soto 874, Bontempi V, Torquemada): house
+    # style rule 2 makes it a paragraph break, which `expand run --paragraphs` applies; a literal
+    # use the reconnaissance recorded is waived with its reason
+    "pilcrow": re.compile("¶"),
     # a note cut at the page foot whose continuation was never joined (« ap-] »),
     # or an editor's note standing in for the missing rest
     "note cut mid-word": NOTE_CUT,
