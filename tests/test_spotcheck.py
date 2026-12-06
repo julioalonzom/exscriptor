@@ -231,3 +231,13 @@ def test_translation_spotcheck_samples_verifies_and_catches_gaming_and_defects(t
     m_mut["works"][0]["sections"][0]["texts"][1]["content"] += " Extra."
     rep_stale = sc.verify_translation(wd, target="en", manifest=m_mut)
     assert not rep_stale["passed"] and any("stale translation spotcheck" in e for e in rep_stale["integrity_errors"])
+
+
+def test_a_greek_source_block_is_sampled(tmp_path):
+    wd, mp, m = _make_translated_manifest(tmp_path)
+    texts = m["works"][0]["sections"][0]["texts"]
+    texts[0]["language"], texts[0]["role"] = "grc", "transcription"
+    texts[0]["content"] = "\n\n".join([" ".join(["ἔστι"] * 14)] * 2)
+    mp.write_text(json.dumps(m), encoding="utf-8")
+    rec = sc.sample_translation(mp, target="en", source_language="grc", count=1)
+    assert rec["tasks"][0]["source_words"] == 14

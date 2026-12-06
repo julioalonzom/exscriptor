@@ -120,6 +120,12 @@ def fold_tokens(text: str) -> list[str]:
     return re.findall(r"[a-z]+", t)
 
 
+def word_count(text: str) -> int:
+    """Words in any script: fold_tokens keeps only a-z, so a Greek block counts as empty."""
+    t = strip_notes(COMMENT_RE.sub(" ", text))
+    return max(len(fold_tokens(text)), len(re.findall(r"[^\W\d_]+", t)))
+
+
 def clean_body_words(page_text: str) -> list[str]:
     """Extract readable body words from a page file, dropping comments, zones, headings, and inline notes."""
     text = COMMENT_RE.sub(" ", page_text)
@@ -551,11 +557,11 @@ def _translation_pairs(
             p_sha = sha256_bytes(f"{sec_key}\0{idx}\0{s_blk}\0{t_blk}".encode("utf-8"))
             hash_map[f"{sec_key}#{idx}"] = p_sha
             s_toks = fold_tokens(s_blk)
-            if len(s_toks) < 12:
+            s_words = word_count(s_blk)
+            if s_words < 12:
                 continue
-            t_toks = fold_tokens(t_blk)
             s_set = set(s_toks)
-            if len(s_toks) >= 80:
+            if s_words >= 80:
                 risk = "long-block"
             elif s_set & NEGATION_WORDS and s_set & SCHOLASTIC_TERMS:
                 risk = "negation-scholastic"
@@ -570,8 +576,8 @@ def _translation_pairs(
                 "block_index": idx,
                 "pair_sha256": p_sha,
                 "kind": risk,
-                "source_words": len(s_toks),
-                "target_words": len(t_toks),
+                "source_words": s_words,
+                "target_words": word_count(t_blk),
                 "source": s_blk,
                 "target": t_blk,
             })
