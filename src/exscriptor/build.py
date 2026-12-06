@@ -137,6 +137,10 @@ def main(work: Annotated[Path, typer.Argument(help="The work dir")],
         voices += ["--edition-rules", str(work / cfg["edition_rules"])]
     for zone in cfg.get("drop_layers") or ():
         voices += ["--drop-layer", zone]
+    # scan-adjudicated page joins (``joins.json``, assemble's docstring): a sentence the print carries over
+    # a page after a citation's full stop reads as a paragraph break to the mechanical join (Scotus XI).
+    if (work / "joins.json").is_file():
+        voices += ["--join-decisions", str(work / "joins.json")]
     _run("assemble", [py, "-m", "exscriptor.assemble", "--pages", str(edition / "pg-{n:03d}.md"),
                       "--range", f"{first}-{last}", "--structure", str(work / "structure.json"),
                       "--out-dir", str(work / "assembled"), *voices])

@@ -76,3 +76,18 @@ def test_edition_rules_and_dropped_layers_reach_assemble(tmp_path, monkeypatch):
     a = cmds["assemble"]
     assert a[a.index("--edition-rules") + 1] == str(tmp_path / "edition_rules.py")
     assert a[a.index("--drop-layer") + 1] == "PROCLUS"
+
+
+def test_join_decisions_file_reaches_assemble(tmp_path, monkeypatch):
+    (tmp_path / "work.json").write_text(json.dumps({"pages": {"first": 1, "last": 1}, "facsimile": False,
+                                                    "manifest": {"batch_slug": "w-v1"}}))
+    (tmp_path / "structure.json").write_text(json.dumps({"sections": []}))
+    cmds = {}
+    monkeypatch.setattr(build, "_run", lambda step, cmd: cmds.setdefault(step, cmd))
+    assert CliRunner().invoke(build.app, [str(tmp_path)]).exit_code == 0
+    assert "--join-decisions" not in cmds["assemble"]
+    cmds.clear()
+    (tmp_path / "joins.json").write_text("{}")
+    assert CliRunner().invoke(build.app, [str(tmp_path)]).exit_code == 0
+    a = cmds["assemble"]
+    assert a[a.index("--join-decisions") + 1] == str(tmp_path / "joins.json")
