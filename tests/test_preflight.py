@@ -7,6 +7,7 @@ from typer.testing import CliRunner
 
 from exscriptor import alignment as al
 from exscriptor import ledger as lg
+from exscriptor import facsimile
 from exscriptor import preflight as pf
 
 LA = "Primum argumentum est hoc.^[1. Arist.]\n\nSecundum sic procedit."
@@ -1775,3 +1776,16 @@ def test_a_waiver_cannot_claim_pre_existing_the_ratchet_decides(tmp_path):
     assert not rep["gates"]["seams"]["passed"]
     assert rep["gates"]["seams"]["waiver_refused"] == {finding: "a pre-existing finding is the ratchet's to "
                                                                 "measure against the live text, not a waiver's"}
+
+
+def test_a_page_list_refresh_carries_the_live_gaps_without_owning_them():
+    """An edit batch re-sends the live page list with shifted offsets: a leaf the live list never
+    filed is the live work's gap (Salmanticenses I, 2026-12-06), unless the batch's list differs."""
+    pages = [{"filename": f"pg-{n:03d}.jpg", "section_path": ["a"], "sequence": i, "text_offset": i}
+             for i, n in enumerate((1, 2, 4, 5))]
+    m = {"works": [{"slug": "w", "import_mode": "edit",
+                    "operations": [{"op": "set_facsimile", "pages": pages}]}]}
+    live = {p["filename"] for p in pages}
+    gaps = pf.refreshed_coverage(m, set(), leaves=lambda slug: live)
+    assert gaps and gaps == facsimile.coverage_errors(m["works"][0])
+    assert pf.refreshed_coverage(m, set(), leaves=lambda slug: live | {"pg-003.jpg"}) == []

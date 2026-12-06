@@ -2147,6 +2147,32 @@ def live_before(manifest: dict, api: str | None = None) -> dict[tuple[int, str],
     return out
 
 
+def live_leaves(slug: str, api: str | None = None) -> set[str]:
+    """The file names of a live work's page list (every section's scans)."""
+    import urllib.parse
+    from exscriptor import snapshot
+    api = api or snapshot.credential("SCHOLA_API_URL", required=False) or snapshot.API
+    outline = snapshot.get(api, f"/api/works/{urllib.parse.quote(slug)}/outline")
+    return {str(r.get("image_path") or "").rsplit("/", 1)[-1]
+            for n in snapshot.nodes(outline.get("sections") or [])
+            for r in snapshot.get(api, f"/api/sections/{n['id']}/scans") or []}
+
+
+def refreshed_coverage(manifest: dict, blank: set[str], leaves=live_leaves) -> list[str]:
+    """Coverage gaps an edit batch only carries over: its ``set_facsimile`` files exactly the
+    live work's leaves (offsets shifted by its text fixes), so a gap there is the live page
+    list's (Salmanticenses I: pp. 6, 311, 312, 314 never filed), not the batch's."""
+    out = []
+    for w in manifest.get("works") or []:
+        if w.get("import_mode") != "edit":
+            continue
+        names = {p.get("filename") for op in w.get("operations") or [] if op.get("op") == "set_facsimile"
+                 for p in op.get("pages") or []}
+        if names and names == leaves(w.get("slug")):
+            out += facsimile.coverage_errors(w, blank=blank)
+    return out
+
+
 def before_manifest(manifest: dict, before: dict[tuple[int, str], str]) -> dict:
     """The manifest as the live texts stand: only the put_texts whose live text was read,
     holding that text (titles and other operations stay out, so none is excused)."""
@@ -2306,6 +2332,10 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
                  "duplicates": gate_duplicates(bm), "gloss": gate_gloss(bm, source_language),
                  "translation": gate_translation(bm, source_language),
                  **({"unknown": gate_unknown(bm, vocab, judged, own_verdicts)} if judged else {})}
+        try:
+            prior["facsimile-coverage"] = refreshed_coverage(manifest, blank_leaves(work_dir))
+        except SystemExit as e:
+            ratchet_info = {"coverage-skipped": str(e)}
     readings = site_readings(site_reading_files(work_dir))
     for form, words in durable_blind_readings(work_dir).items():
         readings.setdefault(form, []).extend(words)
@@ -2368,7 +2398,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
                 gates[gate].setdefault("waiver_refused", {}).update(why_refused)
     info = {"spelling-map": {"path": str(map_path), "sha": house.map_hash(map_path)}}
     if before:
-        ratchet_info = {"live_texts": len(before),
+        ratchet_info = {**ratchet_info, "live_texts": len(before),
                         "preexisting": {g: len(v["preexisting"]) for g, v in gates.items() if v.get("preexisting")}}
     if ratchet_info:
         info["ratchet"] = ratchet_info
