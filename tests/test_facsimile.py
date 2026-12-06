@@ -238,3 +238,10 @@ def test_an_edit_batch_relists_images_the_custos_stored():
     create = {"import_mode": "create", "slug": "w", "sections": [{"section_key": "a", "texts": [
         {"language": "la", "content": "x"}]}], "facsimile": [page]}
     assert any("without sha256" in e for e in fx.validate_rows(create, require_sha256=True))
+
+
+def test_leaf_window_drops_the_printed_index_leaves():
+    from exscriptor.facsimile import leaf_window
+    ocr = {"pg-010.jpg": "a", "pg-011.jpg": "b", "pg-252.jpg": "c", "pg-253.jpg": "index"}
+    assert sorted(leaf_window(ocr, 11, 252)) == ["pg-011.jpg", "pg-252.jpg"]
+    assert leaf_window(ocr, None, None) is ocr
