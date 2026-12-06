@@ -1810,3 +1810,26 @@ def test_a_numbered_editors_note_counts_for_an_escalated_reading():
     note = "Editor's note: the second numeral is obscured by ink; 86 is read from the argument."
     page = f"infra,^[⟦M⟧ *Diſp. 86.*]^[{note}] intelligendum"
     assert not escalations_without_note([dict(row, unit="pg-560", final=note)], {"pg-560": page}, {})
+
+
+def test_note_numbers_that_count_alike_but_number_apart():
+    # Lennerz thesis 21, batch 920: the English numbered each note one behind the Latin
+    la = "sin»^[1047. Conc. Trid.] Lord»^[1048. Ibid.]"
+    en = "sin”^[1046. Conc. Trid.] Lord”^[1047. Ibid.]"
+    assert pf.parity({"la": la, "en": en}) == ["note numbers differ from note 1: en=1046, la=1047"]
+    assert pf.parity({"la": la, "en": en.replace("1047.", "1048.").replace("1046.", "1047.")}) == []
+
+
+def test_stub_blocks_and_greek_in_the_latin_slot():
+    def sec(**t):
+        return {"works": [{"sections": [{"section_key": "c1", "texts": [
+            {"language": k, "content": v} for k, v in t.items()]}]}]}
+    greek = "Σημεῖον δέ· καὶ γὰρ τὰς ἐνστάσεις οὕτω φέρομεν, ὡς κατὰ παντὸς ἐρωτώμενοι."
+    # Aristotle Greek, 1106: the Bekker text staged in the Latin slot beside the Greek
+    out = pf.gate_residue(sec(grc=greek, la=greek + " Quoniam autem impossibile est aliter se habere."))
+    assert any("Greek sentence" in f and "[la]" in f for f in out)
+    # Leonine Physics quotes its Greek lemma inside the Latin: no Greek text beside it
+    assert pf.gate_residue(sec(la=greek + "\n\nSignum autem.")) == []
+    # De caelo, 1107: a marginal number set as a block; a marked heading is a heading
+    assert any("only a numeral" in f for f in pf.gate_residue(sec(grc="2\n\n" + greek)))
+    assert pf.gate_residue(sec(la="**§. I.**\n\nSignum autem.")) == []

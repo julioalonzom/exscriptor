@@ -201,6 +201,7 @@ def _mixed_case_romans(text: str) -> list[tuple[int, int]]:
             spans.append(m.span())
     return spans
 FOOTNOTE = re.compile(r"\^\[")
+NOTE_NUMBER = re.compile(r"\^\[\s*(\d{1,4})\.\s")
 # The one note allowed in one language only (schola-translate, "Footnotes"):
 # parity counts the print's apparatus, not the editor's. Editor's notes are
 # translated (house style), so a translation's note counts as one too.
@@ -263,9 +264,34 @@ LATIN_ONLY = {"space before punctuation": SPACE_BEFORE, "unjoined hyphen": UNJOI
               "drop cap read with its small capital": DROP_CAP_SMALL}
 
 
+# eight Greek words running, outside notes: a sentence, not a quoted term
+GREEK_RUN = re.compile(r"(?:[\u0370-\u03ff\u1f00-\u1fff’'᾽]+[\s,.;:·]+){7}[\u0370-\u03ff\u1f00-\u1fff]+")
+# a block that is only a numeral or a letter (« 2 », « E », « 1. »): a marginal number or a
+# section letter set as a paragraph, so the texts no longer pair (Aristotle Greek, 1107, 1108).
+# A marked heading (« **V.** », « **§. I.** ») is a heading, not a stub.
+STUB_BLOCK = re.compile(r"(?:\d{1,4}|[^\W\d_])\.?")
+
+
+def block_defects(lang: str, content: str, greek_beside: bool = False) -> list[tuple[str, str]]:
+    """Blocks that are not paragraphs of this text: a stub, or, where the section carries a
+    Greek text beside this one, a block in Greek (Aristotle Greek, 1104-1106: the Bekker text
+    staged in the Latin slot). A Latin text that quotes its Greek lemma itself (Leonine
+    Physics, Molina's dedication) has no Greek text beside it."""
+    out = []
+    for b in alignment.blocks(content):
+        if STUB_BLOCK.fullmatch(b):
+            out.append(("block that is only a numeral or a letter", b))
+        elif greek_beside and not lang.startswith(("grc", "el")):
+            run = GREEK_RUN.search(strip_notes(b))
+            if run:
+                out.append(("Greek sentence in a text beside the Greek", run.group(0)[:60]))
+    return out
+
+
 def gate_residue(manifest) -> list[str]:
     out = []
     for key, langs in sections_by_key(manifest).items():
+        greek = any(l.startswith(("grc", "el")) for l in langs)
         for lang, content in langs.items():
             checks = {**RESIDUE, **LATIN_ONLY} if lang == "la" else RESIDUE
             for label, rx in checks.items():
@@ -279,6 +305,8 @@ def gate_residue(manifest) -> list[str]:
                     out.append(f"{key} [{lang}]: {n} × {label} near {text[max(0, m.start() - 30):m.end() + 30]!r}")
             for kind, at in note_defects(content):
                 out.append(f"{key} [{lang}]: {kind} inline note near {content[max(0, at - 30):at + 50]!r}")
+            for kind, b in block_defects(lang, content, greek):
+                out.append(f"{key} [{lang}]: {kind}: {b!r}")
             romans = _mixed_case_romans(content)
             if romans:
                 s0, e0 = romans[0]
@@ -483,6 +511,13 @@ def parity(langs: dict[str, str]) -> list[str]:
             continue  # a Greek text or a source set as one block has its own paragraphs (2026-12-05)
         if len(set(counts.values())) > 1:
             out.append(f"{label} differ: " + ", ".join(f"{l}={n}" for l, n in sorted(counts.items())))
+    # numbered notes (« ^[1046. …] ») that count alike but number apart: one language's
+    # numbering slipped (Lennerz thesis 21, batch 920: the English one behind the Latin)
+    nums = {lang: NOTE_NUMBER.findall(c) for lang, c in langs.items()}
+    if all(nums.values()) and len({len(v) for v in nums.values()}) == 1 and len({tuple(v) for v in nums.values()}) > 1:
+        at = next(i for i, xs in enumerate(zip(*nums.values())) if len(set(xs)) > 1)
+        out.append(f"note numbers differ from note {at + 1}: "
+                   + ", ".join(f"{l}={v[at]}" for l, v in sorted(nums.items())))
     return out
 
 
