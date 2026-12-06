@@ -194,10 +194,13 @@ pages (`diplomatic/`; a legacy modern work without `page_files`:
       it can first. Each disagreement is a site made with
       `exscriptor.shared witness-sites` and read blind on its own line:
       `references/hard-sites.md`.
-   4. **Lexicon**: `python3 -m exscriptor.lexicon oov` over the edition
-      text, with a lexicon built without this work. The forms preflight's
-      `misreadings` gate lists are adjudicated in context where the alternative
-      is clearly impossible; otherwise use blind reads (`references/hard-sites.md`). Read the list per page: a sound page's unknowns are glosses,
+   4. **Lexicon**: every unknown word gets one verdict in
+      `<work>/lexicon-verdicts.tsv` before staging; preflight's `unknown` gate
+      refuses the batch otherwise (`references/unknown-words.md`: the list,
+      the verdicts, the print confusions that are never variants). The forms
+      preflight's `misreadings` gate lists are adjudicated in context where
+      the alternative is clearly impossible; otherwise use blind reads
+      (`references/hard-sites.md`). Read the list per page: a sound page's unknowns are glosses,
       names and rare Latin; an unsound page's are the OCR layer's own
       misreads (`contusio` for *confusio*, `sc` for `scr`). That is the test
       for a reader that copied its lines from the witness instead of reading
@@ -357,6 +360,8 @@ QA is finished when all three hold:
 
 ## References
 
+- `references/unknown-words.md`: judging the unknown words, the verdict
+  file and its vocabulary.
 - `references/hard-sites.md`: hard sites (misreadings, second-reader
   disagreements): making them, the reader, what a reading decides, what
   counts as a recorded read.

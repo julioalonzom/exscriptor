@@ -163,6 +163,8 @@ RESIDUE = {
     # TODO inside a run of capitals is the Spanish word («DE TODO GÉNERO»)
     "todo": re.compile(r"(?<![A-ZÁÉÍÓÚÜÑ] )\b(?:TODO|TBD|FIXME)\b(?! [A-ZÁÉÍÓÚÜÑ]{2})|" + XXX_PLACEHOLDER),
     "placeholder": re.compile(r"\[(?:Block|Translation|Paragraph) \d+[^\]]*\]"),
+    # a LaTeX command left by a reader (« \mathrm{ », « \newpage »; lexicon audit 2026-12-06)
+    "latex": re.compile(r"\\[A-Za-z]{2,}"),
     "stray asterisk": STRAY_ASTERISK,
     # an italic span that swallows a paragraph numeral (« 1*. Ratio …* »,
     # « *27.* Ad »): rendered as a literal asterisk or an unnumbered paragraph
@@ -1647,6 +1649,39 @@ def gate_long_s_swap(work_dir: Path, lex: dict | None, rows: list[dict] = ()) ->
     return out
 
 
+def gate_unknown(manifest, vocab, judged: tuple, own: dict) -> list[str]:
+    """Every Latin word in the batch is vouched for: by the corpus (``SCREEN_SPREAD`` units), by a
+    paradigm (the lexicon's ``--known`` list), or by a verdict (the corpus's, or the work's own
+    ``lexicon-verdicts.tsv``). A form judged a misread fails wherever it appears.
+
+    The misreadings screen catches a nonword one letter from a frequent word; a nonword with no
+    such neighbour passed every gate. Pass 3 of the lexicon audit found 3,974 of them live,
+    staged as late as 2026-12-01 (``agrotare``, ``coaretatur``, ``necescessarium``)."""
+    accepted, rejected, known = judged
+    texts = [t for label, t in manifest_units(manifest, "la") if label.startswith("text:")]
+    found = lexicon.unknown(texts, vocab, accepted - set(rejected), known)
+    out = []
+    for form in sorted(found):
+        v = own.get(form)
+        if v and v[0] in lexicon.REJECT_VERDICTS:
+            out.append(f"{form}: judged {v[0]} in lexicon-verdicts.tsv"
+                       + (f" (read {v[1]!r})" if v[1] else "") + ": fix the page")
+        elif v and v[0] in lexicon.ACCEPT_VERDICTS:
+            why = lexicon.needs_scan(form, v, vocab, rejected)
+            if why:
+                out.append(f"{form}: judged {v[0]}, but {why}: read the site on the scan and say so "
+                           "('scan: …') in the verdict's note, or fix the page")
+        elif form in rejected:
+            out.append(f"{form}: judged a misread in the corpus"
+                       + (f" (read {rejected[form]!r})" if rejected[form] else "")
+                       + ": fix the page, or record this work's reading in lexicon-verdicts.tsv with 'scan: …' in the note")
+        else:
+            near = lexicon.confusion(form, vocab)
+            out.append(f"{form}: unknown word with no verdict" + (f"; {near!r} is a word (a print confusion?)" if near else "")
+                       + ": judge it (`exscriptor.lexicon unknown` lists them) into lexicon-verdicts.tsv")
+    return out
+
+
 def gate_scripts(work_dir: Path) -> list[str]:
     """A script in a work dir that work.json does not name is a step the next agent cannot find.
 
@@ -2131,6 +2166,9 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         except ValueError as e:
             why, vocab = f"{e} (an older exscriptor built it, so one work's misread counts as Latin)", None
     oov_info = {"refused": why} if why else {}
+    vpath = work_dir / "lexicon-verdicts.tsv"
+    own_verdicts = lexicon.read_verdicts([vpath]) if vpath.exists() else {}
+    judged = lexicon.judged(lexicon_path) if lexicon_path and vocab is not None else None
     if lexicon_path and vocab is not None:
         texts = [t for label, t in manifest_units(manifest, "la") if label.startswith("text:")]
         # A documented print error is evidence, not text awaiting correction.
@@ -2191,6 +2229,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         "catchword": [] if edit_only else gate_catchword(work_dir),
         "long-s-swap": [] if edit_only else gate_long_s_swap(work_dir, vocab if vocab is not None else lex, [r for p in ledgers if Path(p).exists() for r in ledger.load(Path(p))]),
         "omission": [] if edit_only else gate_omission(work_dir, lex),
+        "unknown": gate_unknown(manifest, vocab, judged, own_verdicts) if judged else [],
         "scripts": [] if edit_only else gate_scripts(work_dir),
         "misreadings": misreadings + unreconciled_sites(
             site_reading_files(work_dir), [t for label, t in manifest_units(manifest, "la") if label.startswith("text:")],
@@ -2224,7 +2263,8 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
                  "spelling": gate_spelling(bm, spelling, allow), "quotes": gate_quotes(bm),
                  "seams": gate_seams(bm, src_docs), "parity": gate_parity(bm, src_docs),
                  "duplicates": gate_duplicates(bm), "gloss": gate_gloss(bm, source_language),
-                 "translation": gate_translation(bm, source_language)}
+                 "translation": gate_translation(bm, source_language),
+                 **({"unknown": gate_unknown(bm, vocab, judged, own_verdicts)} if judged else {})}
     readings = site_readings(site_reading_files(work_dir))
     for form, words in durable_blind_readings(work_dir).items():
         readings.setdefault(form, []).extend(words)
