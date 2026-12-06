@@ -514,6 +514,9 @@ def main() -> int:
         manifest["works"].append(edit)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if (args.work_dir / "work.json").exists():
+        from exscriptor.build import record
+        record(args.work_dir, args.out)
     secs = manifest["works"][0].get("sections", [])
     pages = manifest["works"][0].get("facsimile") or []
     print(f"{args.out}: {len(secs)} sections, {sum(len(s['texts']) for s in secs)} texts, "
