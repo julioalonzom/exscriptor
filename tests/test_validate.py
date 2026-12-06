@@ -194,7 +194,7 @@ def test_submit_dry_run_calls_validate_without_recording_staged(validate_server,
     sha = hashlib.sha256(mpath.read_bytes()).hexdigest()
     preflight.report_path(mpath).write_text(
         json.dumps({"sha256": sha, "passed": True, "gates": {}, "exscriptor": release.identity(),
-                    "info": {"oov": {"forms": 0}}}),
+                    "info": {"oov": {"forms": 0}, "server-validate": {"valid": True}}}),
         encoding="utf-8",
     )
 
@@ -231,3 +231,27 @@ def test_validate_cli_exit_codes(validate_server, tmp_path):
     state["body"]["valid"] = False
     state["body"]["errors"] = ["bad slug"]
     assert runner.invoke(validate.app, [str(mpath)]).exit_code == 1
+
+
+def test_a_report_that_never_reached_the_platform_cannot_stage(validate_server, tmp_path, monkeypatch):
+    """Of 440 saved reports, 398 never reached /validate (no token seen, offline, or older than the
+    gate): the review page then showed warnings preflight had passed. Such a report stages nothing."""
+    work = tmp_path / "demo"
+    (work / "manifests").mkdir(parents=True)
+    mpath = work / "manifests" / "demo-v1.json"
+    mpath.write_text(json.dumps(_minimal_manifest()), encoding="utf-8")
+    monkeypatch.setattr(preflight, "misreadings_unscreened", lambda m, r: None)
+    monkeypatch.setattr(preflight, "gate_metadata", lambda m: [])
+
+    def report(**k):
+        preflight.report_path(mpath).write_text(json.dumps(preflight.run(mpath, work_dir=work, **k)))
+        return preflight.verify(mpath)
+
+    assert "did not reach the platform" in report(offline=True)
+    for env_name in validate.TOKEN_ENV_NAMES:
+        monkeypatch.delenv(env_name, raising=False)
+    monkeypatch.delenv("DIGITIZATION_ENV", raising=False)
+    monkeypatch.delenv("SCHOLA_ENV", raising=False)
+    assert "SCHOLA_IMPORT_TOKEN" in report()
+    monkeypatch.setenv("SCHOLA_IMPORT_TOKEN", "stci_validate_test")
+    assert report() is None

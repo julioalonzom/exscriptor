@@ -49,6 +49,9 @@ def server(monkeypatch):
     srv.shutdown()
 
 
+ONLINE = {"server-validate": {"valid": True, "errors": 0, "warnings": 0}}
+
+
 def staged_manifest(tmp_path, sources=(OURS,), passed=True):
     work = tmp_path / "w"
     (work / "manifests").mkdir(parents=True)
@@ -58,7 +61,7 @@ def staged_manifest(tmp_path, sources=(OURS,), passed=True):
     path.write_text(json.dumps(m))
     sha = hashlib.sha256(path.read_bytes()).hexdigest()
     preflight.report_path(path).write_text(json.dumps({"sha256": sha, "passed": passed, "gates": {},
-                                                             "exscriptor": release.identity()}))
+                                                             "exscriptor": release.identity(), "info": ONLINE}))
     return path
 
 
@@ -210,7 +213,7 @@ def test_submit_refuses_ungrouped_multi_volume_work_against_live_author(server, 
     path.write_text(json.dumps(m))
     sha = hashlib.sha256(path.read_bytes()).hexdigest()
     preflight.report_path(path).write_text(
-        json.dumps({"sha256": sha, "passed": True, "gates": {}, "exscriptor": release.identity()})
+        json.dumps({"sha256": sha, "passed": True, "gates": {}, "exscriptor": release.identity(), "info": ONLINE})
     )
     result = run(path)
     assert result.exit_code != 0 and "billuart-summa" in result.output and seen == []
@@ -220,7 +223,7 @@ def test_submit_refuses_ungrouped_multi_volume_work_against_live_author(server, 
     path.write_text(json.dumps(m))
     sha2 = hashlib.sha256(path.read_bytes()).hexdigest()
     preflight.report_path(path).write_text(
-        json.dumps({"sha256": sha2, "passed": True, "gates": {}, "exscriptor": release.identity()})
+        json.dumps({"sha256": sha2, "passed": True, "gates": {}, "exscriptor": release.identity(), "info": ONLINE})
     )
     result2 = run(path)
     assert result2.exit_code == 0, result2.output

@@ -9,7 +9,9 @@ without creating a pending batch or needing a checkout of ``vetera-novis``.
 
 When used inside ``exscriptor.preflight``, offline runs (no ``stci_`` token,
 unreachable API, or ``--offline``) record a skipped/offline note in the
-report's ``info`` section without breaking offline preflight.
+report's ``info`` section without breaking offline preflight; such a report
+cannot stage (``preflight.verify`` refuses it), since the review page's warnings
+were never seen.
 """
 from __future__ import annotations
 

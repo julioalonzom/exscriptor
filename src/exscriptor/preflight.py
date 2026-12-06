@@ -2295,6 +2295,10 @@ def verify(manifest_path: Path) -> str | None:
         return f"preflight failed: {', '.join(failed)}"
     if unscreened := misreadings_unscreened(json.loads(manifest_path.read_text(encoding="utf-8")), rep):
         return unscreened
+    sv = (rep.get("info") or {}).get("server-validate") or {"skipped": "the report is older than the gate"}
+    if "skipped" in sv:  # the review page's warnings were never seen: they would reach the editor
+        return (f"preflight did not reach the platform's /validate ({sv['skipped']}); run it online with "
+                "SCHOLA_IMPORT_TOKEN set (or DIGITIZATION_ENV naming the file that holds it)")
     return None
 
 
