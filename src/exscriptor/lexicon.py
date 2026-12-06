@@ -237,7 +237,9 @@ CONFUSIONS = (("ae", "a"), ("oe", "o"), ("ct", "et"), ("s", "f"), ("f", "s"), ("
               ("c", "e"), ("e", "c"), ("n", "u"), ("u", "n"), ("m", "rn"), ("rn", "m"),
               ("d", "cl"), ("h", "li"))
 CONFUSION_MIN = 50  # the swap must give a form the corpus has this often
-EDITOR_NOTE_RE = re.compile(r"\^\[(?:N\. )?Editor['’]s note[^\]]*\]")
+# ``^[Editor's note: …]``, numbered ``^[10. Editor's note: …]``, or the tail of a footnote
+# ``[Editor's note: …]``: the note quotes the print's misread on purpose and is English.
+EDITOR_NOTE_RE = re.compile(r"\^?\[(?:\d+\.\s*)?Editor['’]s note[^\]]*\]")
 UNKNOWN_MIN_LEN = 5
 
 

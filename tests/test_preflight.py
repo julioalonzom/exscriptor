@@ -1745,6 +1745,19 @@ def test_unknown_words_in_an_editors_note_are_its_english(tmp_path):
     assert pf.run(path, work_dir=wd, lexicon_path=lex)["gates"]["unknown"]["passed"]
 
 
+def test_a_numbered_or_footnote_tail_editors_note_is_english_too(tmp_path):
+    """Live works number their notes (``^[10. Editor's note: …]``) and a note inside a footnote is
+    its bracketed tail: the print's form quoted there is no unknown word (Alvarez, 2026-12-06)."""
+    la = ("Auxilium efficax^[10. Editor's note: the print reads afficax; read efficax.] "
+          "docet.^[3. Corpus docet. [Editor's note: the print reads corpvs; read corpus.]]")
+    wd, path = make_work(tmp_path, manifest(la=la, en=None))
+    lex = tmp_path / "lex.json"
+    lex.write_text(json.dumps({**json.loads(corpus_lexicon({"corpus": 9, "docet": 9, "auxilium": 9, "efficax": 9})),
+                               "verdicts": {"accepted": [], "rejected": {}}}))
+    gate = pf.run(path, work_dir=wd, lexicon_path=lex)["gates"]["unknown"]
+    assert gate["passed"], gate
+
+
 def test_latex_left_in_the_text_is_residue():
     assert pf.gate_residue(manifest(la=r"Primum $\mathrm{x}$ argumentum.\newpage", en=None))
 
