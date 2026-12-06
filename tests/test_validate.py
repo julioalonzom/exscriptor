@@ -255,3 +255,13 @@ def test_a_report_that_never_reached_the_platform_cannot_stage(validate_server, 
     assert "SCHOLA_IMPORT_TOKEN" in report()
     monkeypatch.setenv("SCHOLA_IMPORT_TOKEN", "stci_validate_test")
     assert report() is None
+
+
+def test_a_page_list_refresh_that_drops_no_leaf_is_not_a_finding():
+    from exscriptor.validate import refreshes_pages
+    pages = [{"filename": f"leaf-{i:04d}.jpg"} for i in (0, 1, 1, 2)]  # a leaf filed for two sections counts once
+    m = {"works": [{"slug": "w", "operations": [{"op": "put_text"}, {"op": "set_facsimile", "pages": pages}]}]}
+    assert refreshes_pages("Work w: facsimile replaces 3 existing pages", m)
+    assert not refreshes_pages("Work w: facsimile replaces 4 existing pages", m)  # 4 rows, 3 leaves
+    assert not refreshes_pages("Work x: facsimile replaces 1 existing pages", m)
+    assert not refreshes_pages("Work w: something else", m)
