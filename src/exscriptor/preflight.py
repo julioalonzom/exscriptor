@@ -1952,6 +1952,66 @@ def gate_gloss(manifest, source_language: str = "la") -> list[str]:
     return out
 
 
+LATIN_FUNCTION_WORDS = frozenset("et est quod ut sed enim autem vel sicut quia ergo etiam igitur quae qui sunt esse eius "
+                       "hoc ab ac atque nam tamen quidem dicitur ad cum non ex quam aut sive seu inquit".split())
+LEAD_NUMBER = re.compile(r"^\**(\d{1,4})[°º]?\.(?=[\s^*])")
+PREFIX_LEAK = re.compile(r"^\**(?:LATIN|ENGLISH|SPANISH|TRANSLATION|SOURCE|TARGET|ORIGINAL|TEXT)\**\s*:", re.I)
+ENDS_CLAUSE = re.compile(r"[.?!;:»”’)\]]\W*$")
+OPEN_END = re.compile(r"[\w,]$")
+ITALIC = re.compile(r"\*[^*\n]+\*")
+# A number standing alone between two ordinary words: « five 10 ways ». A citation (« book 1 of »,
+# « ch. 3 ») is a translator's rendering of an ordinal and is not flagged.
+CITE_WORDS = frozenset("book books chapter chapters ch question questions q article articles a art n no nos p pp col "
+                       "verse verses v vol lect lecture lectures d dist distinction disp disputation sect section thesis "
+                       "cap c lib part tome tom psalm ps prop proposition objection objections reply ad canon can "
+                       "session sess letter epist sermon homily hom tract tr fol line l number numbers pages page and "
+                       "to or in year years".split())
+STRAY_NUMBER = re.compile(r"\b([a-z]+) (\d+)(?= [a-z])")
+# A critical apparatus quotes the source's variants in its own language: it is not a block left untranslated.
+APPARATUS = re.compile(r"^\W*(?:critical apparatus|apparatus|printed p\.)", re.I)
+TRANSLATION_KIND = re.compile(r"(.*?) block \d+: (still in Latin|a leaked prefix|paragraph number|stray numeral|cut off)")
+
+
+def latin_share(block: str) -> tuple[int, int]:
+    w = re.findall(r"[a-z]+", ITALIC.sub(" ", strip_notes(block)).lower())  # an italic Latin term is quoted
+    return sum(x in LATIN_FUNCTION_WORDS for x in w), len(w)
+
+
+def gate_translation(manifest, source_language: str = "la") -> list[str]:
+    """Per-pair defects of a translation that need no reader: Latin left untranslated, a leaked
+    prompt prefix, a paragraph number that differs from the source's, a numeral the source does
+    not have, a block cut off where its source's sentence ends. Pairs are compared only when the
+    block counts agree (parity answers when they do not)."""
+    out = []
+    langs = {t.get("language") for _, t in text_records(manifest)} - {source_language, None}
+    for lang in sorted(langs):
+        for key, (src, tgt) in alignment.pairs_by_section(manifest, source_language, lang).items():
+            if not src:
+                continue
+            sb, tb = alignment.blocks(src), alignment.blocks(tgt)
+            if len(sb) != len(tb):
+                continue
+            for i, (s, t) in enumerate(zip(sb, tb), 1):
+                at = f"{key} [{lang}] block {i}"
+                la, n = latin_share(t)
+                if n >= 15 and la >= 6 and not APPARATUS.match(t) and la >= 0.15 * n and latin_share(s)[0] >= la:
+                    out.append(f"{at}: still in Latin ({la} of {n} words are Latin function words): "
+                               f"{t[:70]!r}")
+                if PREFIX_LEAK.match(t.strip()):
+                    out.append(f"{at}: a leaked prefix {t.strip()[:30]!r}")
+                ls, lt = LEAD_NUMBER.match(s.strip()), LEAD_NUMBER.match(t.strip())
+                if (ls and ls[1]) != (lt and lt[1]):
+                    out.append(f"{at}: paragraph number {lt and lt[1]!r} where the source has {ls and ls[1]!r}")
+                have = alignment.numerals(s)
+                stray = [x[2] for x in STRAY_NUMBER.finditer(strip_notes(t))
+                         if x[1] not in CITE_WORDS and not have.get(int(x[2]))]
+                if stray:
+                    out.append(f"{at}: stray numeral(s) {stray} the source does not have")
+                if ENDS_CLAUSE.search(strip_notes(s).strip()) and OPEN_END.search(strip_notes(t).strip()):
+                    out.append(f"{at}: cut off: ends {strip_notes(t).strip()[-40:]!r} where the source ends a sentence")
+    return out
+
+
 def gate_revision(manifest_path: Path, raw: bytes, work_dir: Path) -> list[str]:
     """A staged manifest is never revised in place: its batch slug is spent (HTTP 409, Hurtado
     p3-023). The revision is <stem>-v2.json, which build_manifest gives its own slug."""
@@ -1993,7 +2053,7 @@ def _work_spot_check_config(work_dir: Path) -> tuple[bool, float]:
 # gates over it, and a finding the live text already had is pre-existing: reported,
 # counted in the live debt, but not the batch's to carry. Without the live text
 # (offline, a text since replaced) the whole section answers, as before.
-RATCHET = ("residue", "orthography", "spelling", "quotes", "seams", "parity", "duplicates")
+RATCHET = ("residue", "orthography", "spelling", "quotes", "seams", "parity", "duplicates", "translation")
 
 
 def live_before(manifest: dict, api: str | None = None) -> dict[tuple[int, str], str]:
@@ -2034,6 +2094,8 @@ def _ratchet_key(gate: str, finding: str) -> tuple[str, int]:
     times: the batch may lower the count, never raise it."""
     if gate == "seams":
         return seams.waiver_key(finding), 1
+    if gate == "translation" and (m := TRANSLATION_KIND.match(finding)):
+        return f"{m[1]}: {m[2]}", 1  # an edit shifts block numbers and the quoted words
     f = re.sub(r" near '.*'$", "", finding, flags=re.S)
     m = re.match(r"(.*?: )(\d+) × (.*)$", f, flags=re.S)
     return (m[1] + m[3], int(m[2])) if m else (f, 1)
@@ -2143,6 +2205,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
                                                 source_language, work_dir / "edition"),
         "print-reads": gate_print_reads(manifest, src_docs),
         "gloss": gate_gloss(manifest, source_language),
+        "translation": gate_translation(manifest, source_language),
         "translation-avoid": gate_translation_avoid(manifest, read_avoid(work_dir / "translation-avoid.tsv")),
         "spot-check": spot_check_findings,
         "spot-check-translation": spot_check_tr_findings,
@@ -2160,7 +2223,8 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         prior = {"residue": gate_residue(bm), "orthography": gate_orthography(bm, allow),
                  "spelling": gate_spelling(bm, spelling, allow), "quotes": gate_quotes(bm),
                  "seams": gate_seams(bm, src_docs), "parity": gate_parity(bm, src_docs),
-                 "duplicates": gate_duplicates(bm), "gloss": gate_gloss(bm, source_language)}
+                 "duplicates": gate_duplicates(bm), "gloss": gate_gloss(bm, source_language),
+                 "translation": gate_translation(bm, source_language)}
     readings = site_readings(site_reading_files(work_dir))
     for form, words in durable_blind_readings(work_dir).items():
         readings.setdefault(form, []).extend(words)
