@@ -298,6 +298,7 @@ Done when `SCOUT.md` states the u/v practice with its sample and the era.
   `**N.**`. No kind is ever omitted. `page_gate` refuses every page until
   this is set, refuses a page whose `margins: N` differs from its `⟦M⟧`
   count, and refuses `⟦R⟧` on a print declared without rubrics.
+- **`facsimile`**: `false` for a work that attaches no scan images (every page carries an apparatus or other text the project may not publish); `exscriptor.build` then skips the facsimile steps. Default true.
 - **`page_files`** puts the work on the shared pipeline: diplomatic → `expand`
   → `edition/`.
 - **`reader`** is chosen on two or three sample pages, each read by the

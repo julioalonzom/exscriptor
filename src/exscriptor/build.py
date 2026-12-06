@@ -130,15 +130,18 @@ def main(work: Annotated[Path, typer.Argument(help="The work dir")],
     _run("assemble", [py, "-m", "exscriptor.assemble", "--pages", str(edition / "pg-{n:03d}.md"),
                       "--range", f"{first}-{last}", "--structure", str(work / "structure.json"),
                       "--out-dir", str(work / "assembled")])
+    # ``"facsimile": false`` in work.json: the work attaches no scan images (a print whose every
+    # page carries a modern apparatus the project may not publish); no leaf is aligned or filed.
+    with_facsimile = cfg.get("facsimile", True) is not False
     fm = work / "facsimile-manifest.json"
-    if fm.exists() and (stale := _stale_facsimile(work, fm)):
+    if with_facsimile and fm.exists() and (stale := _stale_facsimile(work, fm)):
         # the section tree changed since the leaves were aligned: align again (the leaf OCR is kept)
         typer.echo(f"[facsimile] realign: {stale}")
         fm.unlink()
     build = [py, "-m", "exscriptor.manifest", str(work), "--mode", cfg.get("mode", "create"),
              "--languages", languages, "--out", str(manifest)]
     _run("manifest", build)
-    if not (work / "facsimile-manifest.json").exists():
+    if with_facsimile and not (work / "facsimile-manifest.json").exists():
         ocr = work / "tmp" / "facsimile-ocr.json"
         if not ocr.exists():
             ocr.parent.mkdir(exist_ok=True)
@@ -147,8 +150,9 @@ def main(work: Annotated[Path, typer.Argument(help="The work dir")],
         _run("facsimile", [py, "-m", "exscriptor.facsimile", str(manifest), "--align", str(ocr),
                            "--page-offset", str(-int(cfg["pages"].get("printed_offset", 0)))])
         _run("manifest", build)
-    _run("facsimile", [py, "-m", "exscriptor.facsimile", str(manifest), "--fix"])
-    _run("manifest", build)
+    if with_facsimile:
+        _run("facsimile", [py, "-m", "exscriptor.facsimile", str(manifest), "--fix"])
+        _run("manifest", build)
     pre = [py, "-m", "exscriptor.preflight", str(manifest)]
     _run("preflight", pre + (["--lexicon", str(lexicon)] if lexicon else []))
     if screen:
