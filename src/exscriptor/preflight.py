@@ -1994,7 +1994,9 @@ def gate_gloss(manifest, source_language: str = "la") -> list[str]:
 
 LATIN_FUNCTION_WORDS = frozenset("et est quod ut sed enim autem vel sicut quia ergo etiam igitur quae qui sunt esse eius "
                        "hoc ab ac atque nam tamen quidem dicitur ad cum non ex quam aut sive seu inquit".split())
-LEAD_NUMBER = re.compile(r"^\**(\d{1,4})[°º]?\.(?=[\s^*])")
+LEAD_NUMBER = re.compile(r"^\**(\d{1,4})[°º]?\\?\.(?=[\s^*])")
+# A translation may name the number it carries: « *Objection 1.* », « Reply to Objection 2 », « Objeción 1 ».
+LABELLED_NUMBER = re.compile(r"^\**(?:[^\W\d]+\.?\s+){1,3}(\d{1,4})\b")
 PREFIX_LEAK = re.compile(r"^\**(?:LATIN|ENGLISH|SPANISH|TRANSLATION|SOURCE|TARGET|ORIGINAL|TEXT)\**\s*:", re.I)
 ENDS_CLAUSE = re.compile(r"[.?!;:»”’)\]]\W*$")
 OPEN_END = re.compile(r"[\w,]$")
@@ -2041,7 +2043,8 @@ def gate_translation(manifest, source_language: str = "la") -> list[str]:
                                f"{t[:70]!r}")
                 if PREFIX_LEAK.match(t.strip()):
                     out.append(f"{at}: a leaked prefix {t.strip()[:30]!r}")
-                ls, lt = LEAD_NUMBER.match(s.strip()), LEAD_NUMBER.match(t.strip())
+                ls = LEAD_NUMBER.match(s.strip())
+                lt = LEAD_NUMBER.match(t.strip()) or (ls and LABELLED_NUMBER.match(t.strip()))
                 if (ls and ls[1]) != (lt and lt[1]):
                     out.append(f"{at}: paragraph number {lt and lt[1]!r} where the source has {ls and ls[1]!r}")
                 have = alignment.numerals(s)

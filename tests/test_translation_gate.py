@@ -55,6 +55,12 @@ def test_a_footnote_marker_after_the_stop_is_not_a_cut():
     assert any("cut off" in f for f in found([EN[0], EN[1][:-1] + "¹"]))
 
 
+def test_a_number_named_by_a_label_or_escaped_is_kept():
+    assert found([EN[0].replace("**1.** It", "*Objection 1.* It"), EN[1]]) == []
+    assert found([EN[0].replace("**1.**", "1\\."), EN[1]]) == []
+    assert any("paragraph number" in f for f in found([EN[0].replace("**1.** It", "*Objection 2.* It"), EN[1]]))
+
+
 def test_a_critical_apparatus_quotes_latin_and_is_not_flagged():
     app = "^[Apparatus: 13 Filii] est add. LNRTVW. 15 est] om. BCMPR. 16 est] om. T. ergo] igitur BCMV, om. T. 3 esse trp. quod et sed ut enim autem vel"
     assert not any("Latin" in f for f in found([EN[0], app]))
