@@ -42,7 +42,7 @@ FIX = {
 
 # What a manifest is built from: the page files and every file the build reads besides them.
 INPUTS = ("work.json", "structure.json", "decisions.tsv", "abbreviations.tsv", "facsimile-manifest.json",
-          "assembled/ASSEMBLY.json")
+          "assembled/ASSEMBLY.json", "edition_rules.py")
 
 
 def inputs_sha(work: Path) -> str:
@@ -129,9 +129,17 @@ def main(work: Annotated[Path, typer.Argument(help="The work dir")],
         typer.echo("[structure] FAILED: no structure.json\nnext: build the section tree from the headings "
                    "(the scout's TOC, or the work's structure builder), then build again")
         raise typer.Exit(1)
+    # A print that carries two voices (a commentary printing the text it comments on) publishes one:
+    # ``"edition_rules": "edition_rules.py"`` (a file in the work dir exposing ``edition(text)``) and
+    # ``"drop_layers": ["NAME"]`` reach assemble, so the choice is rebuilt, never patched.
+    voices = []
+    if cfg.get("edition_rules"):
+        voices += ["--edition-rules", str(work / cfg["edition_rules"])]
+    for zone in cfg.get("drop_layers") or ():
+        voices += ["--drop-layer", zone]
     _run("assemble", [py, "-m", "exscriptor.assemble", "--pages", str(edition / "pg-{n:03d}.md"),
                       "--range", f"{first}-{last}", "--structure", str(work / "structure.json"),
-                      "--out-dir", str(work / "assembled")])
+                      "--out-dir", str(work / "assembled"), *voices])
     # ``"facsimile": false`` in work.json: the work attaches no scan images (a print whose every
     # page carries a modern apparatus the project may not publish); no leaf is aligned or filed.
     with_facsimile = cfg.get("facsimile", True) is not False
