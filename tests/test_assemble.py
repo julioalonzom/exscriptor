@@ -15,6 +15,7 @@ def page(n, body, notes=None):
 
 def test_join_kinds():
     assert asm.join_kind("dupli-", "citer est.") == "hyphen"
+    assert asm.join_kind("τὰ παρ-", "αγόμενα, καὶ") == "hyphen"
     assert asm.join_kind("et modo tetigimus,", "Proprium est materiae.") == "space"
     assert asm.join_kind("Finis est.", "sed contra.") == "space"
     assert asm.join_kind("Finis est.", "Sed contra.") == "para"

@@ -246,7 +246,7 @@ def join_kind(prev: str, nxt: str) -> str:
     tail, head = prev.rstrip(), nxt.lstrip()
     if not tail or not head:
         return "para"
-    if re.search(r"[A-Za-zÀ-ÿſ]-[*_]*$", _trailing_inline_notes(tail)[0]):
+    if re.search(r"[A-Za-zÀ-ÿſͰ-Ͽἀ-῿]-[*_]*$", _trailing_inline_notes(tail)[0]):
         return "hyphen"
     if head.startswith("#"):
         return "para"
