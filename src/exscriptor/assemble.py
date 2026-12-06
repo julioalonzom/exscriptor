@@ -62,6 +62,7 @@ structure.json (the TOC, written at scouting before transcription)::
 
     {
       "headings": {"quaestio": "^\\*\\*QUAESTIO\\b", "articulus": "^\\*\\*ARTICULUS\\b"},
+      "language": "grc",             # the text's script: Greek sentences start lowercase and end on · or ;
       "title_line": true,            # a bold line after a heading is its title, also removed;
                                      # so is the line under it that is the section's own title
       "pre": "prooemium",            # section that owns text before the first heading
@@ -814,7 +815,7 @@ def split_sections(text: str, structure: dict,
 
 
 def invariants(key: str, body: str, allow_open_tail: bool = False, *,
-               non_prose: bool = False) -> list[str]:
+               non_prose: bool = False, language: str = "") -> list[str]:
     """Shape defects in one section's text. ``allow_open_tail`` suppresses
     TAIL-TERMINAL: the section is cut by the range, not by the print (see
     ``truncated_tail``)."""
@@ -827,7 +828,7 @@ def invariants(key: str, body: str, allow_open_tail: bool = False, *,
             errs.append(f"{key}: {n} × {label}")
     for kind, at in check_markers.note_defects(body):
         errs.append(f"{key}: {kind} inline note near {body[max(0, at - 30):at + 40]!r}")
-    for idx, kind, snip in seams.seam_violations(body):
+    for idx, kind, snip in seams.seam_violations(body, language=language):
         if kind == "TAIL-TERMINAL" and (allow_open_tail or (
                 non_prose and snip.startswith("no sentence-terminal:"))):
             continue
@@ -927,7 +928,7 @@ def assemble(pages: list[Page], *, structure: dict | None = None, zones: tuple[s
         introduces_child = (body.rstrip().endswith((":", ",")) and child is not None
                             and section_meta.get(child, {}).get("parent") == key)
         errors += invariants(key, body, allow_open_tail=(key == cut or introduces_child),
-                             non_prose=key in non_prose)
+                             non_prose=key in non_prose, language=(structure or {}).get("language", ""))
     return Assembly(sections, pages, report, errors, cut)
 
 

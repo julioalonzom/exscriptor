@@ -368,6 +368,13 @@ def test_invariants_catch_residue_and_seams():
     assert any("sentinel" in e for e in errs) and any("LOWER-START" in e for e in errs)
 
 
+def test_a_greek_text_may_start_lowercase_and_end_on_the_high_stop():
+    # Proclus in Dodds's text (2026-12-06): a Greek sentence is not capitalized
+    body = "εἰ γὰρ μηδαμῇ μετέχοι, ἔσται πλῆθος· ἀλλ’ ἔστιν ἕν."
+    assert any("LOWER-START" in e for e in asm.invariants("s", body))
+    assert asm.invariants("s", body, language="grc") == []
+
+
 def test_renumber_footnotes_one_pass():
     assert asm.renumber_footnotes("a^[7. x] b^[Editor's note: y] c^[2. z]") == \
         "a^[1. x] b^[2. Editor's note: y] c^[3. z]"
