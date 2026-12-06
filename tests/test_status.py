@@ -128,7 +128,7 @@ def test_pending_batch_waits_for_approval(tmp_path):
     (tmp_path / 'manifests').mkdir()
     p=tmp_path / 'manifests/book-v1.json'
     p.write_text('{}')
-    (tmp_path / 'manifests/book-v1.preflight.json').write_text(json.dumps({'passed':True,'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'exscriptor':release.identity()}))
+    (tmp_path / 'manifests/book-v1.preflight.json').write_text(json.dumps({'passed':True,'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'exscriptor':release.identity(),'info':{'server-validate':{'valid':True}}}))
     (tmp_path / 'staged.jsonl').write_text(json.dumps({'status':'pending','batch_id':880,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()})+'\n')
     assert 'await approval' in status.compute(tmp_path)['next']
 

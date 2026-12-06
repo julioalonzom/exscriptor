@@ -51,7 +51,8 @@ def make_work(tmp_path, m):
     return wd, path
 
 
-def test_latin_only_clean_manifest_passes_and_binds_hash(tmp_path):
+def test_latin_only_clean_manifest_passes_and_binds_hash(tmp_path, monkeypatch):
+    monkeypatch.setattr(pf.validate, "gate_server_validate", lambda m, **k: ([], {"valid": True, "errors": 0, "warnings": 0, "screen_findings": 0}))
     wd, path = make_work(tmp_path, manifest(en=None))
     lex = tmp_path / "lex.json"
     lex.write_text(corpus_lexicon({}))
