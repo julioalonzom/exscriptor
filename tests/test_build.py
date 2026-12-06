@@ -44,3 +44,20 @@ def test_a_work_with_facsimiles_still_aligns_and_fixes_them(tmp_path, monkeypatc
     monkeypatch.setattr(build, "_run", lambda step, cmd: steps.append(step))
     CliRunner().invoke(build.app, [str(tmp_path)])
     assert steps.count("facsimile") >= 2
+
+
+def test_an_explicit_lexicon_reaches_expand_when_expand_json_lacks_one(tmp_path, monkeypatch):
+    # Álvarez (2026-12-06): EXPAND.json without a lexicon, and build --lexicon was dropped,
+    # so every nasal bar went to pending.tsv
+    (tmp_path / "work.json").write_text(json.dumps({"pages": {"first": 1, "last": 1}, "facsimile": False,
+                                                    "manifest": {"batch_slug": "w-v1"}}))
+    (tmp_path / "structure.json").write_text(json.dumps({"sections": []}))
+    (tmp_path / "edition").mkdir()
+    (tmp_path / "edition" / "EXPAND.json").write_text(json.dumps({"table": "abbreviations.tsv"}))
+    lex = tmp_path / "lex.json"
+    lex.write_text("{}")
+    cmds = {}
+    monkeypatch.setattr(build, "_run", lambda step, cmd: cmds.setdefault(step, cmd))
+    r = CliRunner().invoke(build.app, [str(tmp_path), "--lexicon", str(lex)])
+    assert r.exit_code == 0, r.output
+    assert str(lex.resolve()) in cmds["expand"]
