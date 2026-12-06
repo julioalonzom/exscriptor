@@ -572,7 +572,8 @@ def expand_text(text: str, page: str, *, rules: list[Rule], decisions: list[Deci
             return cur
 
         out_parts.append(TOKEN.sub(repl, part))
-    res.text = "".join(out_parts)
+    res.text, caps = house.citation_capitals("".join(out_parts))
+    res.changes += [(a, b, "rule", "house:citation-numeral") for a, b in caps]
     if spelling:
         # The halves of a word a page break splits are never respelled alone
         # (simi- + liter is not simi- + litter): the joined word decides, and

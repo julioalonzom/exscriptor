@@ -253,3 +253,20 @@ def test_preflight_flags_a_mixed_pair(tmp_path):
     mp.write_text(json.dumps(m), encoding="utf-8")
     rep = pf.run(mp, work_dir=wd)
     assert any("tanquam->tamquam" in f for f in rep["gates"]["spelling"]["findings"])
+
+
+def test_citation_numerals_are_capitals_outside_editors_notes():
+    # house style rule 1; batch 1017 staged « Qu. xxvii » and was superseded for it
+    text = "supra^[Qu. xxvii, art. 4; qu. XLI.] lib. ii, cap. v; art. vix ^[Editor's note: the print reads qu. xx.] Q. 25"
+    out, changed = house.citation_capitals(text)
+    assert out == "supra^[Qu. XXVII, art. 4; qu. XLI.] lib. II, cap. V; art. vix ^[Editor's note: the print reads qu. xx.] Q. 25"
+    assert changed == [("xxvii", "XXVII"), ("ii", "II"), ("v", "V")]
+
+
+def test_citations_command_rewrites_a_translation(tmp_path):
+    from typer.testing import CliRunner
+    f = tmp_path / "q1.md"
+    f.write_text("As he says^[Leonine edition: Qu. ix, art. 6.].", encoding="utf-8")
+    r = CliRunner().invoke(house.app, ["citations", str(f)])
+    assert r.exit_code == 0 and "1 citation numerals" in r.output
+    assert f.read_text(encoding="utf-8") == "As he says^[Leonine edition: Qu. IX, art. 6.]."

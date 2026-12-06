@@ -303,6 +303,10 @@ def gate_residue(manifest) -> list[str]:
                 if n:
                     m = rx.search(text)
                     out.append(f"{key} [{lang}]: {n} × {label} near {text[max(0, m.start() - 30):m.end() + 30]!r}")
+            low = house.CITATION_ROMAN.findall(drop_editorial_notes(content))
+            if low:
+                out.append(f"{key} [{lang}]: {len(low)} × lower-case roman numeral in a citation "
+                           f"({''.join(low[0])!r}; house style rule 1: `expand run` capitalizes them; `python3 -m exscriptor.house citations <files>` for a translation)")
             for kind, at in note_defects(content):
                 out.append(f"{key} [{lang}]: {kind} inline note near {content[max(0, at - 30):at + 50]!r}")
             for kind, b in block_defects(lang, content, greek):

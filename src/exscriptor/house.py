@@ -217,6 +217,24 @@ def respell(word: str, rows: list[Row]) -> tuple[str, Row] | None:
         return (new, r) if new != word else None
     return None
 
+# House style rule 1: a Roman numeral in a citation is a capital in every language
+# (« Qu. xxv, art. 1 » -> « Qu. XXV, art. 1 »; batch 1017). Only a numeral right after a
+# citation abbreviation: « lect. viii, ix » leaves « ix », since « c » alone may be « cap. ».
+# ponytail: abbreviation list, not a citation parser; extend it as a print shows a new one.
+CITATION_ROMAN = re.compile(
+    r"\b((?:[Qq]u?|[Qq]uaest|[Aa]rt|[Dd]ist|[Dd]isp|[Ll]ib|[Cc]ap|[Ll]ect|[Ss]ect|[Tt]ract|[Nn]um)\.\s+)"
+    r"((?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})(?<=[ivxlc]))\b")
+
+
+def citation_capitals(text: str) -> tuple[str, list[tuple[str, str]]]:
+    """Capitalize citation numerals outside editor's notes and comments (they quote the print)."""
+    changed, out = [], []
+    for protected, part in _segments(text):
+        if not protected:
+            part = CITATION_ROMAN.sub(lambda m: changed.append((m[2], m[2].upper())) or m[1] + m[2].upper(), part)
+        out.append(part)
+    return "".join(out), changed
+
 
 def _segments(text: str) -> list[tuple[bool, str]]:
     from exscriptor.expand import split_protected  # expand imports this module
@@ -610,6 +628,20 @@ def quotes_cmd(files: Annotated[list[str], typer.Argument(help="English translat
 
 VARIANTS = [("ae", "e"), ("oe", "e"), ("y", "i"), ("th", "t"), ("ch", "c"), ("ph", "f"),
             ("ci", "ti"), ("l", "ll"), ("t", "tt"), ("e", "ae")]
+
+
+@app.command("citations")
+def citations_cmd(files: Annotated[list[str], typer.Argument(help="Page or translation files or globs, rewritten in place")]):
+    """House style rule 1 on text that `expand run` does not build (translations, legacy
+    transcription/ layers): citation numerals in capitals (« qu. xxv » -> « qu. XXV »)."""
+    n = 0
+    for p in _paths(files):
+        text = p.read_text(encoding="utf-8")
+        new, changed = citation_capitals(text)
+        if changed:
+            p.write_text(new, encoding="utf-8")
+            n += len(changed)
+    print(f"{n} citation numerals capitalized")
 
 
 @app.command("candidates")
