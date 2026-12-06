@@ -2028,6 +2028,9 @@ def gate_translation(manifest, source_language: str = "la") -> list[str]:
     block counts agree (parity answers when they do not)."""
     out = []
     langs = {t.get("language") for _, t in text_records(manifest)} - {source_language, None}
+    # A work's original is not a translation of its Latin (Dionysius: Greek original, Latin version).
+    # ponytail: manifest-wide; a batch mixing a Greek-original and a Latin-original work would skip both.
+    langs -= {w.get("original_language") for w in manifest.get("works") or []}
     for lang in sorted(langs):
         for key, (src, tgt) in alignment.pairs_by_section(manifest, source_language, lang).items():
             if not src:
