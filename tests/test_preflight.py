@@ -1833,3 +1833,10 @@ def test_stub_blocks_and_greek_in_the_latin_slot():
     # De caelo, 1107: a marginal number set as a block; a marked heading is a heading
     assert any("only a numeral" in f for f in pf.gate_residue(sec(grc="2\n\n" + greek)))
     assert pf.gate_residue(sec(la="**§. I.**\n\nSignum autem.")) == []
+
+
+def test_a_pilcrow_left_in_the_text_is_residue():
+    # Soto, batch 874: the print's ¶ staged as a character; house style rule 2 makes it a break
+    m = {"works": [{"sections": [{"section_key": "c1", "texts": [
+        {"language": "la", "content": "nec est ullum inconveniens.\n\n¶ Ex quo resolvitur."}]}]}]}
+    assert any("pilcrow" in f for f in pf.gate_residue(m))
