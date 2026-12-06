@@ -61,6 +61,12 @@ def test_a_number_named_by_a_label_or_escaped_is_kept():
     assert any("paragraph number" in f for f in found([EN[0].replace("**1.** It", "*Objection 2.* It"), EN[1]]))
 
 
+def test_the_works_original_is_not_judged_as_a_translation_of_its_latin():
+    mm = m([EN[0], EN[1][:120].rsplit(" ", 1)[0]])
+    mm["works"][0]["original_language"] = "en"
+    assert pf.gate_translation(mm) == []
+
+
 def test_a_critical_apparatus_quotes_latin_and_is_not_flagged():
     app = "^[Apparatus: 13 Filii] est add. LNRTVW. 15 est] om. BCMPR. 16 est] om. T. ergo] igitur BCMV, om. T. 3 esse trp. quod et sed ut enim autem vel"
     assert not any("Latin" in f for f in found([EN[0], app]))
