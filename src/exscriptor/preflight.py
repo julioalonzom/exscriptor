@@ -1410,6 +1410,10 @@ def unread_sites(run_files, ledger_rows: list[dict]) -> list[str]:
 CORPUS_COUNT = re.compile(r"\(\d[\d,]* in the corpus\)")
 
 
+# The ratchet (live_before) measures a pre-existing finding against the live text itself.
+PREEXISTING = re.compile(r"pre-?existing|already (?:in|live)|unchanged live", re.I)
+
+
 def waiver_key(gate: str, finding: str) -> str:
     """A finding as a waiver matches it: without the numbers the tool regenerates. A corpus count
     moves with every lexicon or text change, so a waiver written against « (12905 in the corpus) »
@@ -2275,6 +2279,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         waived = []
         open_items = []
         preexisting = []
+        claimed = {}
         left = Counter()
         for f in prior.get(gate, []):
             k, n = _ratchet_key(gate, f)
@@ -2286,14 +2291,19 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
                 preexisting.append(item)
                 continue
             same = lambda a, b: waiver_key(gate, a) == waiver_key(gate, b)
+            if any(w.get("gate") == gate and same(str(w.get("finding")), item)
+                   and PREEXISTING.search(str(w.get("reason") or "")) for w in waivers):
+                claimed[item] = ("a pre-existing finding is the ratchet's to measure against the live text, "
+                                 "not a waiver's")
             w = next((w for w in waivers if w.get("gate") == gate and same(str(w.get("finding")), item)
-                      and str(w.get("reason") or "").strip()
+                      and str(w.get("reason") or "").strip() and not PREEXISTING.search(str(w.get("reason")))
                       and contextual_waiver_allowed(gate, item)
                       and (gate != "misreadings" or misreading_waived(item.split(":")[0], w["reason"], readings)
                            or contextual_misreading_waived(item, w, manifest))), None)
             (waived.append({"finding": item, "reason": w["reason"]}) if w else open_items.append(item))
         gates[gate] = {"passed": not open_items, "findings": open_items, "waived": waived,
-                       **({"preexisting": preexisting} if preexisting else {})}
+                       **({"preexisting": preexisting} if preexisting else {}),
+                       **({"waiver_refused": claimed} if claimed else {})}
         if gate == "misreadings":
             refused = {f.split(":")[0]: readings[_plain(f.split(":")[0])] for f in open_items
                        if readings.get(_plain(f.split(":")[0]))}
@@ -2318,7 +2328,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
                     why_refused[form] = (f"only {len(agree)} distinct recorded blind read(s) agreeing on {form!r}; "
                                          "need 2 in tmp/**/readings.jsonl or qa-reports/blind-readings.jsonl")
             if why_refused:
-                gates[gate]["waiver_refused"] = why_refused
+                gates[gate].setdefault("waiver_refused", {}).update(why_refused)
     info = {"spelling-map": {"path": str(map_path), "sha": house.map_hash(map_path)}}
     if before:
         ratchet_info = {"live_texts": len(before),
@@ -2568,6 +2578,10 @@ def main(
             print(f"       site reader read {form!r} as {rendered}: fix the page or note a printer's error")
         if len(g["findings"]) > 12:
             print(f"       … {len(g['findings']) - 12} more in {out.name}")
+        for f, why in g.get("waiver_refused", {}).items():
+            print(f"       waiver refused ({why}): {str(f)[:100]}")
+    waived = sum(len(g["waived"]) for g in rep["gates"].values())
+    print(f"  info waivers      {waived} finding(s) passed by waiver: state the count in the closing report")
     if "oov" in rep["info"]:
         o = rep["info"]["oov"]
         print(f"  info oov          refused: {o['refused']}" if "refused" in o else

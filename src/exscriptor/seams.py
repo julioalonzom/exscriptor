@@ -186,6 +186,13 @@ def _closes_on_etc(block: str, nxt: str | None) -> bool:
     return bool(first) and first.isupper()
 
 
+# Two print conventions that end a complete note without a terminal: a margin label set as
+# a note (« Divisio summae », Torquemada: 2,147 waivers), at most six words opening in a
+# capital; and a citation ending on its number (« art. 2 », « Pa VII, 100b »). A note cut in
+# two ends on a comma or mid-clause, and stays flagged.
+_LABEL_NOTE = re.compile(r"^[*_\s]*[A-ZÀ-Ý][^,;:\n]*$(?<![,;])")
+_CITATION_END = re.compile(r"\d+[a-z]?$")
+
 def _note_end_ok(body: str) -> bool:
     """A footnote body is complete when it ends in a sentence terminal
     (possibly inside emphasis/quotes), or in a non-Latin-script letter
@@ -195,6 +202,8 @@ def _note_end_ok(body: str) -> bool:
     strip = body.strip()
     strip = re.sub(r"[\*\_»\"'’”“„‘‚‹\)\]]+$", "", strip).rstrip()  # German closes with “
     if not strip:
+        return True
+    if (_LABEL_NOTE.match(strip) and len(strip.split()) <= 6) or _CITATION_END.search(strip):
         return True
     if _TERMINAL.search(strip) or strip.endswith(":") or strip.endswith(";"):
         return True
