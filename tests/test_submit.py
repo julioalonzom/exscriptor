@@ -111,6 +111,25 @@ def test_a_warning_is_a_defect(server, tmp_path):
     assert r.exit_code == 2 and "author merged by name" in r.output
 
 
+def test_a_page_list_refresh_is_not_a_defect(server, tmp_path):
+    """An edit batch re-sending a work's whole page list: the platform warns that it replaces
+    the pages, which drops no leaf, so the batch stages clean."""
+    _, reply = server
+    path = staged_manifest(tmp_path)
+    m = json.loads(path.read_text())
+    m["works"] = [{"slug": "w", "import_mode": "edit", "operations": [
+        {"op": "set_facsimile", "pages": [{"filename": "leaf-001.jpg"}, {"filename": "leaf-002.jpg"}]}]}]
+    path.write_text(json.dumps(m))
+    report = json.loads(preflight.report_path(path).read_text())
+    report["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    preflight.report_path(path).write_text(json.dumps(report))
+    reply["validation_report"] = {"warnings": ["Work w: facsimile replaces 2 existing pages"]}
+    r = run(path)
+    assert r.exit_code == 0 and "WARNING" not in r.output, r.output
+    reply["validation_report"] = {"warnings": ["Work w: facsimile replaces 3 existing pages"]}
+    assert run(path).exit_code == 2
+
+
 def test_batch_status_requires_what_the_platform_says(server, tmp_path):
     seen, _ = server
     run(staged_manifest(tmp_path))
