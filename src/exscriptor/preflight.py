@@ -808,8 +808,9 @@ PAGE_LABEL = re.compile(r"^(?:(?P<vol>[^,]+),\s*)?p\.\s*(?P<n>\d+)$")
 
 
 def blank_leaves(work_dir: Path) -> set[str]:
-    """Leaves whose edition page holds no text (comments, and the layers the
-    assembly drops, aside): blank pages, or a verso with only an owner's mark."""
+    """Leaves whose edition page holds no text (comments, layer tags, ``⟪OMITTED: …⟫``
+    markers and the layers the assembly drops aside): blank pages, a verso with only an
+    owner's mark, a plate (Franzelin, De divina traditione: leaves 168-172)."""
     pages = work_dir / "edition"
     if not pages.is_dir():
         return set()
@@ -821,7 +822,7 @@ def blank_leaves(work_dir: Path) -> set[str]:
         t = re.sub(r"<!--.*?-->", "", p.read_text(encoding="utf-8"), flags=re.S)
         for rx in drop:
             t = rx.sub("", t)
-        return t.strip()
+        return re.sub(r"<<<(?:END )?[^<>]*>>>|⟪OMITTED:[^⟫]*⟫", "", t).strip()
     return {p.stem for p in pages.glob("*.md") if not text(p)}
 
 

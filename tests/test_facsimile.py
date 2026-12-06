@@ -148,6 +148,7 @@ def test_coverage_errors_catches_unfiled_middle_leaf_unless_declared_blank():
     errs = fx.coverage_errors(work)
     assert len(errs) == 1 and "pg-011" in errs[0]
     assert fx.coverage_errors(work, blank={"pg-011"}) == []
+    assert fx.coverage_errors(work, blank={"leaf-0011"}) == []  # page files and scans differ in prefix
 
 
 def test_align_pages_joins_two_column_ocr_in_order_and_reports_unplaced_leaves(tmp_path):

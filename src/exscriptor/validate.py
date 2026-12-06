@@ -16,6 +16,7 @@ were never seen.
 from __future__ import annotations
 
 import json
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -191,6 +192,21 @@ def validate_manifest(
     }
 
 
+REPLACES = re.compile(r"Work (\S+): facsimile replaces (\d+) existing pages")
+
+
+def refreshes_pages(warning: str, manifest: dict) -> bool:
+    """The import engine's "facsimile replaces N existing pages" for a ``set_facsimile`` that
+    files at least N pages: an edit batch re-sending the page list with new text offsets drops
+    no leaf (the coverage gate holds the sequence), so the warning is not a finding."""
+    m = REPLACES.fullmatch(warning)
+    if not m:
+        return False
+    pages = [p for w in manifest.get("works") or [] if w.get("slug") == m[1]
+             for op in w.get("operations") or [] if op.get("op") == "set_facsimile" for p in op.get("pages") or []]
+    return len({p.get("filename") for p in pages}) >= int(m[2])
+
+
 def gate_server_validate(
     manifest: dict,
     *,
@@ -217,7 +233,7 @@ def gate_server_validate(
     if res["status"] == "offline":
         return [], {"skipped": res["reason"]}
     findings = [f"error: {e}" for e in res["errors"]] + [
-        f"warning: {w}" for w in res["warnings"]
+        f"warning: {w}" for w in res["warnings"] if not refreshes_pages(w, manifest)
     ]
     info = {
         "valid": res["valid"],

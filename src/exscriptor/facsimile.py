@@ -177,8 +177,10 @@ def coverage_errors(work: dict, blank: set[str] = frozenset()) -> list[str]:
 
     Between the first and last filed leaf number in a contiguous numeric leaf
     series (e.g. ``pg-011.jpg`` .. ``pg-020.jpg``), every intermediate leaf must
-    either have a row or be declared in ``blank`` (blank leaves).
+    either have a row or be declared in ``blank`` (blank leaves). A blank leaf is matched by
+    stem or by number: page files and scans may differ in prefix (``pg-0168`` / ``leaf-0168``).
     """
+    blank_nums = {int(m[2]) for b in blank if (m := LEAF_NUM.match(b))}
     rows = list(work.get("facsimile") or [])
     for op in work.get("operations") or []:
         if op.get("op") == "set_facsimile":
@@ -201,7 +203,7 @@ def coverage_errors(work: dict, blank: set[str] = frozenset()) -> list[str]:
         missing = [
             f"{prefix}{k:0{width}d}"
             for k in range(lo + 1, hi)
-            if k not in nums and f"{prefix}{k:0{width}d}" not in blank
+            if k not in nums and k not in blank_nums
         ]
         if missing:
             sample = ", ".join(missing[:10]) + (" …" if len(missing) > 10 else "")
