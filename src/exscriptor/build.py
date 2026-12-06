@@ -17,6 +17,7 @@ Never edits a page file, never stages: staging is the submit wrapper's.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import shlex
 import subprocess
@@ -37,6 +38,30 @@ FIX = {
     "preflight": "fix each finding in the page files (or record a waiver with a reason), then build again",
     "screen": "the review page would warn: fix the texts in the page files, then build again",
 }
+
+
+# What a manifest is built from: the page files and every file the build reads besides them.
+INPUTS = ("work.json", "structure.json", "decisions.tsv", "abbreviations.tsv", "facsimile-manifest.json",
+          "assembled/ASSEMBLY.json")
+
+
+def inputs_sha(work: Path) -> str:
+    cfg = json.loads((work / "work.json").read_text(encoding="utf-8"))
+    pages = work / ((cfg.get("page_files") or {}).get("dir") or "diplomatic")
+    h = hashlib.sha256()
+    for f in [*(work / n for n in INPUTS), *sorted(pages.glob("pg-*.md"))]:
+        if f.exists():
+            h.update(f"{f.relative_to(work)}\0".encode() + f.read_bytes() + b"\0")
+    return h.hexdigest()
+
+
+def record(work: Path, manifest: Path) -> None:
+    """BUILD.json: each manifest ``exscriptor.manifest`` wrote and the inputs it was made from
+    (preflight.gate_build). Never written by hand."""
+    rec = work / "BUILD.json"
+    made = json.loads(rec.read_text(encoding="utf-8")) if rec.exists() else {}
+    made[manifest.name] = {"sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(), "inputs": inputs_sha(work)}
+    rec.write_text(json.dumps(made, indent=1, sort_keys=True) + "\n", encoding="utf-8")
 
 
 def _run(step: str, cmd: list[str]) -> None:

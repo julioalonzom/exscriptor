@@ -109,7 +109,7 @@ from pathlib import Path
 import typer
 from typing_extensions import Annotated
 
-from exscriptor import alignment, facsimile, gloss, house, ledger, lexicon, release, seams, spotcheck, validate, work_series
+from exscriptor import alignment, build, facsimile, gloss, house, ledger, lexicon, release, seams, spotcheck, validate, work_series
 from exscriptor.expand import DROP_CAP_SMALL
 from exscriptor.check_markers import NOTE_CUT, note_defects
 from exscriptor.orthography_screen import drop_editorial_notes, failing, manifest_units, read_allow_file, screen_text
@@ -2047,6 +2047,37 @@ def gate_translation(manifest, source_language: str = "la") -> list[str]:
     return out
 
 
+def gate_build(manifest_path: Path, work_dir: Path) -> list[str]:
+    """A batch of Latin from a work built on page files stages what ``exscriptor.manifest`` wrote,
+    from inputs that have not changed since, out of assembled sections ``assemble`` wrote. A manifest
+    patched by hand, or a section assembled by a scratch script, passes every other gate and no
+    rebuild reproduces it (Poinsot De anima, 2026-12-05: joinrun.py). Legacy works, translation
+    and edit batches are not asked.
+    ponytail: compares against the records, not a fresh rebuild; the weekly audit rebuilds."""
+    try:
+        cfg = json.loads((work_dir / "work.json").read_text(encoding="utf-8"))
+        m = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    works = m.get("works") or []
+    if not cfg.get("page_files") or all(w.get("import_mode") in ("edit", "append_texts") for w in works) \
+            or not any(label.startswith("text:") for label, _ in manifest_units(m, "la")):
+        return []
+    fix = f"fix the page files (or a build input), never the manifest, and run python3 -m exscriptor.build {work_dir}"
+    rec = work_dir / "BUILD.json"
+    made = (json.loads(rec.read_text(encoding="utf-8")) if rec.exists() else {}).get(manifest_path.name) or {}
+    if made.get("sha256") != hashlib.sha256(manifest_path.read_bytes()).hexdigest():
+        return [f"{manifest_path.name} is not one exscriptor.manifest wrote (BUILD.json): {fix}"]
+    out = []
+    asm = work_dir / "assembled" / "ASSEMBLY.json"
+    for key, sec in (json.loads(asm.read_text(encoding="utf-8")).get("sections") or {}).items() if asm.exists() else []:
+        f = work_dir / "assembled" / f"{key}.md"
+        if f.exists() and hashlib.sha256(f.read_text(encoding="utf-8").strip().encode()).hexdigest() != sec.get("sha256"):
+            out.append(f"assembled/{key}.md is not what exscriptor.assemble wrote (ASSEMBLY.json): {fix}")
+    if made.get("inputs") != build.inputs_sha(work_dir):
+        out.append(f"the page files or build inputs changed since {manifest_path.name} was written: {fix}")
+    return out
+
 def gate_revision(manifest_path: Path, raw: bytes, work_dir: Path) -> list[str]:
     """A staged manifest is never revised in place: its batch slug is spent (HTTP 409, Hurtado
     p3-023). The revision is <stem>-v2.json, which build_manifest gives its own slug."""
@@ -2222,6 +2253,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         "guillemets": gate_guillemets(manifest),
         "structure": gate_structure(manifest),
         "revision": gate_revision(manifest_path, raw, work_dir),
+        "build": gate_build(manifest_path, work_dir),
         # An edit-only batch patches live sections directly and must not be blocked on
         # untouched work-wide diplomatic/decisions debt (#39).
         "long-s": [] if edit_only else gate_long_s(work_dir) + gate_long_s_decisions(work_dir, lex),
