@@ -24,3 +24,23 @@ def test_facsimile_rows_are_stale_when_the_section_tree_changed(tmp_path):
     assert "no rows for ['a-1-sectio-1']" in build._stale_facsimile(tmp_path, fm)
     (tmp_path / "structure.json").write_text(json.dumps({"sections": [{"key": "t"}]}))
     assert "rows under ['a-1']" in build._stale_facsimile(tmp_path, fm)
+
+
+def test_a_work_without_facsimiles_skips_every_facsimile_step(tmp_path, monkeypatch):
+    (tmp_path / "work.json").write_text(json.dumps({"pages": {"first": 1, "last": 1}, "facsimile": False,
+                                                    "manifest": {"batch_slug": "w-v1"}}))
+    (tmp_path / "structure.json").write_text(json.dumps({"sections": []}))
+    steps = []
+    monkeypatch.setattr(build, "_run", lambda step, cmd: steps.append(step))
+    r = CliRunner().invoke(build.app, [str(tmp_path)])
+    assert r.exit_code == 0, r.output
+    assert "facsimile" not in steps and "preflight" in steps
+
+
+def test_a_work_with_facsimiles_still_aligns_and_fixes_them(tmp_path, monkeypatch):
+    (tmp_path / "work.json").write_text(json.dumps({"pages": {"first": 1, "last": 1}, "manifest": {"batch_slug": "w-v1"}}))
+    (tmp_path / "structure.json").write_text(json.dumps({"sections": []}))
+    steps = []
+    monkeypatch.setattr(build, "_run", lambda step, cmd: steps.append(step))
+    CliRunner().invoke(build.app, [str(tmp_path)])
+    assert steps.count("facsimile") >= 2
