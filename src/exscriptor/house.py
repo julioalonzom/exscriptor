@@ -74,6 +74,14 @@ class Row:
         return self.form == self.edition
 
 
+# nobiscumque is nobiscum and -que, not the ending of quicumque: no ending row touches it
+ENCLITIC_CUM = re.compile(r"(?:me|te|se|nobis|vobis)cum(?:que|ve|ne)$")
+
+
+def _ends(low: str, ending: str) -> bool:
+    return low.endswith(ending) and len(low) > len(ending) and not ENCLITIC_CUM.fullmatch(low)
+
+
 @dataclass(frozen=True)
 class Pair:
     """Two legitimate spellings; the work's majority decides (see the module doc)."""
@@ -84,7 +92,7 @@ class Pair:
     def side(self, low: str) -> int | None:
         for i, s in enumerate(self.sides):
             if (low == s if self.kind == "word" else low.startswith(s) if self.kind == "prefix"
-                    else low.endswith(s) and len(low) > len(s)):
+                    else _ends(low, s)):
                 return i
         return None
 
@@ -196,7 +204,7 @@ def respell(word: str, rows: list[Row]) -> tuple[str, Row] | None:
         subject, form = ((word, r.form.upper() if word.isupper() else r.form) if r.exact_case
                          else (low, r.form))
         if r.ending:
-            if not (low.endswith(r.form) and len(low) > len(r.form)):
+            if not _ends(low, r.form):
                 continue
             new = low[:-len(r.form)] + r.edition
             new = new.upper() if word.isupper() and len(word) > 1 else word[0] + new[1:]
