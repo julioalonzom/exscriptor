@@ -138,13 +138,14 @@ def main(
         sys.stdout.write("\n")
         for err in res.get("errors") or []:
             print(f"ERROR: {err}", file=sys.stderr)
-        for w in res.get("warnings") or []:
+        warnings = [w for w in res.get("warnings") or [] if not validate.refreshes_pages(w, m)]
+        for w in warnings:
             print(f"WARNING: {w}", file=sys.stderr)
         if res["status"] in ("invalid", "offline"):
             if res["status"] == "offline":
                 print(f"ERROR: {res.get('reason')}", file=sys.stderr)
             raise typer.Exit(1)
-        raise typer.Exit(2 if res.get("warnings") else 0)
+        raise typer.Exit(2 if warnings else 0)
     resp = post(api, token, m, timeout, supersedes_batch_id)
     batch = {k: resp.get(k) for k in ("id", "status", "batch_slug", "title", "content_hash",
                                       "validation_report", "supersedes_batch_id",
@@ -152,7 +153,9 @@ def main(
     record_staged(path, batch)
     json.dump({"submitted": summarize(m), "batch": batch}, sys.stdout, ensure_ascii=False, indent=2)
     sys.stdout.write("\n")
-    warnings = (resp.get("validation_report") or {}).get("warnings") or []
+    # a page-list refresh that drops no leaf is no defect (validate.refreshes_pages)
+    warnings = [w for w in (resp.get("validation_report") or {}).get("warnings") or []
+                if not validate.refreshes_pages(w, m)]
     for w in warnings:
         print(f"WARNING (fix with a revision): {w}", file=sys.stderr)
     raise typer.Exit(2 if warnings else 0)
