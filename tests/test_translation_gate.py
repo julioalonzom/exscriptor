@@ -57,3 +57,10 @@ def test_a_critical_apparatus_quotes_latin_and_is_not_flagged():
 def test_the_ratchet_keys_a_finding_by_section_and_kind():
     k = pf._ratchet_key("translation", "q1 [en] block 7: still in Latin (9 of 40 words ...): 'Sed contra'")
     assert k == ("q1 [en]: still in Latin", 1)
+
+
+def test_the_ratchet_keys_a_seam_by_section_and_kind_not_by_its_quoted_words():
+    """A misread fixed inside a seam's quoted first words leaves the seam pre-existing."""
+    before = pf._ratchet_key("seams", "section-10801 [la] block 18: LOWER-START: 'ergo neque etiam forma intentionalalis'")
+    after = pf._ratchet_key("seams", "section-10801 [la] block 17: LOWER-START: 'ergo neque etiam forma intentionalis'")
+    assert before == after == ("section-10801 [la]: LOWER-START", 1)

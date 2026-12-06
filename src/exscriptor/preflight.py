@@ -2164,6 +2164,10 @@ def _ratchet_key(gate: str, finding: str) -> tuple[str, int]:
     quotes (an edit beside it changes that). « 7 × uncertainty mark » is that kind 7
     times: the batch may lower the count, never raise it."""
     if gate == "seams":
+        # by section and kind: the 80 characters it quotes change when a fix lands in them
+        # ("intentionalalis" corrected inside a seam's first words, Salmanticenses I, 2026-12-06)
+        if m := re.match(r"(.*?) block \d+: ([A-Z][A-Z-]+):", finding):
+            return f"{m[1]}: {m[2]}", 1
         return seams.waiver_key(finding), 1
     if gate == "translation" and (m := TRANSLATION_KIND.match(finding)):
         return f"{m[1]}: {m[2]}", 1  # an edit shifts block numbers and the quoted words
