@@ -295,3 +295,14 @@ def test_add_appends_a_valid_row_and_refuses_an_incomplete_one(tmp_path):
     r = CliRunner().invoke(lg.app, ok[:-4])  # decided, with no rung or evidence
     assert r.exit_code == 2 and "needs rung" in r.output
     assert len(path.read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_two_rows_that_exchange_readings_leave_each_old_reading_in_place():
+    """Álvarez pg-674 (2026-12-06): two marginal summaries swapped; each row's old reading
+    is the other's final, so it stays in the page by design."""
+    a, b = "^[⟦M⟧ Quia Deus operatur.]", "^[⟦M⟧ Lib. arbitrium non adiuuatur.]"
+    rows = [{**decided(unit="pg-674"), "id": "s1", "quoted": a, "final": b},
+            {**decided(unit="pg-674"), "id": "s2", "quoted": b, "final": a}]
+    page = f"text{b} more{a} end"
+    assert lg.check(rows, {"pages": {"pg-674": page}}) == []
+    assert lg.check(rows[:1], {"pages": {"pg-674": page}})  # alone, the old reading is still there

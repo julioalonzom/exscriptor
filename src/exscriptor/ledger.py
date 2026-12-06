@@ -353,6 +353,8 @@ def _has_word(text: str, needle: str) -> bool:
 def check(rows: list[dict], layers: dict[str, dict[str, str]]) -> list[str]:
     """Every row decided, and every decision visible in every layer."""
     problems = []
+    # two rows that exchange readings (a transposition) each leave the old reading in place
+    finals = [(r.get("id"), r["unit"], _nfc(r.get("final") or "")) for r in rows]
     for r in rows:
         tag = f"{r.get('id')} [{r['unit']}]"
         proof_errors = _proof_errors(r)
@@ -394,7 +396,8 @@ def check(rows: list[dict], layers: dict[str, dict[str, str]]) -> list[str]:
             haystacks = [_unnumbered(text), _without_notes(_unnumbered(text)), _unnumbered(_nfc(_seam_words(r, layer)))]
             if not any(fin in hay for hay in haystacks):
                 problems.append(f"{tag}: final reading not in {name}: {r['final'][:60]!r}")
-            elif quoted not in final and not SO_THE_PRINT.search(final) and _has_word(_nfc(APPARATUS.sub("", drop_editorial_notes(raw))), quoted):
+            elif quoted not in final and not SO_THE_PRINT.search(final) and not any(
+                    quoted in f for i, u, f in finals if u == r["unit"] and i != r.get("id")) and _has_word(_nfc(APPARATUS.sub("", drop_editorial_notes(raw))), quoted):
                 problems.append(f"{tag}: old reading still in {name}: {r['quoted'][:60]!r}")
             if r["verdict"] == "editorial-note" and not EDITOR_NOTE.search(text):
                 problems.append(f"{tag}: editorial-note verdict but no Editor's note in {name}")
