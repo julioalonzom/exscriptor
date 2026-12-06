@@ -44,7 +44,7 @@ app = typer.Typer(add_completion=False, help=__doc__)
 
 OCR_BAND = (0.80, 1.20)  # page words / OCR-layer words
 # Beyond Latin (Extended, Additional and -D: the medieval marks), combining marks and Greek, only these.
-ALLOWED = set("⟦⟧⟪⟫–—‘’“”«»†‡§¶·ªºᵃᵉ…′″✠")
+ALLOWED = set("⟦⟧⟪⟫–—‘’“”«»†‡§¶·ªºᵃᵉ…′″✠✳✱")  # ✳ ✱: the printer's asterisk ornament, kept as printed
 # gemini-3.8-flash replaces a space with one CJK glyph (« vel湯excellenter », Leonine tome V): a lone
 # glyph between Latin text and a Latin letter is that glitch and becomes a space; a run of them is a
 # loop that lost text, and the foreign-script check fails the page.

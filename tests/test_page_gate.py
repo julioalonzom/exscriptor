@@ -223,3 +223,7 @@ def test_margins_are_declared_and_counted():
             assert "scouting declares" in str(e)
         else:
             raise AssertionError(bad)
+
+
+def test_printers_asterisk_ornament_is_not_a_foreign_script():
+    assert not any("another script" in p for p in g.check(PAGE.replace("egit", "egit ✳")))
