@@ -477,6 +477,18 @@ def gate(manifest: dict, work_dir: Path, language: str = "la") -> list[str]:
     return [a["finding"] for a in audit(manifest, work_dir, language)]
 
 
+def leaf_window(ocr: dict, first: int | None, last: int | None) -> dict:
+    """The leaves of the body only: a printed index after ``last`` repeats the headings and would claim section openings."""
+    if first is None or last is None:
+        return ocr
+    keep = {}
+    for k, v in ocr.items():
+        m = re.search(r"(\d+)", Path(k).stem)
+        if m and first <= int(m.group(1)) <= last:
+            keep[k] = v
+    return keep
+
+
 def fix(manifest: dict, work_dir: Path, language: str = "la") -> dict:
     """Rewrite ``<work>/facsimile-manifest.json`` from the audit."""
     path = work_dir / "facsimile-manifest.json"
@@ -572,6 +584,8 @@ def main(
         if not align_ocr.is_file():
             raise SystemExit(f"REFUSED: no such leaf OCR file: {align_ocr}")
         ocr = json.loads(align_ocr.read_text(encoding="utf-8"))
+        cfg = json.loads((wd / "work.json").read_text(encoding="utf-8")) if (wd / "work.json").is_file() else {}
+        ocr = leaf_window(ocr, (cfg.get("pages") or {}).get("first"), (cfg.get("pages") or {}).get("last"))
         rep = align_pages(m, ocr, language=language, page_offset=page_offset, blank=blank_leaves(wd))
         dest = out or (wd / "facsimile-manifest.json")
         dest.write_text(json.dumps(rep["entries"], ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
