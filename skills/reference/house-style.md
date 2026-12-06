@@ -217,10 +217,13 @@ Each of these was once a judgement call. Apply the rule; do not re-decide it.
    - **Spread.** The screens trust only forms that two independent units
      attest (`exscriptor.lexicon.SCREEN_SPREAD`; `build --unit` makes a
      series one unit).
-   - **The reject list**: every form a lexicon audit judged a misread. One
-     reader repeats its misreads across series (`digit` for *dicit*), so
-     spread alone does not stop them. Every rebuild passes `--reject
-     <rejects>.tsv`. A form leaves the list only by a new audit verdict.
+   - **Verdicts**: every unknown word is judged once, ever, into a
+     `lexicon-verdicts.tsv` (the corpus's, and each work's own). A form
+     judged a misread leaves the lexicon and fails preflight's `unknown`
+     gate wherever it appears: one reader repeats its misreads across series
+     (`digit` for *dicit*), so spread alone does not stop them. Every rebuild
+     passes `--verdicts` for all of them. A verdict changes only by a later
+     verdict (`../transcription-qa/references/unknown-words.md`).
 
    Billuart t4 offers the caution: of 32 forms the screen flagged, **14 were
    defects** (`constituun-…tur`, `poftea`, `petii` for *pretii*, `fuperius`,
@@ -397,7 +400,7 @@ Two steps stay with the agent:
   (Soto's `Resutatio`) then passes every later work's gates. Fetch the
   published texts through the public API (`api.md`), then `python3 -m
   exscriptor.lexicon build '<live texts>' --exclude '<work>/*' --unit
-  '<series regex>' --reject <rejects>.tsv --out <lexicon>.json` (`--unit`
+  '<series regex>' --verdicts '<verdict files>' --out <lexicon>.json` (`--unit`
   makes the volumes of a series one unit; rule 12). The lexicon records its sources: `oov` and
   preflight refuse one built from this work's files.
 - [ ] A distributed sample is collated against the cited edition's scan

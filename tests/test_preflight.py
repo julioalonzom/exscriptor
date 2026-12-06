@@ -55,7 +55,7 @@ def test_latin_only_clean_manifest_passes_and_binds_hash(tmp_path, monkeypatch):
     monkeypatch.setattr(pf.validate, "gate_server_validate", lambda m, **k: ([], {"valid": True, "errors": 0, "warnings": 0, "screen_findings": 0}))
     wd, path = make_work(tmp_path, manifest(en=None))
     lex = tmp_path / "lex.json"
-    lex.write_text(corpus_lexicon({}))
+    lex.write_text(corpus_lexicon(dict.fromkeys(["primum", "argumentum", "arist", "secundum", "procedit"], 9)))
     r = CliRunner().invoke(pf.app, [str(path)])
     assert r.exit_code == 0, r.output
     # Passing without --lexicon is not stageable: the misreadings screen never ran.
@@ -1707,3 +1707,40 @@ def test_a_waiver_survives_a_regenerated_corpus_count():
     b = "cauſa: once in the batch, one letter from 'causa' (12,977 in the corpus): a likely misreading"
     assert waiver_key("misreadings", a) == waiver_key("misreadings", b)
     assert waiver_key("misreadings", a) != waiver_key("misreadings", a.replace("cauſa", "caufa"))
+
+
+def test_every_unknown_word_needs_a_verdict_and_a_misread_one_fails(tmp_path):
+    # Lexicon audit pass 3 (2026-12-06): 3,974 live nonwords no frequent neighbour exposed,
+    # staged as late as 2026-12-01; readers excused print confusions as variant spellings.
+    la = "Infirmus agrotare dicitur. Lindanus docet. Corpus coaretatur."
+    wd, path = make_work(tmp_path, manifest(la=la, en=None))
+    lex = tmp_path / "lex.json"
+    data = json.loads(corpus_lexicon({"infirmus": 9, "dicitur": 9, "docet": 9, "corpus": 9,
+                                      "aegrotare": 80, "coarctatur": 60}))
+    data["verdicts"] = {"accepted": [], "rejected": {"coaretatur": "coarctatur"}}
+    lex.write_text(json.dumps(data))
+    found = {f.split(":")[0]: f for f in pf.run(path, work_dir=wd, lexicon_path=lex)["gates"]["unknown"]["findings"]}
+    assert set(found) == {"agrotare", "lindanus", "coaretatur"}
+    assert "'aegrotare' is a word" in found["agrotare"] and "judged a misread" in found["coaretatur"]
+    # A genuine verdict settles a name; one a print confusion contradicts needs a reading on the scan.
+    (wd / "lexicon-verdicts.tsv").write_text(
+        "form\tverdict\tcorrection\tnote\nlindanus\tname\t\tLindanus, Bishop of Roermond\n"
+        "agrotare\tgenuine\t\tvariant spelling\n")
+    found = {f.split(":")[0]: f for f in pf.run(path, work_dir=wd, lexicon_path=lex)["gates"]["unknown"]["findings"]}
+    assert set(found) == {"agrotare", "coaretatur"} and "read the site on the scan" in found["agrotare"]
+    (wd / "lexicon-verdicts.tsv").write_text(
+        "lindanus\tname\t\t\nagrotare\tgenuine\t\tscan: pg-12 prints agrotare, a printer's form\n"
+        "coaretatur\tgenuine\t\tscan: pg-14 reads so\n")
+    assert pf.run(path, work_dir=wd, lexicon_path=lex)["gates"]["unknown"]["passed"]
+
+
+def test_unknown_words_in_an_editors_note_are_its_english(tmp_path):
+    wd, path = make_work(tmp_path, manifest(la="Corpus docet.^[Editor's note: the print reads corpvs.]", en=None))
+    lex = tmp_path / "lex.json"
+    lex.write_text(json.dumps({**json.loads(corpus_lexicon({"corpus": 9, "docet": 9})),
+                               "verdicts": {"accepted": [], "rejected": {}}}))
+    assert pf.run(path, work_dir=wd, lexicon_path=lex)["gates"]["unknown"]["passed"]
+
+
+def test_latex_left_in_the_text_is_residue():
+    assert pf.gate_residue(manifest(la=r"Primum $\mathrm{x}$ argumentum.\newpage", en=None))

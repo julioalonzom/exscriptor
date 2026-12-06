@@ -226,6 +226,90 @@ def read_rejects(path: Path) -> set[str]:
     return out
 
 
+# Verdicts on unknown words (``lexicon-verdicts.tsv``: form, verdict, correction, note). A rejected
+# form stays out of the lexicon and fails preflight; an accepted one is never asked about again.
+REJECT_VERDICTS = frozenset({"misread", "seam", "leak"})
+ACCEPT_VERDICTS = frozenset({"genuine", "foreign", "orthography", "name"})
+# Print confusions a reader writes as a variant spelling, (print, read as). Readers and the
+# models that judge their output excuse them as "variant spellings" (lexicon audit pass 3,
+# 2026-12-06: agrotare, coaretatur, infinuans, ponitentem, inseribatur).
+CONFUSIONS = (("ae", "a"), ("oe", "o"), ("ct", "et"), ("s", "f"), ("f", "s"), ("sc", "se"),
+              ("c", "e"), ("e", "c"), ("n", "u"), ("u", "n"), ("m", "rn"), ("rn", "m"),
+              ("d", "cl"), ("h", "li"))
+CONFUSION_MIN = 50  # the swap must give a form the corpus has this often
+EDITOR_NOTE_RE = re.compile(r"\^\[(?:N\. )?Editor['’]s note[^\]]*\]")
+UNKNOWN_MIN_LEN = 5
+
+
+def read_verdicts(paths) -> dict[str, tuple[str, str, str]]:
+    """form -> (verdict, correction, note). Rows whose verdict is still open (unsure, scan) or
+    no verdict at all (a header) are skipped; a later file overrides an earlier one."""
+    out: dict[str, tuple[str, str, str]] = {}
+    for p in paths:
+        for line in Path(p).read_text(encoding="utf-8").splitlines():
+            r = line.split("\t")
+            form = r[0].strip().lower()
+            if not form or form.startswith("#") or len(r) < 2:
+                continue
+            v = r[1].strip().lower()
+            if v in REJECT_VERDICTS | ACCEPT_VERDICTS:
+                c, n = (r[2:4] + ["", ""])[:2]
+                out[form] = (v, c.strip(), n.strip())
+    return out
+
+
+def fold(form: str) -> str:
+    """The form as a paradigm list spells it: no accents, ligatures split, j>i, v>u."""
+    s = "".join(c for c in unicodedata.normalize("NFD", form.lower()) if not unicodedata.combining(c))
+    return s.replace("æ", "ae").replace("œ", "oe").replace("j", "i").replace("v", "u")
+
+
+def confusion(form: str, vocab: Counter, min_count: int = CONFUSION_MIN) -> str | None:
+    """The frequent word one print confusion turns ``form`` into (``agrotare`` -> ``aegrotare``)."""
+    best = (0, "")
+    for good, bad in CONFUSIONS:
+        i = form.find(bad)
+        while i >= 0:
+            cand = form[:i] + good + form[i + len(bad):]
+            best = max(best, (vocab.get(cand, 0), cand))
+            i = form.find(bad, i + 1)
+    return best[1] if best[0] >= min_count else None
+
+
+def needs_scan(form: str, verdict: tuple[str, str, str], vocab: Counter, rejected) -> str | None:
+    """Why an accepting verdict does not hold without a reading on the scan, or None."""
+    if verdict[0] not in ACCEPT_VERDICTS or "scan" in verdict[2].lower():
+        return None
+    if form in rejected:
+        return "the corpus judged it a misread elsewhere"
+    near = confusion(form, vocab)
+    return f"{near!r} is a word: a print confusion?" if near else None
+
+
+def judged(path: Path) -> tuple[set[str], dict[str, str], set[str]]:
+    """(accepted, rejected form -> correction, known forms) a lexicon built with --verdicts/--known records."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    v = data.get("verdicts") or {}
+    known: set[str] = set()
+    k = data.get("known") or {}
+    if k.get("file") and Path(k["file"]).exists():
+        known = {line.strip() for line in Path(k["file"]).read_text(encoding="utf-8").splitlines() if line.strip()}
+    return set(v.get("accepted") or ()), dict(v.get("rejected") or {}), known
+
+
+def unknown(texts: list[str], vocab: Counter, accepted=frozenset(), known=frozenset(),
+            min_len: int = UNKNOWN_MIN_LEN) -> Counter:
+    """Forms no verdict, no source pair and no paradigm vouches for. Editor's notes are English and skipped."""
+    out: Counter = Counter()
+    for text in texts:
+        for t in tokens(EDITOR_NOTE_RE.sub(" ", text)):
+            low = t.lower()
+            if len(low) < min_len or has_mark(t) or vocab.get(low) or low in accepted or fold(low) in known:
+                continue
+            out[low] += 1
+    return out
+
+
 def contamination(path: Path, work_dir: Path) -> str | None:
     """Why this lexicon cannot screen ``work_dir``'s text, or None.
 
@@ -350,6 +434,13 @@ def build_cmd(
     reject: Annotated[Path | None, typer.Option(
         help="TSV whose first column lists forms judged misreads: they never enter the lexicon, "
              "even while the live text still has them")] = None,
+
+    verdicts: Annotated[list[str], typer.Option(
+        help="Globs of lexicon-verdicts.tsv files (form, verdict, correction, note): rejected forms "
+             "leave the lexicon; accepted ones are never asked about again (repeatable)")] = None,
+    known: Annotated[Path | None, typer.Option(
+        help="A word list of forms a morphology generates (one per line, folded: no accents, "
+             "ae/oe split, j>i, v>u): unknown-word screening skips them")] = None,
 ):
     """Build a form-frequency lexicon from adjudicated texts.
 
@@ -366,6 +457,9 @@ def build_cmd(
     # reader share its misreads (digit for dicit in two series), so spread alone does not
     # keep it from screening as a word (lexicon audit, 2026-12-04).
     rejected = read_rejects(reject) if reject else set()
+    vfiles = sorted({f for g in verdicts or [] for f in globmod.glob(g, recursive=True)})
+    judged_forms = read_verdicts(vfiles)
+    rejected |= {f for f, v in judged_forms.items() if v[0] in REJECT_VERDICTS}
     for f in rejected & set(forms):
         del forms[f]
         sp.pop(f, None)
@@ -381,6 +475,21 @@ def build_cmd(
             raise typer.Exit(2)
 
     save(forms, out, len(texts), files, exclude or [], sp)
+    if vfiles or known:
+        data = json.loads(out.read_text(encoding="utf-8"))
+        if vfiles:
+            vocab = Counter({f: n for f, n in forms.items() if sp.get(f, 0) >= SCREEN_SPREAD})
+            rej = {f: v[1] for f, v in judged_forms.items() if v[0] in REJECT_VERDICTS}
+            acc = {f for f, v in judged_forms.items() if v[0] in ACCEPT_VERDICTS}
+            doubtful = {f for f in acc if needs_scan(f, judged_forms[f], vocab, rej)}
+            data["verdicts"] = {"files": [str(Path(f).resolve()) for f in vfiles],
+                                "accepted": sorted(acc - doubtful), "rejected": rej}
+            print(f"verdicts: {len(acc) - len(doubtful)} accepted, {len(rej)} rejected; {len(doubtful)} accepted "
+                  "form(s) left unjudged: a print confusion turns each into a word and no scan reading is noted")
+        if known:
+            data["known"] = {"file": str(known.resolve()), "sha256": hashlib.sha256(known.read_bytes()).hexdigest(),
+                             "forms": sum(1 for line in known.read_text(encoding="utf-8").splitlines() if line.strip())}
+        out.write_text(json.dumps(data, ensure_ascii=False))
     if reject:
         data = json.loads(out.read_text(encoding="utf-8"))
         data["rejected"] = {"file": str(reject.resolve()), "forms": len(rejected),
@@ -446,6 +555,47 @@ def oov_cmd(
         print(f"  {n:5d}  {form}")
     if report:
         report.write_text("".join(f"{f}\t{n}\n" for f, n in found.most_common()), encoding="utf-8")
+
+
+@app.command("unknown")
+def unknown_cmd(
+    sources: Annotated[list[str], typer.Argument(help="Texts to screen (assembled .md or manifests)")],
+    lexicon: Annotated[Path, typer.Option(help="Lexicon JSON, built with --verdicts and --known")],
+    out: Annotated[Path, typer.Option(help="TSV to judge: form, count, hint, context")],
+    language: Annotated[str, typer.Option] = "la",
+    work_dir: Annotated[Path | None, typer.Option(
+        help="The work under examination (default: the first source's grandparent dir)")] = None,
+):
+    """Write the unknown words preflight will ask verdicts for: the judging list.
+
+    Each form gets one verdict in the work's ``lexicon-verdicts.tsv`` (form, verdict, correction,
+    note), judged from its context by the brief in exscriptor's ``skills/reference/unknown-words.md``."""
+    wd = work_dir or default_work_dir(sources[0])
+    why = contamination(lexicon, wd)
+    if why:
+        print(f"refused: {why}")
+        raise typer.Exit(1)
+    vocab = load(lexicon, SCREEN_SPREAD)
+    accepted, rejected, known = judged(lexicon)
+    own = read_verdicts([wd / "lexicon-verdicts.tsv"]) if (wd / "lexicon-verdicts.tsv").exists() else {}
+    texts = [t for _, t in read_texts(sources, None, language)]
+    found = unknown(texts, vocab, accepted, known)
+    rows = []
+    for form, n in sorted(found.items()):
+        v = own.get(form)
+        if v and v[0] in ACCEPT_VERDICTS and not needs_scan(form, v, vocab, rejected):
+            continue
+        hint = (f"judged {rejected[form] and 'a misread of ' + repr(rejected[form]) or 'a misread'} elsewhere"
+                if form in rejected else (f"{c!r} is a word" if (c := confusion(form, vocab)) else ""))
+        ctx = ""
+        for t in texts:
+            m = re.search(rf"(?i)(?<![^\W\d_]){re.escape(form)}(?![^\W\d_])", EDITOR_NOTE_RE.sub(" ", t))
+            if m:
+                ctx = " ".join(EDITOR_NOTE_RE.sub(" ", t)[max(0, m.start() - 100):m.end() + 100].split())
+                break
+        rows.append(f"{form}\t{n}\t{hint}\t{ctx}\n")
+    out.write_text("form\tcount\thint\tcontext\n" + "".join(rows), encoding="utf-8")
+    print(f"{len(rows)} unknown form(s) to judge -> {out}")
 
 
 @app.command("nasal")

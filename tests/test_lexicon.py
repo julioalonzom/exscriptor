@@ -91,3 +91,28 @@ def test_build_rejects_forms_judged_misreads(tmp_path):
     data = json.loads(out.read_text())
     assert "digit" not in data["forms"] and "digit" not in data["spread"] and "dicit" in data["forms"]
     assert data["rejected"]["forms"] == 1 and len(data["rejected"]["sha256"]) == 64
+
+
+def test_build_records_verdicts_and_a_known_list(tmp_path):
+    """Rejected verdicts leave the lexicon; an accepted form a print confusion contradicts stays unjudged."""
+    from typer.testing import CliRunner
+    (tmp_path / "a.md").write_text("Dicit aegrotare digit verbum. " * 3)
+    (tmp_path / "b.md").write_text("Dicit aegrotare verbum. " * 60)
+    v = tmp_path / "lexicon-verdicts.tsv"
+    v.write_text("form\tverdict\tcorrection\tnote\ndigit\tmisread\tdicit\t\nlindanus\tname\t\t\n"
+                 "agrotare\tgenuine\t\tvariant\nmaybe\tunsure\t\t\n")
+    known = tmp_path / "known.txt"
+    known.write_text("uerbum\nmonstrat\n")
+    out = tmp_path / "lex.json"
+    r = CliRunner().invoke(lx.app, ["build", str(tmp_path / "*.md"), "--out", str(out),
+                                    "--verdicts", str(tmp_path / "*.tsv"), "--known", str(known)])
+    assert r.exit_code == 0, r.output
+    data = json.loads(out.read_text())
+    assert "digit" not in data["forms"] and data["verdicts"]["rejected"] == {"digit": "dicit"}
+    assert data["verdicts"]["accepted"] == ["lindanus"]  # agrotare: aegrotare is a word, no scan noted
+    assert data["known"]["forms"] == 2
+    accepted, rejected, k = lx.judged(out)
+    vocab = lx.load(out, lx.SCREEN_SPREAD)
+    assert lx.unknown(["Lindanus monstrat Agrotare aegrotare digit"], vocab, accepted, k) == \
+        {"agrotare": 1, "digit": 1}
+    assert lx.confusion("agrotare", vocab) == "aegrotare"
