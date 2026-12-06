@@ -290,6 +290,10 @@ def check(text: str, ocr_words: int | None = None, vocab: set | None = None,
     problems = margin_issues(text, margins) if margins else []
     if "```" in text:
         problems.append("code fence in the reading")
+    body = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    if tags := sorted(set(re.findall(r"</?(?:span|small|sc|textsc|p|b|i|em|strong|font|div|br|sup|sub|u|center)\b[^<>\n]*>", body))):
+        problems.append(f"HTML in the reading: {' '.join(tags[:4])}: small capitals are plain capitals, "
+                        "letter-spacing and size are not written")
     if not re.search(r"<!-- notes:.*-->\s*\Z", text, re.S):
         problems.append("no final comment: the last line is « <!-- notes: … --> »")
     elif not re.search(r"joins-next:\s*(space|hyphen|para)\b", text):

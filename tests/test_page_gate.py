@@ -227,3 +227,9 @@ def test_margins_are_declared_and_counted():
 
 def test_printers_asterisk_ornament_is_not_a_foreign_script():
     assert not any("another script" in p for p in g.check(PAGE.replace("egit", "egit ✳")))
+
+
+def test_check_refuses_html_tags():
+    assert any("HTML" in p for p in g.check(PAGE.replace("nunc", '<span style="font-variant: small-caps">nunc</span>')))
+    assert any("HTML" in p for p in g.check(PAGE.replace("nunc", "N<small>UNC</small>")))
+    assert not any("HTML" in p for p in g.check(PAGE.replace("nunc", "x < y et y > z")))
