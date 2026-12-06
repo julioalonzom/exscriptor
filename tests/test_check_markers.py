@@ -165,3 +165,11 @@ def test_page_refuses_nested_and_cut_notes():
     nested = "Verba^[1. censeas^[Editor's note: x.] vero.]\n"
     assert "nested inline note" in " ".join(markup_issues(nested, "p"))
     assert "note ends mid-word" in " ".join(markup_issues("habet^[2. sese habet ap-]\n", "p"))
+
+
+def test_wrap_issues_closing_curly_quote_ends_a_sentence():
+    # a block that closes on a curly quote is a finished sentence, so the next
+    # block opening lower-case (a verse quotation, then the author's "et dicit")
+    # is no hard wrap: three such pairs must not trip the gate
+    page = "Dicit Boethius:\n\n“A\nb\nc,”\n\net loquitur de creatore.\n\n“d,”\n\net alia.\n\n“e,”\n\net alia.\n"
+    assert wrap_issues(page, "pg-137") == []
