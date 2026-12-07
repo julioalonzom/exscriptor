@@ -551,6 +551,29 @@ def test_hollow_division_is_skipped_and_its_children_climb(tmp_path):
     assert all(t[0]["content"].strip() for x in secs for t in [x["texts"]] if t)
 
 
+def test_a_titled_division_with_no_text_and_no_heading_is_a_bare_container(tmp_path):
+    """Scotus Academicus XII: « TRACTATUS TERTIUS » + title, then a PRAEFATIO section.
+
+    The structure records no heading line, so the node is not hollow; its empty
+    assembled file must not become an empty text (the schema refuses it): the
+    section travels with texts: [] and its children keep it as their parent.
+    """
+    w = work(tmp_path)
+    s = json.loads((w / "structure.json").read_text())
+    s["sections"] += [
+        {"key": "diss", "type": "dissertatio", "title": "Unica", "parent": "pars"},
+        {"key": "a1", "type": "articulus", "title": "Utrum", "parent": "diss",
+         "printed_start": 6, "printed_end": 6},
+    ]
+    (w / "structure.json").write_text(json.dumps(s))
+    (w / "assembled" / "diss.md").write_text("\n")
+    (w / "assembled" / "a1.md").write_text("Textus articuli.\n")
+    secs = bm.build(w, "create", ["la"], None)["works"][0]["sections"]
+    diss = next(x for x in secs if x["section_key"] == "diss")
+    assert diss["texts"] == []
+    assert next(x for x in secs if x["section_key"] == "a1")["parent_key"] == "diss"
+
+
 def test_create_drops_a_facsimile_row_of_a_section_it_does_not_emit(tmp_path):
     # Billuart V: rows filed under a hollow division, whose page its first child also files
     w = work(tmp_path)
