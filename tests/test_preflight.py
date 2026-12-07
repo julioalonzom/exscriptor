@@ -853,6 +853,14 @@ def test_every_site_reading_lands_in_the_text_or_its_note(tmp_path):
     assert len(out) == 1 and out[0].startswith("site m46")
 
 
+def test_a_reading_row_with_control_characters_is_a_failed_read(tmp_path):
+    from exscriptor.preflight import unreconciled_sites
+    p = tmp_path / "readings.jsonl"
+    p.write_text(json.dumps({"id": "m135", "unit": "pg-466", "edition": "Pœnitentiæ", "found": True,
+                             "word": "Pœnitenti\x00\x00\x00"}, ensure_ascii=False))
+    assert unreconciled_sites(p, ["Pœnitentiæ"]) == []
+
+
 def test_a_site_withdrawn_from_the_chunk_is_not_an_unreconciled_reading(tmp_path):
     # Tome X of the Leonine: the OCR layer raised 1015 sites; the 512 in St Thomas's own blocks
     # were withdrawn (Corpus Thomisticum is this edition keyed by hand), and every one of their
