@@ -1893,3 +1893,19 @@ def test_a_pilcrow_left_in_the_text_is_residue():
     m = {"works": [{"sections": [{"section_key": "c1", "texts": [
         {"language": "la", "content": "nec est ullum inconveniens.\n\n¶ Ex quo resolvitur."}]}]}]}
     assert any("pilcrow" in f for f in pf.gate_residue(m))
+
+
+def test_milestones_are_not_text_to_the_gates_but_reach_the_platform(tmp_path, monkeypatch):
+    """A Bekker milestone glued to its word (vetera-novis#689) is no lower-case
+    start, no unknown word and no alignment change; the platform still gets it."""
+    sent = []
+    monkeypatch.setattr(pf.validate, "gate_server_validate",
+                        lambda m, **k: (sent.append(m), ([], {"valid": True}))[1])
+    la = "{{16a1}}Primum argumentum est hoc.^[1. Arist.]\n\n{{16a2}}Secundum sic {{16a3}}procedit."
+    wd, path = make_work(tmp_path, manifest(la=la, en=None))
+    rep = pf.run(path, work_dir=wd)
+    assert rep["gates"]["seams"]["passed"], rep["gates"]["seams"]
+    assert rep["gates"]["residue"]["passed"], rep["gates"]["residue"]
+    assert "{{16a3}}procedit" in json.dumps(sent[0])
+    assert al.without_milestones({"content": la, "title": "{{x}}"}) == {
+        "content": "Primum argumentum est hoc.^[1. Arist.]\n\nSecundum sic procedit.", "title": "{{x}}"}

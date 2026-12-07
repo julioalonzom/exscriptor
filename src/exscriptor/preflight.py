@@ -2269,7 +2269,7 @@ def live_before(manifest: dict, api: str | None = None) -> dict[tuple[int, str],
         for o in ops:
             t = (current.get(o["section_id"]) or {}).get(o["language"]) or {}
             if t.get("id") == o["expected_text_id"]:
-                out[(o["section_id"], o["language"])] = t["content"]
+                out[(o["section_id"], o["language"])] = alignment.MILESTONE.sub("", t["content"])
     return out
 
 
@@ -2336,11 +2336,15 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         spot_check_max_wer: float | None = None,
         offline: bool = False) -> dict:
     raw = manifest_path.read_bytes()
-    manifest = json.loads(raw.decode("utf-8"))
-    others = [json.loads(Path(p).read_text(encoding="utf-8")) for p in companions]
+    # The platform validates the batch as sent; every local gate reads the text as read.
+    sent = json.loads(raw.decode("utf-8"))
+    manifest = alignment.without_milestones(sent)
+    others = [alignment.without_milestones(json.loads(Path(p).read_text(encoding="utf-8")))
+              for p in companions]
     allow_path = work_dir / "orthography-allow.txt"
     allow = read_allow_file(allow_path) if allow_path.exists() else set()
-    src_docs = [json.loads(Path(p).read_text(encoding="utf-8")) for p in sources]
+    src_docs = [alignment.without_milestones(json.loads(Path(p).read_text(encoding="utf-8")))
+                for p in sources]
     if not alignment_report:
         adir = work_dir / "alignment"
         alignment_report = [adir / f"{manifest_path.stem}.json",
@@ -2389,7 +2393,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         spot_check_tr_findings, spot_check_tr_info = spotcheck.translation_findings_for_preflight(
             manifest, work_dir, src_docs, source_language=source_language, require=sc_require
         )
-    sv_findings, sv_info = validate.gate_server_validate(manifest, offline=offline)
+    sv_findings, sv_info = validate.gate_server_validate(sent, offline=offline)
     findings = {
         "residue": gate_residue(manifest),
         "metadata": gate_metadata(manifest),
