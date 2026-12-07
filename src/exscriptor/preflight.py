@@ -22,6 +22,9 @@ Gates:
                URLs and descriptions keep within its lengths.
   orthography  the Latin texts and titles carry no print letterforms
                (``orthography_screen``; ``<work>/orthography-allow.txt``).
+  breathing    no Greek word carries a breathing past its opening vowels: words run
+               together (« ἔφη.ἀλλὰ ») or a displaced mark (« δοῦναἰ »); crasis and
+               the medial rho breathing pass (``greek_screen``, after John H. Boyer).
   spelling     no form the corpus spelling map changes, and no space before a stop
                (``house``; the corpus list shipped with exscriptor, each pair row at
                the batch's own majority).
@@ -109,7 +112,7 @@ from pathlib import Path
 import typer
 from typing_extensions import Annotated
 
-from exscriptor import alignment, build, facsimile, gloss, house, ledger, lexicon, release, seams, spotcheck, validate, work_series
+from exscriptor import alignment, build, facsimile, gloss, greek_screen, house, ledger, lexicon, release, seams, spotcheck, validate, work_series
 from exscriptor.expand import DROP_CAP_SMALL
 from exscriptor.check_markers import NOTE_CUT, note_defects
 from exscriptor.orthography_screen import drop_editorial_notes, failing, manifest_units, read_allow_file, screen_text
@@ -481,6 +484,18 @@ def gate_orthography(manifest, allow: set[str], language: str = "la") -> list[st
         for cat, counter in sorted(bad.items()):
             ex = ", ".join(f"{t}×{n}" for t, n in counter.most_common(5))
             out.append(f"{label}: {cat}: {ex}")
+    return out
+
+
+def gate_breathing(manifest) -> list[str]:
+    """Greek words with a breathing past their opening vowels (``greek_screen``)."""
+    out = []
+    for key, langs in sections_by_key(manifest).items():
+        for lang, text in sorted(langs.items()):
+            if lang.startswith("grc") and text:
+                out += [f"{key} ({lang}): {n} × {w}: a breathing past the word's opening vowels (words run "
+                        "together, or a displaced mark): fix it on the print; waive a genuine form"
+                        for w, n in greek_screen.screen_text(text).most_common()]
     return out
 
 
@@ -2235,7 +2250,7 @@ def _work_spot_check_config(work_dir: Path) -> tuple[bool, float]:
 # gates over it, and a finding the live text already had is pre-existing: reported,
 # counted in the live debt, but not the batch's to carry. Without the live text
 # (offline, a text since replaced) the whole section answers, as before.
-RATCHET = ("residue", "orthography", "spelling", "quotes", "seams", "parity", "duplicates", "translation")
+RATCHET = ("residue", "orthography", "breathing", "spelling", "quotes", "seams", "parity", "duplicates", "translation")
 
 
 def live_before(manifest: dict, api: str | None = None) -> dict[tuple[int, str], str]:
@@ -2380,6 +2395,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         "metadata": gate_metadata(manifest),
         "prose": gate_prose(manifest),
         "orthography": gate_orthography(manifest, allow),
+        "breathing": gate_breathing(manifest),
         "spelling": gate_spelling(manifest, spelling, allow),
         "quotes": gate_quotes(manifest),
         "seams": gate_seams(manifest, src_docs),
@@ -2438,6 +2454,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
     if before:
         bm = before_manifest(manifest, before)
         prior = {"residue": gate_residue(bm), "orthography": gate_orthography(bm, allow),
+                 "breathing": gate_breathing(bm),
                  "spelling": gate_spelling(bm, spelling, allow), "quotes": gate_quotes(bm),
                  "seams": gate_seams(bm, src_docs), "parity": gate_parity(bm, src_docs),
                  "duplicates": gate_duplicates(bm), "gloss": gate_gloss(bm, source_language),
@@ -2667,6 +2684,7 @@ def scan(work_dir: Path, *, source_language: str = "la", lexicon_path: Path | No
     checked = {
         "residue": gate_residue(synthetic),
         "orthography": gate_orthography(synthetic, allow, source_language),
+        "breathing": gate_breathing(synthetic),
         "spelling": gate_spelling(synthetic, spelling, allow, source_language),
         "quotes": gate_quotes(synthetic),
         "seams": gate_seams(synthetic),

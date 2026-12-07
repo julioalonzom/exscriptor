@@ -214,6 +214,9 @@ pages (`diplomatic/`; a legacy modern work without `page_files`:
       exceptions.
    7. **Lookalike scripts**: `python3 -m exscriptor.script_screen` (a
       Cyrillic е for e).
+      Greek text also gets `python3 -m exscriptor.greek_screen`: a breathing
+      past a word's opening vowels is words run together (`ἔφη.ἀλλὰ`) or a
+      displaced mark (`δοῦναἰ`); preflight's `breathing` gate refuses it.
    8. **Citations**: every citation (book, chapter, verse, question,
       article) against a witness: the quoted source, the edition's other
       citations of the same place. A citation in no witness is an
