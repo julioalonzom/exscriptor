@@ -299,12 +299,29 @@ def note_problems(notes: dict[str, str]) -> list[str]:
     return out
 
 
+# A reference milestone (« {{16a3}} », Bekker's line 16a3; vetera-novis#689) numbers
+# the text without being part of it: the platform strips it from what is read, copied
+# and exported. The text gates and the alignment read the text as read.
+MILESTONE = re.compile(r"\{\{[^{}\n]{1,32}\}\}")
+
+
+def without_milestones(node):
+    """A copy of a manifest (or any part of one) whose text contents carry no
+    milestones; everything else is unchanged."""
+    if isinstance(node, dict):
+        return {k: MILESTONE.sub("", v) if k == "content" and isinstance(v, str) else without_milestones(v)
+                for k, v in node.items()}
+    if isinstance(node, list):
+        return [without_milestones(v) for v in node]
+    return node
+
+
 app = typer.Typer(add_completion=False, help="Paragraph alignment: screen, show, check.")
 
 
 def _load(manifest: Path, source_files: list[Path] | None):
-    return (json.loads(manifest.read_text(encoding="utf-8")),
-            [json.loads(p.read_text(encoding="utf-8")) for p in source_files or []])
+    return (without_milestones(json.loads(manifest.read_text(encoding="utf-8"))),
+            [without_milestones(json.loads(p.read_text(encoding="utf-8"))) for p in source_files or []])
 
 
 @app.command("screen")
