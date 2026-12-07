@@ -391,12 +391,12 @@ CONTINGENT_PROSE = (
      "a range of parts, which is what the platform holds today"),
     (r"\b(?:only|just)\s+(?:the\s+)?(?:first|second|third|fourth|\d+|[IVX]+)\b",
      "a claim about how much is here"),
-    (r"\b(?:on|in|at)\s+(?:this|the)\s+(?:platform|site|website)\b|\bwe\s+(?:have|hold|offer|publish)\b",
+    (r"\b(?:on|in|at)\s+(?:this|the)\s+(?:platform|site|website)\b|\bwe\s+(?:have|offer|publish)\s+(?:the|a|an|both|all|only|two|three|four|five|six|\d+)\b",
      "an inventory of the platform's holdings"),
     (rf"(?:^|[.;]\s+){_LANG}(?:\s*\([^)]{{0,80}}\))?:\s", "a per-language source line"),
     (r"\beditions?\b|\b(?:digiti[sz]ed|transcribed|scanned?)\b|\b(?:AI|machine)[- ](?:assisted )?(?:translation|reading)\b",
      "source information"),
-    (r"\([A-Z][a-z]+(?: [A-Z][a-z]+)?,? (?:1\d{3}|20\d{2})\)", "a bibliographic citation"),
+    (r"(?-i:\([A-Z][a-z]+(?: [A-Z][a-z]+)?,? (?:1\d{3}|20\d{2})\))", "a bibliographic citation"),
 )
 RANGE_OF_PARTS = CONTINGENT_PROSE[0]
 WHERE_IT_GOES = ("it belongs to the source records (the information button) or to the sections, "

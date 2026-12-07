@@ -1419,6 +1419,14 @@ def test_prose_gate_keeps_coverage_and_sources_out_of_descriptions():
     assert not pf.gate_prose({"summary": "Propositions 66-211: Greek and English."})
 
 
+def test_prose_gate_does_not_flag_a_quotation_or_a_composition_date():
+    """"that we hold that faith" is Vincent of Lerins, and "(composed 1600)" is the work's own date."""
+    for text in ['It is known for the maxim: "all possible care must be taken, that we hold that faith".',
+                 "A treatise on the concord of free choice with efficacious grace (composed 1600)."]:
+        assert not pf.gate_prose({"authors": [{"name": "A", "bio": text}]}), text
+    assert pf.gate_prose({"authors": [{"name": "A", "bio": "We have two of his works."}]})
+
+
 def test_prose_gate_refuses_a_source_record_that_names_a_range_of_parts():
     """A source key is reused by every later batch of the work, so its title cannot say "propositions 1-65"."""
     ours = {"source_key": "k", "rights_basis": "own_contribution",
