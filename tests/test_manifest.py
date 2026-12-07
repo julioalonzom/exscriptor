@@ -551,6 +551,29 @@ def test_hollow_division_is_skipped_and_its_children_climb(tmp_path):
     assert all(t[0]["content"].strip() for x in secs for t in [x["texts"]] if t)
 
 
+def test_hollow_divisions_with_siblings_of_their_kind_stay_as_containers(tmp_path):
+    """Albert's Perihermenias (Borgnet I) sets « LIBER I. », « TRACTATUS I. » and
+    goes straight into « CAPUT I. »: every book and treatise is hollow, but each
+    has siblings of its kind, so they are the contents, not a wrapper to lift.
+    """
+    w = work(tmp_path)
+    s = json.loads((w / "structure.json").read_text())
+    for n in (1, 2):
+        s["sections"] += [
+            {"key": f"t{n}", "type": "tractatus", "title": f"T{n}", "parent": "pars",
+             "heading": f"**TRACTATUS {n}.**"},
+            {"key": f"t{n}-c1", "type": "caput", "title": "Caput", "parent": f"t{n}",
+             "printed_start": 6, "printed_end": 6},
+        ]
+        (w / "assembled" / f"t{n}.md").write_text("\n")
+        (w / "assembled" / f"t{n}-c1.md").write_text(f"Textus {n}.\n")
+    (w / "structure.json").write_text(json.dumps(s))
+    secs = {x["section_key"]: x for x in bm.build(w, "create", ["la"], None)["works"][0]["sections"]}
+    for n in (1, 2):
+        assert secs[f"t{n}"]["texts"] == [] and secs[f"t{n}"]["parent_key"] == "pars"
+        assert secs[f"t{n}-c1"]["parent_key"] == f"t{n}"
+
+
 def test_a_titled_division_with_no_text_and_no_heading_is_a_bare_container(tmp_path):
     """Scotus Academicus XII: « TRACTATUS TERTIUS » + title, then a PRAEFATIO section.
 

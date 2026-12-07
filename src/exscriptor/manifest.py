@@ -355,7 +355,9 @@ def _build_work(work_dir, mode, languages, keys, work_meta, sections, structure,
     # « ARTICULUS I. », so the node's assembled file is empty and its articles
     # carry everything. The schema requires a non-empty text, so a hollow node is
     # not emitted and its children attach to its parent — which is what that
-    # hierarchy means. (Billuart T5, t-confirmatione-diss-1.)
+    # hierarchy means. (Billuart T5, t-confirmatione-diss-1.) Only an *unica*:
+    # hollow divisions with siblings of their kind are the contents, and travel
+    # as bare containers (texts: []).
     children: dict = {}
     for s in sections:
         children.setdefault(s.get("parent"), []).append(s["key"])
@@ -371,8 +373,16 @@ def _build_work(work_dir, mode, languages, keys, work_meta, sections, structure,
         empty = not p.exists() or not p.read_text(encoding="utf-8").strip()
         return empty and bool(str(sec.get("heading") or "").strip())
 
+    types = {s["key"]: s["type"] for s in sections}
+
+    def _unica(sec):
+        """The only division of its kind under its parent (« DISSERTATIO UNICA »).
+        Albert's two books and their treatises are hollow too, but each has
+        siblings of its kind: lifting them would flatten the printed contents."""
+        return [types[k] for k in children[sec.get("parent")]].count(sec["type"]) == 1
+
     hollow = {s["key"] for s in sections
-              if s["key"] in include and s["key"] in wanted and _hollow(s)
+              if s["key"] in include and s["key"] in wanted and _hollow(s) and _unica(s)
               and any(c in include for c in children.get(s["key"], []))}
     include -= hollow
     out_sections = []
