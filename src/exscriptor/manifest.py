@@ -418,7 +418,11 @@ def _build_work(work_dir, mode, languages, keys, work_meta, sections, structure,
             if la_path.exists():
                 la = la_path.read_text(encoding="utf-8").strip()
                 la_blocks = len(blocks(la))
-                for lang in languages:
+                # A division with a title and no words of its own (Scotus Academicus XII's
+                # « TRACTATUS TERTIUS », whose preface is a section) is a bare container:
+                # texts: [], never an empty text, which the schema refuses.
+                bare = not la and any(x.get("parent") == sec["key"] for x in sections)
+                for lang in ([] if bare else languages):
                     src = sources.get(lang)
                     if not src:
                         errors.append(f"work.json manifest.sources has no {lang!r} source")
