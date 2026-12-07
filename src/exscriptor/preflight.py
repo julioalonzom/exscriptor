@@ -1388,6 +1388,8 @@ def unreconciled_sites(paths, texts: list[str], pages: dict[str, str] | None = N
         word = QUE_MARK.sub("que", r.get("word") or "")
         if not r.get("found") or not word:
             continue
+        if re.search(r"[\x00-\x08\x0b-\x1f\x7f]", word):
+            continue  # a corrupt row (NUL padding): a failed read, not a reading; resend with --wide
         # On its own page when the page is known: the word elsewhere in the work proves nothing.
         if not any(reads_as(word, t) for t in page_tokens.get(r.get("unit"), tokens)):
             out.append(f"site {r.get('id')} ({r.get('unit')}): the site reader read {r['word']!r} where the page had "
