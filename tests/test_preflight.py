@@ -1595,6 +1595,18 @@ def test_paired_edit_requires_current_alignment_dispositions(tmp_path):
     assert pf.gate_alignment(m, [report], []) == []
 
 
+def test_alignment_gate_ignores_milestone_only_translation_edit():
+    """Numbering a translation (Bekker milestones) changes no pair: nothing to read."""
+    live_en = "The soul is the form of the body."
+    m = {"works": [{"slug": "work", "import_mode": "edit", "operations": [
+        {"op": "put_text", "section_id": 12, "language": "en", "content": "{{402a1}}The soul is the {{402a2}}form of the body.", "expected_text_id": 2},
+    ]}]}
+    source = {"works": [{"slug": "work", "sections": [{"section_key": "section-12", "texts": [
+        {"language": "grc", "content": "Ἡ ψυχή."}, {"language": "en", "content": live_en},
+    ]}]}]}
+    assert pf.gate_alignment(m, [], [source], "grc") == []
+
+
 def test_translation_only_edit_requires_source_and_alignment(tmp_path):
     m = {"works": [{"slug": "work", "import_mode": "edit", "operations": [
         {"op": "put_text", "section_id": 12, "language": "en", "content": EN, "expected_text_id": 2},
