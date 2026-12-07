@@ -375,6 +375,27 @@ annexées,qu qui s'y rattachent` for the print's `vertus annexées ou qui s'y
 rattachent` — the reader had read French `ou` as `,qu` and left the following
 `qui`, which no marker or seam screen looks for.
 
+## Descriptions, bios and source records say what is, never what we hold (2026-12-07)
+
+A work's description says what the work is; an author's bio says who the
+person is. Neither says how much of the work is on the platform ("the first of
+three books", "propositions 1-65", "we have two of his works"), whether it is
+complete, or where each language's text comes from (editor, edition, scan,
+"AI-assisted"). All of that has a home that stays true when more is added: the
+sections carry coverage, the source records carry editions (the information
+button on the page), and the flag `is_complete` carries completeness. Prose
+about holdings is false within a week, nobody comes back to edit it, and it has
+been written and corrected by hand at least four times.
+
+A source record is reused by every later batch of its work: its `title` and
+`attribution_text` name the edition, never the part of it this batch carries.
+The batch summary is the exception: it describes this batch and may name its
+range.
+
+`preflight`'s `prose` gate enforces it on descriptions and bios (in `create`
+and in an `edit` batch's `update_work`), on series blurbs, and on the source
+records we make. When it flags a phrase, delete the sentence; do not reword it.
+
 ## Pre-staging checklist
 
 `python3 -m exscriptor.preflight <manifest.json>` runs the mechanical gates on
@@ -389,6 +410,7 @@ its passing report. For Latin, that covers:
 - the spelling gate: no form the spelling map changes and no space before a
   stop (rule 6, 7); the quotes gate: no « » in an English text (rule 9);
 - `source_key`, role, license and locator on every text;
+- the prose gate: no coverage, source or promise in a description, bio or source title (above);
 - residue, seams, parity, alignment and the ledger.
 
 Two steps stay with the agent:

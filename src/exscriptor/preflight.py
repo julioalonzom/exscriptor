@@ -375,25 +375,82 @@ STALE_PROSE = (
 )
 
 
+# A description, a bio or a series blurb says what the work is and who the person is: nothing the
+# platform holds elsewhere. Which parts are live, how much is translated, and which edition each
+# language comes from are all kept by the sections and by the source records (the information
+# button), where they stay true; in a description they were wrong a week later (a bio counting the
+# author's works, a description of "the first book of three", a Proclus description listing the
+# sources of 65 of 211 propositions). The phrase list above catches the wording agents used before;
+# this catches the thing itself: a range of numbered parts, a "we have", a per-language source line.
+_UNIT = (r"(?:propositions?|books?|chapters?|volumes?|tomes?|parts?|questions?|quaestiones|articles?|"
+         r"sections?|lemmata|distinctions?|disputations?|lectures?|homilies|sermons?|letters?)")
+_NUM = r"(?:[IVXLCDM]+|\d+)"
+_LANG = r"(?:Greek|Latin|English|Spanish|German|French|Italian|Portuguese|Arabic|Hebrew|Syriac|Armenian)"
+CONTINGENT_PROSE = (
+    (rf"\b{_UNIT}\s+{_NUM}\s*(?:[-\u2013\u2014]|to|and)\s*{_NUM}\b",
+     "a range of parts, which is what the platform holds today"),
+    (r"\b(?:only|just)\s+(?:the\s+)?(?:first|second|third|fourth|\d+|[IVX]+)\b",
+     "a claim about how much is here"),
+    (r"\b(?:on|in|at)\s+(?:this|the)\s+(?:platform|site|website)\b|\bwe\s+(?:have|hold|offer|publish)\b",
+     "an inventory of the platform's holdings"),
+    (rf"(?:^|[.;]\s+){_LANG}(?:\s*\([^)]{{0,80}}\))?:\s", "a per-language source line"),
+    (r"\beditions?\b|\b(?:digiti[sz]ed|transcribed|scanned?)\b|\b(?:AI|machine)[- ](?:assisted )?(?:translation|reading)\b",
+     "source information"),
+    (r"\([A-Z][a-z]+(?: [A-Z][a-z]+)?,? (?:1\d{3}|20\d{2})\)", "a bibliographic citation"),
+)
+RANGE_OF_PARTS = CONTINGENT_PROSE[0]
+WHERE_IT_GOES = ("it belongs to the source records (the information button) or to the sections, "
+                 "which stay true when more is added; the description says what the work is")
+
+
+def _edit_fields(manifest) -> list[tuple[str, str]]:
+    """The description or bio an `edit` batch sets: `{"op": "update_work", "set": {"description": ...}}`."""
+    out = []
+    for w in manifest.get("works", []):
+        for op in w.get("operations") or []:
+            for key in ("description", "bio"):
+                value = (op.get("set") or {}).get(key)
+                if isinstance(value, str):
+                    out.append((f"work {w.get('slug')} {op.get('op')} {key}", value))
+    return out
+
+
 def gate_prose(manifest) -> list[str]:
     """The work descriptions, the author bios and the batch summary must describe, not date."""
     out = []
-    fields = [("summary", manifest.get("summary") or "")]
+    fields = [("summary", manifest.get("summary") or "")]  # a batch summary may name its range
+    described = []
     for w in manifest.get("works", []):
         work = w.get("work") or w
-        fields.append((f"work {w.get('slug') or work.get('slug') or work.get('canonical_key')}",
-                       work.get("description") or ""))
+        described.append((f"work {w.get('slug') or work.get('slug') or work.get('canonical_key')}",
+                          work.get("description") or ""))
     for a in manifest.get("authors", []):
-        fields.append((f"author {a.get('author_key') or a.get('name') or '?'}",
-                       a.get("bio") or a.get("description") or ""))
+        described.append((f"author {a.get('author_key') or a.get('name') or '?'}",
+                          a.get("bio") or a.get("description") or ""))
     for s in manifest.get("work_series", []):
-        fields.append((f"work_series {s.get('series_key') or s.get('slug') or '?'}",
-                       s.get("description") or ""))
+        described.append((f"work_series {s.get('series_key') or s.get('slug') or '?'}",
+                          s.get("description") or ""))
+    described += _edit_fields(manifest)
+    fields += described
     for where, text in fields:
         for pat, why in STALE_PROSE:
             for m in re.finditer(pat, text, re.I):
                 out.append(f"{where}: «{m.group(0)}» is {why}; say what the work is or who the person "
                            f"is, not what will come or what else exists")
+    for where, text in described:
+        for pat, why in CONTINGENT_PROSE:
+            for m in re.finditer(pat, text, re.I):
+                out.append(f"{where}: «{m.group(0).strip()}» is {why}; {WHERE_IT_GOES}")
+    # Our own source records outlive the batch that declares them: a later batch attaches more sections
+    # to the same key, so a title or credit that names a range of parts is false from then on.
+    for src in manifest.get("sources", []):
+        if src.get("rights_basis") not in ("public_domain_edition", "own_contribution"):
+            continue
+        for field in ("title", "attribution_text"):
+            for m in re.finditer(RANGE_OF_PARTS[0], src.get(field) or "", re.I):
+                out.append(f"source {src.get('source_key')} {field}: «{m.group(0)}» is {RANGE_OF_PARTS[1]}; "
+                           "a source record is reused by every later batch of the work, so name the edition, "
+                           "not the part of it this batch carries")
     return out
 
 

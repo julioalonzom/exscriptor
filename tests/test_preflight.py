@@ -1393,6 +1393,43 @@ def test_prose_gate_refuses_promises_and_inventories(tmp_path):
     assert rep["gates"]["prose"]["passed"], rep["gates"]["prose"]["findings"]
 
 
+def test_prose_gate_keeps_coverage_and_sources_out_of_descriptions():
+    """Coverage and sources live in the sections and the source records; a description or bio that
+    states them is wrong the day more is added. Edit batches (`update_work`) are read too."""
+    stale = [
+        "Proclus's Elements of Theology. Latin (propositions 1-65): Moerbeke's translation.",
+        "Proclus's Elements of Theology, 211 propositions. Greek: the text of E. R. Dodds (Oxford 1933).",
+        "The Summa; only the first part is here.",
+        "The Summa, books I-III.",
+        "We have three of his works.",
+        "An original AI-assisted translation from the Greek.",
+    ]
+    for text in stale:
+        edit = {"works": [{"slug": "w", "import_mode": "edit", "operations": [
+            {"op": "update_work", "expected": {}, "set": {"description": text}}]}]}
+        assert pf.gate_prose(edit), text
+        assert pf.gate_prose({"authors": [{"name": "A", "bio": text}]}), text
+    for text in ["Proclus's Elements of Theology, 211 propositions with proofs that derive the order of being from the One.",
+                 "The Prima Secundae of the Summa, written between 1271 and 1272.",
+                 "A commentary on the Sentences in four books."]:
+        edit = {"works": [{"slug": "w", "import_mode": "edit", "operations": [
+            {"op": "update_work", "expected": {}, "set": {"description": text}}]}]}
+        assert not pf.gate_prose(edit), (text, pf.gate_prose(edit))
+    # the batch summary may name its own range; only descriptions, bios and series blurbs may not
+    assert not pf.gate_prose({"summary": "Propositions 66-211: Greek and English."})
+
+
+def test_prose_gate_refuses_a_source_record_that_names_a_range_of_parts():
+    """A source key is reused by every later batch of the work, so its title cannot say "propositions 1-65"."""
+    ours = {"source_key": "k", "rights_basis": "own_contribution",
+            "title": "English translation of Proclus, Elements of Theology, propositions 1-65 (2026)"}
+    assert any("propositions 1-65" in f for f in pf.gate_prose({"sources": [ours]}))
+    ours["title"] = "English translation of Proclus, Elements of Theology (2026)"
+    assert not pf.gate_prose({"sources": [ours]})
+    third_party = {"source_key": "m", "rights_basis": "third_party_licensed", "title": "Meiner, vol. VI, books 3-4"}
+    assert not pf.gate_prose({"sources": [third_party]})
+
+
 def test_cli_reports_blind_reader_pairs_without_crashing(tmp_path):
     wd, path = make_work(tmp_path, manifest(la="Intellectum persicere dicunt.", en=None))
     lex = tmp_path / "lex.json"
