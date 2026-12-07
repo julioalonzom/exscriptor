@@ -623,6 +623,9 @@ def gate_alignment(manifest, reports, sources: list[dict], source_language: str 
     # is a target when it carries translations and is not a source language.
     # A correction of the source language itself (an edit to a text with no
     # provenance to inherit) is never a target.
+    # Pairing is of the text without its milestones, as `alignment screen` pairs it: a
+    # batch that only numbers a translation changes no pair.
+    manifest, sources = alignment.without_milestones(manifest), alignment.without_milestones(sources)
     records = [t for _, t in text_records(manifest) if t.get("language")]
     originals = {source_language} | {t["language"] for t in records
                                      if t.get("role") in ("transcription", "source_text")}
