@@ -66,6 +66,9 @@ VOWELS = set('αειηιουωΑΕΗΙΟΥΩ')
 # angle brackets cut a supplied syllable from its word (« ‹συν›οἰκήσαντος »):
 # both are word boundaries. A stop or a comma is not: « ἔφη.ἀλλὰ » has lost its space.
 _SPLIT = re.compile(r"[\s‐-―‹›⟨⟩<>]+")
+# A Bekker milestone (« {{16a5}} », vetera-novis#689) is not text: dropped, so a word
+# broken across Bekker lines stays one word.
+_MILESTONE = re.compile(r"\{\{[^{}\n]{1,32}\}\}")
 
 
 def illegal_breathing(surface: str) -> bool:
@@ -129,7 +132,7 @@ def misplaced(surface: str) -> bool:
 
 def screen_text(text: str) -> Counter:
     """{word: count} of the words in ``text`` with a misplaced breathing."""
-    return Counter(w for w in _SPLIT.split(text) if w and misplaced(w))
+    return Counter(w for w in _SPLIT.split(_MILESTONE.sub("", text)) if w and misplaced(w))
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -23,6 +23,12 @@ def test_words_are_cut_at_spaces_dashes_and_supplied_letters_not_at_stops():
     assert screen_text("φράζε.ἀλλὰ λέγομεν,οὐδὲ δοῦναἰ· φράζε.ἀλλὰ") == {"φράζε.ἀλλὰ": 2, "λέγομεν,οὐδὲ": 1, "δοῦναἰ·": 1}
 
 
+def test_bekker_milestones_are_not_text():
+    assert screen_text("λόγος. {{16a5}}καὶ ἄν{{16a6}}θρωπος") == {}
+    # a milestone hides no space: the reader sees « λόγος.ἀλλὰ »
+    assert screen_text("λόγος.{{16a5}}ἀλλὰ") == {"λόγος.ἀλλὰ": 1}
+
+
 def test_preflight_gate_reads_greek_texts_and_put_text_edits():
     m = {"works": [{"slug": "w", "sections": [{"section_key": "s1", "texts": [
         {"language": "grc", "content": "τοίνυνἰδεῖν ἄνθρωπος"},
