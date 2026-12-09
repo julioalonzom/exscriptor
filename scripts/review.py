@@ -113,27 +113,45 @@ def wait_for_head(remote_head_fn, head: str, *, attempts: int = 5, delay: float 
     return seen
 
 
-def go_home() -> Path | None:
+def go_home(home: Path = GO_HOME, user: Path | None = None) -> Path | None:
     """A Codex home signed in to the OpenCode Go plan, set up once; ~/.codex stays ChatGPT's."""
-    if (GO_HOME / "config.toml").is_file():
-        return GO_HOME
+    if (home / "config.toml").is_file():
+        return home
+    user = user or Path.home()
     console = shutil.which("opencode-console") or str(
-        Path.home() / ".local/share/opencode-console/cli/opencode-console")
+        user / ".local/share/opencode-console/cli/opencode-console")
     if not Path(console).is_file():
         return None
-    # Setup records the home it set up as *the* Codex install: put back the old record.
-    state = Path.home() / ".local/share/opencode-console/codex.json"
+    # Setup records the home it set up as *the* Codex install: put back the old
+    # record, or remove the one it made when there was none.
+    state = user / ".local/share/opencode-console/codex.json"
     saved = state.read_bytes() if state.is_file() else None
-    GO_HOME.mkdir(parents=True, exist_ok=True)
+    home.mkdir(parents=True, exist_ok=True)
     try:
-        subprocess.run([console, "setup", "codex"], env={**os.environ, "CODEX_HOME": str(GO_HOME)},
+        subprocess.run([console, "setup", "codex"], env={**os.environ, "CODEX_HOME": str(home)},
                        stdin=subprocess.DEVNULL, capture_output=True, timeout=120, check=False)
     except subprocess.TimeoutExpired:
         pass
     finally:
         if saved is not None:
             state.write_bytes(saved)
-    return GO_HOME if (GO_HOME / "config.toml").is_file() else None
+        else:
+            state.unlink(missing_ok=True)
+    return home if (home / "config.toml").is_file() else None
+
+
+def reviewer_command(model: str, checkout: Path, out: Path) -> list[str]:
+    """Codex in its read-only sandbox, on the checkout, the prompt on stdin."""
+    return ["codex", "exec", "-s", "read-only", "--skip-git-repo-check", "-m", model,
+            "-C", str(checkout), "-o", str(out), "-"]
+
+
+def reviewer_env(plan: str, environ: dict[str, str], go: Path | None) -> dict[str, str]:
+    """The ChatGPT plan is Codex's own home: a CODEX_HOME inherited from a caller may be Go's."""
+    env = {key: value for key, value in environ.items() if key != "CODEX_HOME"}
+    if plan == GO_PLAN and go:
+        env["CODEX_HOME"] = str(go)
+    return env
 
 
 def failure(model: str, plan: str, returncode: int, output: str) -> str:
@@ -204,22 +222,17 @@ def main() -> None:
     )
     failures, review, model, plan = [], None, None, None
     for model, plan in routes(args.big):
-        # The ChatGPT plan is Codex's own home; a CODEX_HOME inherited from a caller may be Go's.
-        env = {key: value for key, value in os.environ.items() if key != "CODEX_HOME"}
-        if plan == GO_PLAN:
-            home = go_home()
-            if not home:
-                failures.append(f"{model}: no Codex home for OpenCode Go at {GO_HOME}"
-                                " (`opencode-console setup codex` failed or is not installed)")
-                continue
-            env["CODEX_HOME"] = str(home)
+        home = go_home() if plan == GO_PLAN else None
+        if plan == GO_PLAN and not home:
+            failures.append(f"{model}: no Codex home for OpenCode Go at {GO_HOME}"
+                            " (`opencode-console setup codex` failed or is not installed)")
+            continue
         out = folder / f"answer-{len(failures)}.md"
         try:
             # The prompt goes on stdin, which then closes, so codex never waits on it.
             result = subprocess.run(
-                ["codex", "exec", "-s", "read-only", "--skip-git-repo-check", "-m", model,
-                 "-C", str(root), "-o", str(out), "-"],
-                input=prompt, cwd=folder, capture_output=True, text=True, timeout=args.timeout, env=env)
+                reviewer_command(model, root, out), input=prompt, cwd=folder, capture_output=True,
+                text=True, timeout=args.timeout, env=reviewer_env(plan, dict(os.environ), home))
         except subprocess.TimeoutExpired:
             failures.append(f"{model} ({plan}): no answer in {args.timeout} s")
             continue

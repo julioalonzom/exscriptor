@@ -60,6 +60,32 @@ def test_an_ordinary_review_is_not_taken_for_a_secret():
     assert not review.SECRET.search("Verdict: No blocking issues\nDoor: two-way\nsk-learn is fine; task-list ok\n")
 
 
+def test_the_reviewer_runs_read_only_on_the_checkout_and_each_plan_on_its_own_home():
+    assert review.reviewer_command("m", Path("/co"), Path("/o.md")) == [
+        "codex", "exec", "-s", "read-only", "--skip-git-repo-check", "-m", "m",
+        "-C", "/co", "-o", "/o.md", "-"]
+    inherited = {"PATH": "/bin", "CODEX_HOME": "/go"}
+    assert review.reviewer_env("ChatGPT", inherited, None) == {"PATH": "/bin"}
+    assert review.reviewer_env("OpenCode Go", {"PATH": "/bin"}, Path("/g")) == {
+        "PATH": "/bin", "CODEX_HOME": "/g"}
+
+
+@pytest.mark.parametrize("had_record", [True, False])
+def test_go_setup_leaves_the_console_record_as_it_found_it(tmp_path, monkeypatch, had_record):
+    user, home = tmp_path / "user", tmp_path / "go"
+    state = user / ".local/share/opencode-console/codex.json"
+    console = user / ".local/share/opencode-console/cli/opencode-console"
+    console.parent.mkdir(parents=True)
+    # a fake console: setup writes a config and claims the record
+    console.write_text(f"#!/bin/sh\necho cfg > \"$CODEX_HOME/config.toml\"\necho go > {state}\n")
+    console.chmod(0o755)
+    if had_record:
+        state.write_text("chatgpt")
+    monkeypatch.setattr(review.shutil, "which", lambda name: None)
+    assert review.go_home(home, user) == home
+    assert (state.read_text() == "chatgpt") if had_record else not state.exists()
+
+
 def test_opencode_go_first_glm_for_big_changes_then_the_chatgpt_subscription():
     assert review.routes(False) == [("opencode-go/deepseek-v4.1-flash", "OpenCode Go"),
                                     ("gpt-6.2-sol", "ChatGPT")]
