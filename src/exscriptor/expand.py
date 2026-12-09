@@ -76,7 +76,7 @@ from pathlib import Path
 import typer
 from typing_extensions import Annotated
 
-from exscriptor import house
+from exscriptor import cache, house
 from exscriptor import lexicon as lx
 from exscriptor.orthography_screen import char_category, read_allow_file
 
@@ -375,39 +375,58 @@ def _pick(scores: dict, prefer: dict, dominance: int) -> tuple[str, object]:
     return "variant", None
 
 
+def _decide_with_deps(token: str, lexicon: Counter, prefer: Counter | None = None) -> tuple[str, str | None, tuple[tuple[str, int], ...]]:
+    """Like ``decide``, plus exact ``prefer`` entries consulted on any tie-break."""
+    cands = candidates(token)
+    if cands is None:
+        return ("other-marks" if has_mark(token) else "none"), None, ()
+    prefer = prefer or Counter()
+    slots = _slots(token)
+    nasal_idx = [i for i, (k, _) in enumerate(slots) if k == "nasal"]
+    combos = list(itertools.product(*(o for _, o in slots)))
+    status = "unique"
+    deps: dict[str, int] = {}
+    if nasal_idx:
+        sig_score: Counter = Counter()
+        sig_pref: Counter = Counter()
+        sig_forms: dict[tuple, list[str]] = defaultdict(list)
+        for c in combos:
+            sig = tuple(c[i] for i in nasal_idx)
+            form = "".join(c)
+            sig_forms[sig].append(form)
+            sig_score[sig] += lexicon.get(form, 0)
+            sig_pref[sig] += prefer.get(form, 0)
+        for sig in sig_forms:
+            sig_score.setdefault(sig, 0)
+        known_sigs = sorted((k for k in sig_score if sig_score[k]), key=lambda k: -sig_score[k])
+        if len(known_sigs) >= 2 and sig_score[known_sigs[0]] < lx.DOMINANCE * sig_score[known_sigs[1]]:
+            for sig in known_sigs[:2]:
+                for form in sig_forms[sig]:
+                    deps[form] = prefer.get(form, 0)
+        status, sig = _pick(sig_score, sig_pref, lx.DOMINANCE)
+        if sig is None:
+            return status, None, tuple(sorted(deps.items()))
+        combos = [c for c in combos if tuple(c[i] for i in nasal_idx) == sig]
+    forms = {"".join(c): lexicon.get("".join(c), 0) for c in combos}
+    known_forms = sorted((k for k in forms if forms[k]), key=lambda k: -forms[k])
+    if len(known_forms) >= 2 and forms[known_forms[0]] < UV_DOMINANCE * forms[known_forms[1]]:
+        for form in known_forms[:2]:
+            deps[form] = prefer.get(form, 0)
+    uv_status, choice = _pick(forms, prefer, UV_DOMINANCE)
+    if choice is None:
+        return uv_status, None, tuple(sorted(deps.items()))
+    order = ["unique", "frequency", "prefer"]
+    return order[max(order.index(status), order.index(uv_status))], choice, tuple(sorted(deps.items()))
+
+
 def decide(token: str, lexicon: Counter, prefer: Counter | None = None) -> tuple[str, str | None]:
     """(status, choice) for a token by the lexicon; choice is lower-case.
 
     Two questions, decided in turn: which m/n each nasal bar stands for
     (scored over all u/v spellings, so a corpus that writes both does not
     split the vote), then which u/v spelling of that reading."""
-    cands = candidates(token)
-    if cands is None:
-        return ("other-marks" if has_mark(token) else "none"), None
-    prefer = prefer or Counter()
-    slots = _slots(token)
-    nasal_idx = [i for i, (k, _) in enumerate(slots) if k == "nasal"]
-    combos = list(itertools.product(*(o for _, o in slots)))
-    status = "unique"
-    if nasal_idx:
-        sig_score: Counter = Counter()
-        sig_pref: Counter = Counter()
-        for c in combos:
-            sig = tuple(c[i] for i in nasal_idx)
-            sig_score[sig] += lexicon.get("".join(c), 0)
-            sig_pref[sig] += prefer.get("".join(c), 0)
-        for sig in {tuple(c[i] for i in nasal_idx) for c in combos}:
-            sig_score.setdefault(sig, 0)
-        status, sig = _pick(sig_score, sig_pref, lx.DOMINANCE)
-        if sig is None:
-            return status, None
-        combos = [c for c in combos if tuple(c[i] for i in nasal_idx) == sig]
-    forms = {"".join(c): lexicon.get("".join(c), 0) for c in combos}
-    uv_status, choice = _pick(forms, prefer, UV_DOMINANCE)
-    if choice is None:
-        return uv_status, None
-    order = ["unique", "frequency", "prefer"]
-    return order[max(order.index(status), order.index(uv_status))], choice
+    status, choice, _ = _decide_with_deps(token, lexicon, prefer)
+    return status, choice
 
 
 @dataclass
@@ -422,7 +441,8 @@ def expand_text(text: str, page: str, *, rules: list[Rule], decisions: list[Deci
                 keep: set[str] | None = None, keep_uv: bool = False,
                 prev_tail: str | None = None, next_head: str | None = None,
                 spelling: list[house.Row] | None = None,
-                _decide_cache: dict[str, tuple[str, str | None]] | None = None) -> Result:
+                _decide_cache: dict[str, tuple[str, str | None, tuple[tuple[str, int], ...]]] | None = None,
+                _prefer_deps: dict[str, int] | None = None) -> Result:
     """keep_uv: the print's u/v already follows the house rule (a modern print):
     no u/v rule runs and the lexicon decides only nasal bars.
 
@@ -486,9 +506,12 @@ def expand_text(text: str, page: str, *, rules: list[Rule], decisions: list[Deci
         k = t.lower()
         hit = dcache.get(k)
         if hit is None:
-            hit = decide(t, lexicon, prefer)
+            hit = _decide_with_deps(t, lexicon, prefer)
             dcache[k] = hit
-        return hit
+        if _prefer_deps is not None and hit[2]:
+            for form, cnt in hit[2]:
+                _prefer_deps[form] = cnt
+        return hit[0], hit[1]
 
     # Comments (the notes layer) and editor's notes are copied, never
     # expanded; a note's words still count toward occurrence numbers, so
@@ -638,7 +661,7 @@ def seam_head(text: str) -> str | None:
 
 
 def long_s_report(texts: list[str], lexicon: Counter, pages: list[str] | None = None,
-                  decisions: list[Decision] = ()) -> list[tuple[str, int, str, int, str]]:
+                  decisions: list[Decision] = (), *, store: cache.Store | None = None) -> list[tuple[str, int, str, int, str]]:
     """(token, count, s-reading, its lexicon count, kind) for f/long-s doubts.
 
     Empty when no page has a long s: the print has none, so an f is an f.
@@ -646,15 +669,40 @@ def long_s_report(texts: list[str], lexicon: Counter, pages: list[str] | None = 
     expand_text, an identity decision included) is no longer a doubt."""
     if not any("ſ" in t for t in texts):
         return []
-    dec = {(d.page, d.token, d.occurrence) for d in decisions}
+    decs_by_page: dict[str, list[tuple[str, str, str]]] = defaultdict(list)
+    global_decs: list[tuple[str, str, str]] = []
+    for d in decisions:
+        key = (d.page, d.token, d.occurrence)
+        if d.page == "*":
+            global_decs.append(key)
+        else:
+            decs_by_page[d.page].append(key)
+    global_dec_sha = cache.hash_obj(sorted(global_decs)) if global_decs else "0"
     toks: Counter = Counter()
+    live_keys: set[str] = set()
     for page, text in zip(pages or [""] * len(texts), texts):
+        page_decs = decs_by_page.get(page, [])
+        if store is not None and store.enabled:
+            dsha = f"{global_dec_sha}:{cache.hash_obj(sorted(page_decs))}" if page_decs else global_dec_sha
+            ck = f"{page}:{cache.hash_str(text)}:{dsha}"
+            live_keys.add(ck)
+            cached = store.get("long_s_page", ck)
+            if cached is not None:
+                toks.update(cached)
+                continue
+        dec = set(global_decs) | set(page_decs)
+        per: Counter = Counter()
         seen: Counter = Counter()
         for t in TOKEN.findall(COMMENT.sub(" ", unicodedata.normalize("NFC", text))):
             seen[t] += 1
             # long s has no capital: only a lower-case f can be a misread (Forte is an F)
             if "f" in t and not {(page, t, str(seen[t])), (page, t, "*"), ("*", t, "*")} & dec:
-                toks[t.lower()] += 1
+                per[t.lower()] += 1
+        toks.update(per)
+        if store is not None and store.enabled:
+            store.set("long_s_page", ck, dict(per))
+    if store is not None and store.enabled:
+        store.prune("long_s_page", live_keys)
     out = []
     for tok, n in toks.items():
         idx = [i for i, c in enumerate(tok) if c == "f"]
@@ -743,6 +791,7 @@ def main(
     paragraphs: Annotated[Path | None, typer.Option(help="Reconnaissance paragraph marker and literal exceptions JSON")] = None,
     check: Annotated[bool, typer.Option(help="Write nothing: report the edition pages a fresh run would change, exit 1 if any")] = False,
     new_flags: Annotated[bool, typer.Option(help=f"Rebuild with options other than the ones {FLAGS_NAME} recorded (a deliberate restyle)")] = False,
+    no_cache: Annotated[bool, typer.Option("--no-cache", help="Ignore and do not write <work>/tmp/expand-cache.json")] = False,
 ):
     """Derive edition pages from diplomatic pages; record every change."""
     paths = sorted({Path(p) for g in pages for p in (globmod.glob(g) or [g]) if Path(p).is_file()})
@@ -794,41 +843,109 @@ def main(
                 paragraph_breaks(text, p.stem, marker, set(exceptions))
         except ValueError as e:
             raise typer.BadParameter(str(e))
-    prefer = lx.build(list(raw.values()))
+    work_root = out_dir.resolve().parent
+    store = cache.Store(work_root / "tmp" / "expand-cache.json", enabled=not no_cache)
+    raw_shas = {p: cache.hash_str(t) for p, t in raw.items()}
+    # Build `prefer` incrementally by caching per-unique-page form counts (exact match with lx.build).
+    prefer: Counter = Counter()
+    seen_texts: set[str] = set()
+    live_prefer: set[str] = set()
+    for p, t in raw.items():
+        if t in seen_texts:
+            continue
+        seen_texts.add(t)
+        psha = raw_shas[p]
+        live_prefer.add(psha)
+        counts = store.get("prefer", psha)
+        if counts is None:
+            counts = dict(lx.build([t]))
+            store.set("prefer", psha, counts)
+        prefer.update(counts)
+    store.prune("prefer", live_prefer)
     keep = read_allow_file(allow_file) if allow_file else set()
     map_path = spelling_map or house.default_map()
     # A pair row is decided by the whole work's majority: expand each page once
     # without the spelling list, count the majority on those results, then apply
     # the spelling list directly to the same Result objects (half the work, identical output).
     texts = list(raw.values())
-    decide_cache: dict[str, tuple[str, str | None]] = {}
+    decide_cache: dict[str, tuple[str, str | None, tuple[tuple[str, int], ...]]] = {}
     seams = [
         (seam_tail(texts[i - 1]) if i else None,
          seam_head(texts[i + 1]) if i + 1 < len(texts) and seam_tail(t) else None)
         for i, t in enumerate(texts)
     ]
-    results = [
-        expand_text(t, p.stem, rules=rules, decisions=decs, lexicon=lex, prefer=prefer, keep=keep,
-                    keep_uv=keep_uv, prev_tail=seams[i][0], next_head=seams[i][1],
-                    _decide_cache=decide_cache)
-        for i, (p, t) in enumerate(raw.items())
-    ]
-    spelling, pair_report = house.work_rows(map_path, [r.text for r in results])
+    rules_sha = cache.hash_obj([(r.pattern, r.expansion, r.kind) for r in rules])
+    lex_sha = cache.hash_bytes(lexicon.read_bytes()) if lexicon else "none"
+    keep_sha = cache.hash_obj(sorted(keep)) if keep else "none"
+    global_decs = [d for d in decs if d.page == "*"]
+    decs_by_page: dict[str, list[Decision]] = defaultdict(list)
+    for d in decs:
+        if d.page != "*":
+            decs_by_page[d.page].append(d)
+    global_decs_key = [(d.page, d.token, d.occurrence, d.edition, d.method, d.evidence) for d in global_decs]
+    pass1_base = cache.hash_obj([rules_sha, lex_sha, keep_sha, keep_uv, global_decs_key])
+    results: list[Result] = []
+    live_pass1: set[str] = set()
+    for i, (p, t) in enumerate(raw.items()):
+        pdecs = decs_by_page.get(p.stem, [])
+        pdec_sha = cache.hash_obj([(d.token, d.occurrence, d.edition, d.method, d.evidence) for d in pdecs]) if pdecs else "0"
+        ck = cache.hash_obj([pass1_base, p.stem, raw_shas[p], pdec_sha, seams[i][0], seams[i][1]])
+        live_pass1.add(ck)
+        hit = store.get("pass1", ck)
+        if hit is not None and all(prefer.get(k, 0) == v for k, v in hit["prefer_deps"].items()):
+            results.append(Result(
+                text=hit["text"],
+                changes=[tuple(x) for x in hit["changes"]],
+                pending=[tuple(x) for x in hit["pending"]],
+            ))
+            continue
+        pdeps: dict[str, int] = {}
+        r = expand_text(t, p.stem, rules=rules, decisions=global_decs + pdecs, lexicon=lex, prefer=prefer,
+                        keep=keep, keep_uv=keep_uv, prev_tail=seams[i][0], next_head=seams[i][1],
+                        _decide_cache=decide_cache, _prefer_deps=pdeps)
+        results.append(r)
+        store.set("pass1", ck, {
+            "text": r.text,
+            "changes": [list(x) for x in r.changes],
+            "pending": [list(x) for x in r.pending],
+            "prefer_deps": pdeps,
+        })
+    store.prune("pass1", live_pass1)
+    spelling, pair_report = house.work_rows_cached(map_path, [r.text for r in results], store)
     punct_path = punctuation or (record.parent / "punctuation.tsv")
     try:
         punct = house.read_punctuation(punct_path) if punct_path.exists() else []
     except ValueError as e:
         raise typer.BadParameter(f"punctuation rows refused (they may move a mark or change case, never a letter):\n{e}")
+    spelling_sha = cache.hash_obj([(r.form, r.edition, r.whole, r.exact_case, r.ending) for r in spelling]) if spelling else "none"
+    punct_pages = {row.page for row in punct}
     stale, drift = [], []
     agg: Counter = Counter()
     pending = []
+    live_spell: set[str] = set()
     if not check:
         out_dir.mkdir(parents=True, exist_ok=True)
     for i, ((p, _text), r) in enumerate(zip(raw.items(), results)):
         prev, nxt = seams[i]
         if spelling:
-            _apply_spelling(r, spelling, keep, prev, nxt)
-        if punct:
+            sp_key = cache.hash_obj([
+                spelling_sha, keep_sha, prev, nxt,
+                cache.hash_str(r.text),
+                sorted({t for t, *_ in r.pending}),
+            ])
+            live_spell.add(sp_key)
+            sp_hit = store.get("pass2_spelling", sp_key)
+            if sp_hit is not None:
+                r.text = sp_hit["text"]
+                r.changes.extend(tuple(x) for x in sp_hit["added"])
+            else:
+                before_len = len(r.changes)
+                _apply_spelling(r, spelling, keep, prev, nxt)
+                store.set("pass2_spelling", sp_key, {
+                    "text": r.text,
+                    "added": [list(x) for x in r.changes[before_len:]],
+                })
+        if punct and (p.stem in punct_pages or "*" in punct_pages):
             r.text, applied, gone = house.apply_punctuation(r.text, p.stem, punct)
             r.changes += [(a.find, a.replace, "punctuation", a.rule) for a in applied]
             stale += gone
@@ -841,10 +958,13 @@ def main(
             if not cur.exists() or cur.read_text(encoding="utf-8") != r.text:
                 drift.append(p.name)
         else:
-            (out_dir / p.name).write_text(r.text, encoding="utf-8")
+            dest = out_dir / p.name
+            if not dest.exists() or dest.read_text(encoding="utf-8") != r.text:
+                dest.write_text(r.text, encoding="utf-8")
         for change in r.changes:
             agg[(p.stem,) + change] += 1
         pending += [(p.stem,) + row for row in r.pending]
+    store.prune("pass2_spelling", live_spell)
     if check:
         print(f"{len(paths)} pages checked against {out_dir}: {len(drift)} would change"
               + (f" ({', '.join(drift[:20])})" if drift else "") + f"; pending={len(pending)}")
@@ -873,13 +993,14 @@ def main(
     for row in stale:
         print(f"STALE punctuation row (its text is no longer on {row.page}): {row.find!r} -> {row.replace!r}")
     if lex is not None:
-        ls = long_s_report(list(raw.values()), lex, [p.stem for p in raw], decs)
+        ls = long_s_report(list(raw.values()), lex, [p.stem for p in raw], decs, store=store)
         ls_path = record.with_name("long-s.tsv")
         ls_path.write_text("token\tcount\ts_reading\ts_count\tkind\n" +
                            "".join("\t".join(map(str, r)) + "\n" for r in ls), encoding="utf-8")
         kinds = Counter(r[4] for r in ls)
         print(f"long-s doubts: {kinds.get('misread', 0)} likely misreads, "
               f"{kinds.get('context', 0)} context questions -> {ls_path}")
+    store.save()
     if pending:
         print(f"{len(pending)} token(s) pending an editor decision -> {pend_path}")
     if stale:

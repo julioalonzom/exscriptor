@@ -203,7 +203,7 @@ def main(work: Annotated[Path, typer.Argument(help="The work dir")],
     if latin_cached:
         typer.echo("[expand/structure/assemble] cached (diplomatic inputs unchanged)")
     else:
-        _run("expand", cmd)
+        _run("expand", cmd + (["--no-cache"] if force else []))
         # A work whose tree comes from its headings names its builder (``"structure_builder":
         # "build_structure.py"``): it runs here, on the edition just built, so a heading fixed in a page
         # file reaches the tree, and its refusal (a missing or duplicated division) stops the build.
@@ -277,13 +277,13 @@ def main(work: Annotated[Path, typer.Argument(help="The work dir")],
             if fac_cached:
                 typer.echo("[facsimile] cached (edition and facsimile inputs unchanged)")
             else:
-                _run("facsimile", [py, "-m", "exscriptor.facsimile", str(manifest), "--fix"])
+                _run("facsimile", [py, "-m", "exscriptor.facsimile", str(manifest), "--fix", *(["--no-cache"] if force else [])])
                 _run("manifest", build)
                 stages["facsimile"] = facsimile_inputs_sha(work, cfg)
         stages["manifest"] = manifest_inputs_sha(work, languages)
         _save_stages(work, stages)
     pre = [py, "-m", "exscriptor.preflight", str(manifest)]
-    _run("preflight", pre + (["--lexicon", str(lexicon)] if lexicon else []))
+    _run("preflight", pre + (["--lexicon", str(lexicon)] if lexicon else []) + (["--no-cache"] if force else []))
     if screen:
         _run("screen", shlex.split(screen) + [str(manifest)])
     typer.echo(f"built {manifest}: stage it with the submit wrapper")

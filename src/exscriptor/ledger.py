@@ -291,9 +291,13 @@ def _texts(manifest):
 def unit_matches(unit: str, key: str) -> bool:
     """« q12-a3 » names « q12-a3 » and « summa/q12-a3 », never « q12-a30 »;
     « pg-050..056 » names « pg-050 »."""
+    if unit == key:
+        return True
     def within(a: str, b: str) -> bool:
+        if not a or a not in b:
+            return False
         return re.search(rf"(?<![\w-]){re.escape(a)}(?![\w-])", b) is not None
-    return unit == key or within(unit, key) or within(key, unit)
+    return within(unit, key) or within(key, unit)
 
 
 def _scope(row: dict, layer: dict[str, str]) -> str | None:

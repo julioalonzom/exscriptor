@@ -129,20 +129,25 @@ def read_pairs(path: Path) -> list[Pair]:
     return pairs
 
 
-def pair_rows(pairs: list[Pair], texts: list[str]) -> tuple[list[Row], list[str]]:
-    """Change rows that bring each pair to the majority spelling of ``texts``
-    (one work), and a line per pair found saying what was chosen."""
+def pair_counts_for_text(pairs: list[Pair], text: str) -> list[list[int]]:
+    """Per-pair [side0, side1] counts for one text (exact additive monoid)."""
     from exscriptor.orthography_screen import _strip
-    counts = {p: [0, 0] for p in pairs}
-    for t in texts:
-        for w in WORD.findall(_strip(t)):
-            low = w.lower()
-            for p in pairs:
-                i = p.side(low)
-                if i is not None:
-                    counts[p][i] += 1
+    counts = [[0, 0] for _ in pairs]
+    if not pairs or not text:
+        return counts
+    word_counts = Counter(w.lower() for w in WORD.findall(_strip(text)))
+    for low, cnt in word_counts.items():
+        for idx, p in enumerate(pairs):
+            i = p.side(low)
+            if i is not None:
+                counts[idx][i] += cnt
+    return counts
+
+
+def pair_rows_from_counts(pairs: list[Pair], counts: list[list[int]]) -> tuple[list[Row], list[str]]:
+    """Build majority change rows + report lines from aggregated pair counts."""
     rows, report = [], []
-    for p, (a, b) in counts.items():
+    for p, (a, b) in zip(pairs, counts):
         if not (a or b):
             continue
         win = 0 if a >= b else 1
@@ -156,9 +161,53 @@ def pair_rows(pairs: list[Pair], texts: list[str]) -> tuple[list[Row], list[str]
     return rows, report
 
 
+def pair_rows(pairs: list[Pair], texts: list[str]) -> tuple[list[Row], list[str]]:
+    """Change rows that bring each pair to the majority spelling of ``texts``
+    (one work), and a line per pair found saying what was chosen."""
+    from exscriptor.orthography_screen import _strip
+    if not pairs:
+        return [], []
+    word_counts: Counter = Counter()
+    for t in texts:
+        word_counts.update(w.lower() for w in WORD.findall(_strip(t)))
+    counts = [[0, 0] for _ in pairs]
+    for low, cnt in word_counts.items():
+        for idx, p in enumerate(pairs):
+            i = p.side(low)
+            if i is not None:
+                counts[idx][i] += cnt
+    return pair_rows_from_counts(pairs, counts)
+
+
 def work_rows(path: Path, texts: list[str]) -> tuple[list[Row], list[str]]:
     """The map's rows plus the pair rows ``texts`` (one work) decide."""
     extra, report = pair_rows(read_pairs(path), texts)
+    return _sorted(read_map(path) + extra), report
+
+
+def work_rows_cached(path: Path, texts: list[str], store) -> tuple[list[Row], list[str]]:
+    """Exact cached equivalent of ``work_rows`` using per-text additive pair counts."""
+    if store is None or not store.enabled:
+        return work_rows(path, texts)
+    from exscriptor import cache
+    pairs = read_pairs(path)
+    if not pairs:
+        return read_map(path), []
+    p_hash = map_hash(path)
+    total = [[0, 0] for _ in pairs]
+    live: set[str] = set()
+    for t in texts:
+        ck = f"{p_hash}:{cache.hash_str(t)}"
+        live.add(ck)
+        per = store.get("pair_counts", ck)
+        if per is None:
+            per = pair_counts_for_text(pairs, t)
+            store.set("pair_counts", ck, per)
+        for idx, (a, b) in enumerate(per):
+            total[idx][0] += a
+            total[idx][1] += b
+    store.prune("pair_counts", live)
+    extra, report = pair_rows_from_counts(pairs, total)
     return _sorted(read_map(path) + extra), report
 
 

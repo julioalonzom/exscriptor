@@ -81,13 +81,13 @@ def _decompose(ch: str) -> tuple[str, set[int]]:
 
 def char_category(ch: str) -> str | None:
     """Failing category of a single character, or None."""
+    if ch.isascii():
+        return "ampersand" if ch == "&" else None
     cp = ord(ch)
     if ch == "ſ":
         return "long-s"
     if ch in LIGATURE_CHARS:
         return "ligature"
-    if ch == "&":
-        return "ampersand"
     if ch == TIRONIAN_ET or ch in E_CAUDATA or 0xA730 <= cp <= 0xA7FF:
         return "abbrev-mark"
     if cp in ABBREV_COMBINING or 0x1DD3 <= cp <= 0x1DFF:
@@ -112,6 +112,8 @@ EDITORIAL_NOTE_RE = re.compile(r"^(?:\d+\.\s*)?(?:Editor['’]s note|Editorial n
 def drop_editorial_notes(text: str) -> str:
     """Remove ``^[...]`` footnotes that are the editor's own apparatus (written
     in the editor's language, not the edition's), bracket-balanced."""
+    if "^[" not in text:
+        return text
     out, i = [], 0
     while True:
         j = text.find("^[", i)
@@ -139,11 +141,25 @@ NESTED_EDITORIAL_RE = re.compile(r"\[(?:Editor['’]s note|Editorial note)[^\[\]
 
 
 def _strip(text: str) -> str:
-    text = NESTED_EDITORIAL_RE.sub(" ", drop_editorial_notes(text))
-    text = COMMENT_RE.sub(" ", text)
-    text = LINK_TARGET_RE.sub("]]", text)
-    text = HTML_ENTITY_RE.sub(" ", text)
-    return URL_RE.sub(" ", text)
+    if "^[" in text:
+        text = drop_editorial_notes(text)
+    if "[" in text:
+        text = NESTED_EDITORIAL_RE.sub(" ", text)
+    if "<!--" in text:
+        text = COMMENT_RE.sub(" ", text)
+    if "|" in text and "]]" in text:
+        text = LINK_TARGET_RE.sub("]]", text)
+    if "&" in text:
+        text = HTML_ENTITY_RE.sub(" ", text)
+    if "://" in text:
+        text = URL_RE.sub(" ", text)
+    return text
+
+
+_CAPS_V_RE = re.compile(r"QV|V(?=[^AEIOUY])|V$")
+_QV_RE = re.compile(r"[qQ]v")
+_CAPS_DIGRAPH_RE = re.compile(r"(?:AE|OE)[a-z]{2,}")
+_QUE_SEMI_RE = re.compile(r"[^\W\d_]*[qQ][;:]")
 
 
 def screen_text(text: str, allow: set[str] | None = None) -> dict[str, Counter]:
@@ -152,13 +168,14 @@ def screen_text(text: str, allow: set[str] | None = None) -> dict[str, Counter]:
     out: dict[str, Counter] = {}
     clean = _strip(text)
 
-    def hit(cat: str, token: str) -> None:
+    def hit(cat: str, token: str, n: int = 1) -> None:
         if token in allow:
             return
-        out.setdefault(cat, Counter())[token] += 1
+        out.setdefault(cat, Counter())[token] += n
 
-    for m in re.finditer(r"\S+", clean):
-        raw = m.group(0)
+    for raw, cnt in Counter(clean.split()).items():
+        if raw.isascii() and "&" not in raw:
+            continue
         # Emphasis markers are markup, not part of a word: `detineatur.*Ius ad
         # rem*(*à` is one whitespace token whose offending character is `à`.
         # Split on them before looking at the characters, or the reported token
@@ -169,25 +186,26 @@ def screen_text(text: str, allow: set[str] | None = None) -> dict[str, Counter]:
                 continue
             cats = {c for c in (char_category(ch) for ch in token) if c}
             for cat in cats:
-                hit(cat, token)
+                hit(cat, token, cnt)
             if "ñ" in token or "Ñ" in token:
-                hit("low-enye", token)
+                hit("low-enye", token, cnt)
     # No Latin word ends in q: `q;` (or `q:`) is the -que mark copied, not expanded.
-    for m in re.finditer(r"[^\W\d_]*[qQ][;:]", clean):
-        if m.group(0)[:-1] not in allow:
-            hit("abbrev-mark", m.group(0))
-    for word in WORD_RE.findall(clean):
+    if ";" in clean or ":" in clean:
+        for m in _QUE_SEMI_RE.finditer(clean):
+            if m.group(0)[:-1] not in allow:
+                hit("abbrev-mark", m.group(0))
+    for word, cnt in Counter(WORD_RE.findall(clean)).items():
         if word in allow:
             continue
         if "j" in word or "J" in word:
-            hit("consonantal-j", word)
+            hit("consonantal-j", word, cnt)
         if len(word) >= 3 and word.isupper() and not ROMAN_RE.match(word):
-            if re.search(r"QV|V(?=[^AEIOUY])|V$", word):
-                hit("caps-v", word)
-        if re.search(r"[qQ]v", word):
-            hit("qv", word)
-        if re.fullmatch(r"(?:AE|OE)[a-z]{2,}", word):
-            hit("caps-digraph", word)
+            if "V" in word and _CAPS_V_RE.search(word):
+                hit("caps-v", word, cnt)
+        if "v" in word and _QV_RE.search(word):
+            hit("qv", word, cnt)
+        if word[:2] in ("AE", "OE") and _CAPS_DIGRAPH_RE.fullmatch(word):
+            hit("caps-digraph", word, cnt)
     return out
 
 
