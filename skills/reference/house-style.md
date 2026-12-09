@@ -22,7 +22,7 @@ Rules 1–6 apply handbook **§latin-orthography**, 7 **§punctuation**, 9
 1. **i/j.** `expand` writes consonantal `i` (*Iesus*, *eius*, *obiectum*).
 2. **Ligatures.** `expand` writes `ae`/`AE`, `oe`/`OE`; no ligature glyph
    survives preflight.
-3. **Ampersands.** `&` → ` et `, `&c.` → `etc.`, matching the spacing.
+3. **Ampersands and abbreviations.** `&` → ` et `, `&c.` → `etc.`, matching the spacing. An abbreviation with one expansion in every context is expanded by `expand`: `sc.`/`scil.` → `scilicet`, `etc.` → `et cetera` (`BUILTIN_ABBREVIATIONS`). One whose case decides its form (`cap.` = caput? capite?) stays as printed, and an edition's `abbreviations.tsv` row for the same pattern wins.
 4. **u/v.** By the lexicon in `expand` (work.json `uv`), never a global
    replacement. Early-print capitals: vowel-value V → U (`PROBATVR` →
    `PROBATUR`, `neqve` → `neque`); consonantal V before a vowel stays
