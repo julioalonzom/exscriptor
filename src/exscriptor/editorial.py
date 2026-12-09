@@ -7,7 +7,7 @@ editorial-review key, and stage your recommendation or proposed fix.
     python3 -m exscriptor.editorial get-page 123 <sha256> --output PAGE.webp
     python3 -m exscriptor.editorial source <source-key> --output SOURCE.json
     python3 -m exscriptor.editorial screen ITEM.json [--review REVIEW.json]
-    python3 -m exscriptor.editorial clean ITEM.json --output EDITS.json
+    python3 -m exscriptor.editorial clean ITEM.json --output EDITS.json   (a batch)
     python3 -m exscriptor.editorial diff ITEM.json [--review REVIEW.json]
     python3 -m exscriptor.editorial validate-review REVIEW.json
     python3 -m exscriptor.editorial stage-review batch 123 REVIEW.json --idempotency-key K --output R.json
@@ -15,9 +15,12 @@ editorial-review key, and stage your recommendation or proposed fix.
 
 A kind is ``batch`` (agent batches and website-form submissions alike) or
 ``correction``. Fetched evidence is unpublished: every ``--output`` is a new
-file only you can read. ``screen``, ``clean`` and ``diff`` read a saved item;
-``screen`` and ``clean`` send its texts to the platform's own check
-(``/api/text-screen``, no key), so they report what the review pages show.
+file only you can read, refused before anything is sent if it exists.
+``screen``, ``clean`` and ``diff`` read a saved item; ``screen`` and ``clean``
+send a batch's texts to the platform's own check (``/api/text-screen``, no
+key), so they report what the review pages show. A correction's screen is the
+one get-item saved: the platform's, of what the edit adds. ``diff`` compares
+texts only.
 
 A review stages a recommendation (``approve``, ``reject``,
 ``request_revision``) or ``propose_revision`` with field edits. The platform
@@ -97,6 +100,13 @@ def request(method: str, path: str, *, token: str | None, body: object = None,
 
 def fetch(method: str, path: str, **kwargs) -> object:
     return request(method, path, token=credential(TOKEN), **kwargs)
+
+
+def fresh(output: Path) -> Path:
+    """Refuse an existing output before anything is fetched or staged."""
+    if output.exists():
+        sys.exit(f"{output} exists: give a new file, so no evidence is overwritten")
+    return output
 
 
 def write_private(output: Path, data: bytes) -> None:
@@ -382,6 +392,7 @@ def queue(kind: Kind, output: Output,
           limit: Annotated[int, typer.Option(min=1, max=100)] = 25,
           offset: Annotated[int, typer.Option(min=0)] = 0) -> None:
     """The pending items of one kind that your key may review."""
+    fresh(output)
     query = urllib.parse.urlencode({"kind": kind.value, "limit": limit, "offset": offset})
     emit(fetch("GET", f"{ROOT}?{query}"), output)
 
@@ -389,6 +400,7 @@ def queue(kind: Kind, output: Output,
 @app.command("get-item")
 def get_item(kind: Kind, item_id: int, output: Output) -> None:
     """The item's payload, content_hash, evidence and screen findings."""
+    fresh(output)
     emit(fetch("GET", f"{ROOT}/{kind.value}/{item_id}"), output)
 
 
@@ -397,6 +409,7 @@ def preview(kind: Kind, item_id: int, output: Output,
             proposal_id: Annotated[Optional[int], typer.Option(help="A staged review's id: preview its candidate")] = None,
             work_slug: Annotated[Optional[str], typer.Option(help="Which work, for a batch with several")] = None) -> None:
     """The item as the reader would show it, or a staged candidate's version."""
+    fresh(output)
     params = {k: v for k, v in {"proposal_id": proposal_id, "work_slug": work_slug}.items() if v is not None}
     emit(fetch("GET", f"{ROOT}/{kind.value}/{item_id}/preview?{urllib.parse.urlencode(params)}"), output)
 
@@ -404,6 +417,7 @@ def preview(kind: Kind, item_id: int, output: Output,
 @app.command("get-page")
 def get_page(batch_id: int, sha256: str, output: Output) -> None:
     """A scan the batch holds, by the full hash its evidence lists."""
+    fresh(output)
     if not HASH.fullmatch(sha256):
         sys.exit("Use the full page hash listed in the batch evidence")
     write_private(output, fetch("GET", f"{ROOT}/batch/{batch_id}/scans/{sha256}", binary=True))
@@ -412,6 +426,7 @@ def get_page(batch_id: int, sha256: str, output: Output) -> None:
 @app.command()
 def source(source_key: str, output: Output) -> None:
     """A library source's complete record."""
+    fresh(output)
     emit(fetch("GET", f"{ROOT}/sources/{urllib.parse.quote(source_key, safe='')}"), output)
 
 
@@ -419,6 +434,7 @@ def source(source_key: str, output: Output) -> None:
 def sample(item: ItemFile, output: Output,
            per_band: Annotated[int, typer.Option(min=1, help="Draws from each third")] = 1) -> None:
     """Draw a reproducible sample of sections and scans from a batch."""
+    fresh(output)
     try:
         drawn = sample_batch(load_json(item), per_band)
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
@@ -430,6 +446,17 @@ def sample(item: ItemFile, output: Output,
 def screen_command(item: ItemFile, review: ReviewFile = None) -> None:
     """The platform's mechanical check of every text, with examples."""
     data = load_json(item)
+    if data["kind"] == "correction" and review is None:
+        # The platform screens a correction for what the edit adds, not the
+        # defects the text already had: get-item saved that screen.
+        findings = data.get("screen") or []
+        for finding in findings:
+            print(f"{finding.get('where') or 'Correction'}: {finding['count']} × {finding['code']}")
+            print(f"    {finding['message']}")
+            for example in finding.get("examples") or []:
+                print(f"    | {example}")
+        print(f"{sum(f['count'] for f in findings)} finding(s) the correction adds.")
+        return
     texts = texts_of(data, candidate(data, review))
     total = 0
     for (_path, where, _language, _content), result in zip(texts, screen(texts)):
@@ -444,10 +471,13 @@ def screen_command(item: ItemFile, review: ReviewFile = None) -> None:
 
 
 @app.command()
-def clean(item: ItemFile, output: Output, review: ReviewFile = None) -> None:
-    """Make every repair with one right answer; write them as review edits."""
+def clean(item: ItemFile, output: Output) -> None:
+    """Make every repair with one right answer in a batch; write them as review edits."""
+    fresh(output)
     data = load_json(item)
-    payload = copy.deepcopy(candidate(data, review))
+    if data["kind"] != "batch":
+        sys.exit("clean repairs a batch: repair a correction by hand, inside its own hunks")
+    payload = copy.deepcopy(data["payload"])
     texts = texts_of(data, payload)
     edits = []
     for (path, where, _language, content), result in zip(texts, screen(texts)):
@@ -460,13 +490,14 @@ def clean(item: ItemFile, output: Output, review: ReviewFile = None) -> None:
         for hunk in word_diff(content, fixed):
             print(f"    {hunk}")
     emit(edits, output)
-    print(f"{len(edits)} text(s) repaired. Read every hunk above, put the edits in your review, "
-          "then run screen with --review for what is left.")
+    print(f"{len(edits)} text(s) repaired. Read every hunk above, start your review's edits "
+          "from this file, then run screen with --review for what is left.")
 
 
 @app.command()
 def diff(item: ItemFile, review: ReviewFile = None) -> None:
-    """Each changed paragraph with its words marked [-old-]{+new+}."""
+    """Each changed paragraph with its words marked [-old-]{+new+}. Texts
+    only: check any other edit (a page offset) in the preview."""
     print("\n".join(diff_lines(load_json(item), review)))
 
 
@@ -483,6 +514,7 @@ def stage_review(kind: Kind, item_id: int,
                  idempotency_key: Annotated[str, typer.Option(help="Bind it to the content hash: a rerun returns the same review")],
                  output: Output) -> None:
     """Stage the review for the Custos. It publishes nothing."""
+    fresh(output)
     emit(fetch("POST", f"{ROOT}/{kind.value}/{item_id}/reviews", body=load_review(review),
                idempotency_key=idempotency_key), output)
 

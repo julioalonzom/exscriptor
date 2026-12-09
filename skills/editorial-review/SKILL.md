@@ -52,17 +52,21 @@ python3 -m exscriptor.editorial get-item batch 123 --output "$review_dir/item.js
    findings, the ones the editor sees.
 2. **Read** it by its playbook until that playbook's completion criterion
    holds. Settle every claim about the print on the page image.
-3. **Repair** what has one right answer: `clean` writes the screen's
-   repairs as review edits and prints each as a word diff. Read every hunk.
-   Make the rest of the evidence-backed fixes as edits of the same shape: a
-   path to an existing field of `payload` (indices from zero) and its
-   complete new value.
+3. **Repair** what has one right answer. In a batch, `clean` writes the
+   screen's repairs as review edits and prints each as a word diff: read
+   every hunk, and start the review's `edits` from its file. A correction is
+   repaired by hand, inside its own hunks. Every other evidence-backed fix
+   is an edit of the same shape: a path to an existing field of `payload`
+   (indices from zero) and its complete new value.
 4. **Choose one recommendation** (below) and write the review.
 5. **Check** the candidate: `screen --review` reports only what you read on
-   the page and kept on purpose, and `diff --review` shows only the changes
-   you meant. Run `python3 -m exscriptor.house apply` over corrected Latin:
-   the review's checks do not run the corpus spelling list, and the batch
-   that publishes the fix must pass it.
+   the page and kept on purpose, and `diff --review` shows only the text
+   changes you meant. `diff` reads texts alone: check every other edit (a
+   page offset) in the preview. The review's checks do not run the corpus
+   spelling list, and the batch that publishes the fix must pass it: write
+   each corrected Latin field to a scratch `.md` file, run
+   `python3 -m exscriptor.house apply` on that file (it rewrites it in
+   place), and put the result back as the edit's value.
 6. **Stage** it, then preview a proposed fix as the reader will show it:
 
 ```bash

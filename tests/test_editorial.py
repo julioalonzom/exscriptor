@@ -14,16 +14,22 @@ BATCH = {
     "kind": "batch", "id": 9, "content_hash": HASH,
     "payload": {"works": [{
         "slug": "w", "import_mode": "create",
-        "sections": [{"key": f"s{i}", "title": f"S{i}",
+        "sections": [{"section_key": f"s{i}", "slug": f"s{i}", "section_type": "articulus",
+                      "title": f"S{i}",
                       "texts": [{"language": "la", "content": f"Textus {i} ex-\nemplum."}]}
                      for i in range(6)],
-        "facsimile": [{"section_path": [i], "filename": f"p{i}.jpg", "page_label": str(10 + i),
+        "facsimile": [{"section_path": f"s{i}", "filename": f"p{i}.jpg", "page_label": str(10 + i),
                        "text_offset": 0 if i else None} for i in range(6)],
     }]},
 }
+# What hash aaaa… draws: a change to the seed or the bands changes every review's sample.
+SAMPLED = ['s0', 's2', 's5']
+PAGES = ['p0.jpg', 'p2.jpg', 'p4.jpg']
 CORRECTION = {
     "kind": "correction", "id": 4, "content_hash": HASH,
     "payload": {"content": "Primum.\n\nSecundum novum."},
+    "screen": [{"code": "split_word", "where": "Art. 1 · en", "message": "Words split.",
+                "count": 1, "examples": ["nov- um"], "fixable": True}],
     "evidence": {"before_snapshot": {"content": "Primum.\n\nSecundum vetus."},
                  "context": {"section_title": "Art. 1", "edited_language": "en",
                              "original_language": "la", "original_text": "Primo.\n\nSecundo."}},
@@ -85,14 +91,15 @@ def test_a_review_names_one_recommendation_and_edits_only_with_a_fix():
     assert "contributor_feedback" in editorial.validate_review({**good, "contributor_feedback": "x"})[0]
 
 
-def test_the_sample_is_the_same_for_the_same_item_and_draws_from_each_third():
-    first = editorial.sample_batch(BATCH, 1)
-    assert first == editorial.sample_batch(json.loads(json.dumps(BATCH)), 1)
-    work = first["works"][0]
-    assert len(work["sections"]) == 3 and len(work["pages"]) == 3
+def test_the_sample_is_seeded_by_the_content_hash_and_draws_from_each_third():
+    work = editorial.sample_batch(BATCH, 1)["works"][0]
+    assert [s["section_key"] for s in work["sections"]] == SAMPLED
+    assert [p["filename"] for p in work["pages"]] == PAGES
     assert work["scan_order"] == "print_label" and work["missing_text_offset_count"] == 1
-    drawn = [int(s["key"][1:]) for s in work["sections"]]
-    assert drawn[0] < 2 <= drawn[1] < 4 <= drawn[2]
+    other = {**BATCH, "content_hash": "b" * 64}
+    draws = {tuple(s["section_key"] for s in editorial.sample_batch({**BATCH, "content_hash": h * 64}, 1)
+                   ["works"][0]["sections"]) for h in "abcdef"}
+    assert len(draws) > 1 and editorial.sample_batch(other, 1) != editorial.sample_batch(BATCH, 1)
 
 
 def test_staging_sends_the_review_once_with_its_key_and_writes_a_private_file(server, tmp_path):
@@ -107,11 +114,14 @@ def test_staging_sends_the_review_once_with_its_key_and_writes_a_private_file(se
     assert (method, path) == ("POST", "/api/editorial-review/batch/9/reviews")
     assert headers["Authorization"] == "Bearer stci_test"
     assert headers["Idempotency-Key"] == "batch-9-aaaa-v1"
-    assert body["recommendation"] == "reject"
+    assert body == {"original_content_hash": HASH, "recommendation": "reject",
+                    "summary": "Wrong edition."}
     assert stat.S_IMODE(out.stat().st_mode) == 0o600
     assert "stci_test" not in result.output
-    # an existing evidence file is never overwritten
-    assert run("stage-review", "batch", 9, review, "--idempotency-key", "k", "--output", out).exit_code
+    # an existing output is refused before a second review is sent
+    again = run("stage-review", "batch", 9, review, "--idempotency-key", "k", "--output", out)
+    assert again.exit_code and "exists" in again.output
+    assert len(server) == 1
 
 
 def test_an_invalid_review_is_refused_before_anything_is_sent(server, tmp_path):
@@ -134,6 +144,15 @@ def test_clean_writes_each_repair_as_an_edit_of_the_batch_payload(server, tmp_pa
                         "value": "Textus 0 exemplum."}
     assert len(edits) == 6
     assert "Authorization" not in server[0][2]  # the screen needs no key
+
+
+def test_a_correction_shows_the_platform_screen_of_what_it_adds_and_is_not_machine_cleaned(tmp_path):
+    item = tmp_path / "item.json"
+    item.write_text(json.dumps(CORRECTION))
+    shown = run("screen", item)
+    assert "1 × split_word" in shown.output and "1 finding(s) the correction adds." in shown.output
+    refused = run("clean", item, "--output", tmp_path / "e.json")
+    assert refused.exit_code and "by hand" in refused.output
 
 
 def test_diff_of_a_correction_shows_the_changed_words_beside_the_source(tmp_path):

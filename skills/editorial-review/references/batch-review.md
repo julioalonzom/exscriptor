@@ -62,7 +62,9 @@ offsets, page turns work by hand but the scan does not follow the text.
 An edit names an existing field of the staged manifest: a text's content,
 `{"path":["works",0,"sections",4,"texts",0,"content"],"value":"<complete field>"}`,
 or a page boundary, `{"path":["works",0,"facsimile",3,"text_offset"],"value":182}`.
-The candidate keeps the batch's edition, scans and targets. A defect an edit
+The candidate keeps the batch's edition, scans and targets. `diff --review`
+shows text edits only: check each page offset you set in `preview
+--proposal-id`, on the scan. A defect an edit
 cannot reach (a missing section, a wrong attachment point, a work that
 belongs inside an existing one) is a return, with the repair spelled out.
 For a source the batch names by key, `source <key>` fetches the library's
