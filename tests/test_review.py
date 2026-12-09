@@ -47,7 +47,8 @@ def test_a_blank_line_between_verdict_and_door_is_accepted():
 
 
 def test_the_comment_header_is_fixed():
-    assert review.comment("m", HEAD, "Verdict: X\n") == f"## Review\nReviewer: Pi CLI, m (read-only, scripts/review.py)\nReviewed: {HEAD}\nVerdict: X\n"
+    assert review.comment("m", "P", HEAD, "Verdict: X\n") == \
+        f"## Review\nReviewer: Codex CLI, m on P (read-only, scripts/review.py)\nReviewed: {HEAD}\nVerdict: X\n"
 
 
 @pytest.mark.parametrize("text", ["sk-" + "a1" * 12, "ghp_" + "Z9" * 10, "-----BEGIN RSA PRIVATE KEY"])
@@ -59,24 +60,24 @@ def test_an_ordinary_review_is_not_taken_for_a_secret():
     assert not review.SECRET.search("Verdict: No blocking issues\nDoor: two-way\nsk-learn is fine; task-list ok\n")
 
 
-def test_the_key_file_line_is_read(tmp_path, monkeypatch):
-    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
-    env = tmp_path / ".env"
-    env.write_text('OTHER=1\nDEEPSEEK_API_KEY="abc123"\n')
-    assert review.read_key(env) == "abc123"
-    assert review.read_key(tmp_path / "missing") == ""
+def test_opencode_go_first_glm_for_big_changes_then_the_chatgpt_subscription():
+    assert review.routes(False) == [("opencode-go/deepseek-v4.1-flash", "OpenCode Go"),
+                                    ("gpt-6.2-sol", "ChatGPT")]
+    assert review.routes(True)[0] == ("opencode-go/glm-5.3", "OpenCode Go")
+    assert "out of balance" in review.failure("m", "OpenCode Go", 1, "HTTP 402 Payment Required")
+    assert review.failure("m", "ChatGPT", 0, "") == "m (ChatGPT): answered with no verdict"
 
 
-@pytest.mark.parametrize("leak", ["KEY123", "ghp_" + "Z9" * 10, "/Users/x/code/repo/a.py", "/home/x/.env",
+@pytest.mark.parametrize("leak", ["ghp_" + "Z9" * 10, "/Users/x/code/repo/a.py", "/home/x/.env",
                                   "/private/var/t/diff.patch", "AIza" + "b" * 30])
 def test_a_comment_carrying_a_credential_or_path_is_not_posted(leak):
-    assert not review.postable(f"Verdict: No blocking issues\nDoor: two-way\n{leak}\n", "KEY123")
+    assert not review.postable(f"Verdict: No blocking issues\nDoor: two-way\n{leak}\n")
 
 
 def test_an_ordinary_comment_is_postable():
-    assert review.postable("Verdict: No blocking issues\nDoor: two-way\nscripts/review.py:12 ok\n", "KEY123")
+    assert review.postable("Verdict: No blocking issues\nDoor: two-way\nscripts/review.py:12 ok\n")
     # Quoting the screen's own prefixes is not a path.
-    assert review.postable("Verdict: X\nDoor: two-way\nbodies containing `/Users/`, `/home/`\n", "KEY123")
+    assert review.postable("Verdict: X\nDoor: two-way\nbodies containing `/Users/`, `/home/`\n")
 
 
 def test_a_quoted_verdict_above_the_real_one_is_refused():
@@ -106,7 +107,7 @@ def test_bulleted_and_numbered_verdict_lines_are_accepted():
 def test_sanitize_redacts_machine_paths_while_keeping_secret_guard():
     body = review.sanitize("Verdict: No blocking issues\nDoor: two-way\nFound /Users/alice/code/x in skills/\n")
     assert "/Users/alice/" not in body and "<home-path>/" in body
-    assert review.postable(body, "KEY123")
+    assert review.postable(body)
 
 
 def test_wait_for_head_retries_push_race_and_last_review_comment_finds_sha():
@@ -120,13 +121,3 @@ def test_wait_for_head_retries_push_race_and_last_review_comment_finds_sha():
     assert found is not None and found[0] == HEAD
 
 
-def test_isolated_home_excludes_ssh_and_env_files(tmp_path):
-    fake_home = tmp_path / "real-home"
-    (fake_home / ".ssh").mkdir(parents=True)
-    (fake_home / ".ssh" / "id_rsa").write_text("SECRET")
-    (fake_home / ".env").write_text("API_KEY=123")
-    (fake_home / ".pi").mkdir()
-    (fake_home / ".pi" / "settings.json").write_text("{}")
-    iso = review.isolated_home(tmp_path / "work", real_home=fake_home)
-    assert (iso / ".pi" / "settings.json").is_file()
-    assert not (iso / ".ssh").exists() and not (iso / ".env").exists()

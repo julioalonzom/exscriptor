@@ -75,8 +75,10 @@ but agents, so a change merges on verification, not on anyone's reading:
    push removes it, so that yes covers only the head they saw.
 6. A second opinion is your tool, not a gate. For a change whose risk no test
    can see (a skill's instructions, a judgment call in a gate), run
-   `python3 scripts/review.py <PR>` (DeepSeek, read-only, against
-   `docs/review.md`; the key in `DEEPSEEK_API_KEY` or `--key-file`), once.
+   `python3 scripts/review.py <PR>` once: read-only, against
+   `docs/review.md`, on OpenCode Go (DeepSeek; `--big` for GLM on a large
+   or security-sensitive change), then the ChatGPT subscription. If neither
+   answers, ask the maintainer.
    Decide each finding yourself: fix it, or record it on an issue. Its
    verdict blocks nothing.
 
