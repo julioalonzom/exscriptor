@@ -181,3 +181,59 @@ def test_source_title_defaults_to_translation_of_work_or_live_source(tmp_path):
     ])
     assert r2.exit_code == 0, r2.output
     assert json.loads(out2.read_text())["sources"][0]["title"] == "Existing Live Title"
+
+
+GREEK = {"slug": "g", "title": "G", "sections": [
+    {"id": 7, "title": "Chapter 1", "slug": "chapter-1", "section_type": "caput",
+     "texts": {"grc": {"content": "{{16a1}}Πρῶτον δεῖ.\n\nἜστι μὲν οὖν."}}}]}
+OWEN = {"source_key": "owen-int-en", "source_url": "https://en.wikisource.org/wiki/On_Interpretation",
+        "title": "On Interpretation (O. F. Owen)", "license_code": "public_domain", "license_url": None,
+        "rights_basis": "public_domain_life_70", "translator_name": "Octavius Freire Owen",
+        "translator_death_year": 1874, "attribution_text": "English translation by O. F. Owen (1853), public domain.",
+        "metadata": {"schola_license_exempt": "Owen's 1853 translation, a third party's public-domain text"}}
+
+
+def run_greek(tmp_path, source, *extra):
+    snap, tdir = tmp_path / "work.json", tmp_path / "en"
+    snap.write_text(json.dumps(GREEK))
+    tdir.mkdir(exist_ok=True)
+    (tdir / "7.md").write_text("{{16a1}}We must first.\n\nThose things therefore.")
+    (tmp_path / "titles.json").write_text(json.dumps({"titles": {"7": "Chapter 1"}}))
+    (tmp_path / "source.json").write_text(json.dumps(source))
+    out = tmp_path / "m.json"
+    r = CliRunner().invoke(at.app, [str(snap), str(tdir), "--title-translations", str(tmp_path / "titles.json"),
+                                    "--source-key", "owen-int-en", "--source-url", OWEN["source_url"],
+                                    "--batch-slug", "g-en-v1", "--title", "G (en)", "--out", str(out),
+                                    "--source-language", "grc", "--third-party-source", str(tmp_path / "source.json"),
+                                    *extra])
+    return r, out
+
+
+def test_a_third_partys_public_domain_translation_of_the_greek_keeps_its_own_licence(tmp_path):
+    r, out = run_greek(tmp_path, OWEN)
+    assert r.exit_code == 0, r.output
+    m = json.loads(out.read_text())
+    src, text = m["sources"][0], m["works"][0]["sections"][0]["texts"][0]
+    assert (src["license_code"], src["rights_basis"]) == ("public_domain", "public_domain_life_70")
+    assert src["metadata"]["paragraph_alignment"] == "one English block per Greek block"
+    assert text["license_code"] == "public_domain" and text["attribution_text"] == OWEN["attribution_text"]
+    assert "of the live Greek" in m["summary"]
+
+
+@pytest.mark.parametrize("change, extra, why", [
+    ({"metadata": {}}, (), "schola_license_exempt"),
+    ({"source_key": "other"}, (), "same source_key"),
+    ({}, ("--attribution", CREDIT), "a third party's is in its source record"),
+])
+def test_a_third_party_source_is_refused_unless_it_says_whose_it_is(tmp_path, change, extra, why):
+    r, out = run_greek(tmp_path, {**OWEN, **change}, *extra)
+    assert r.exit_code != 0 and why in str(r.exception) + r.output and not out.exists()
+
+
+def test_our_own_translation_still_needs_the_credit(tmp_path):
+    run(tmp_path, {2: "*First* is.\n\nSecond ^[note]."})
+    r = CliRunner().invoke(at.app, [str(tmp_path / "work.json"), str(tmp_path / "en"), "--title-translations",
+                                    str(tmp_path / "titles.json"), "--source-key", "x-en", "--source-url",
+                                    "https://veteranovis.org/x", "--batch-slug", "x-en-v1", "--title", "X",
+                                    "--out", str(tmp_path / "m2.json")])
+    assert r.exit_code != 0 and "--attribution is required" in str(r.exception) + r.output
