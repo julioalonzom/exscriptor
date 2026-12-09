@@ -806,10 +806,33 @@ def test_invalid_scan_join_refuses_to_write(tmp_path, field, value, reason):
 def test_unadjudicated_declared_join_mismatch_refuses_in_decision_mode(tmp_path):
     args, path, _ = scan_join_case(tmp_path)
     path.write_text("{}")
-    result = CliRunner().invoke(asm.app, args)
+    result = CliRunner().invoke(asm.app, [*args, "--strict-declared-joins"])
     assert result.exit_code == 1, result.output
     assert "adjudication required" in result.output
     assert not (tmp_path / "out").exists()
+
+
+def test_join_decisions_override_one_boundary_without_refusing_untouched_pages(tmp_path):
+    # Page 1->2 has a scan-adjudicated override; page 2->3 has a noisy reader-declared
+    # joins-next that disagrees with mechanical inference and must not block the build.
+    p1 = tmp_path / "p001.md"
+    p2 = tmp_path / "p002.md"
+    p3 = tmp_path / "p003.md"
+    p1.write_text("Finis est.\n<!-- notes: joins-next: space -->\n", encoding="utf-8")
+    p2.write_text("Addunt tamen aliquid.\n<!-- notes: joins-next: space -->\n", encoding="utf-8")
+    p3.write_text("Alia sententia.\n<!-- notes: joins-next: para -->\n", encoding="utf-8")
+    pages = [asm.load_page(p, i)[0] for i, p in enumerate((p1, p2, p3), 1)]
+    decisions = {"p001->p002": {
+        "join": "space", "left_sha256": pages[0].sha256, "right_sha256": pages[1].sha256,
+        "evidence": "Scan shows flush-left continuation on p002.",
+    }}
+    path = tmp_path / "joins.json"
+    path.write_text(json.dumps(decisions))
+    args = ["--pages", str(tmp_path / "p{n:03d}.md"), "--range", "1-3",
+            "--out-dir", str(tmp_path / "out"), "--join-decisions", str(path)]
+    result = CliRunner().invoke(asm.app, args)
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "out/assembled.md").read_text() == "Finis est. Addunt tamen aliquid.\n\nAlia sententia.\n"
 
 
 def test_adjudicated_continuation_holds_page_foot_notes(tmp_path):

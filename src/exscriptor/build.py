@@ -44,6 +44,76 @@ FIX = {
 INPUTS = ("work.json", "structure.json", "decisions.tsv", "abbreviations.tsv", "facsimile-manifest.json",
           "assembled/ASSEMBLY.json", "edition_rules.py")
 
+LATIN_FILES = ("abbreviations.tsv", "decisions.tsv", "orthography-allow.txt",
+               "punctuation.tsv", "joins.json", "edition_rules.py")
+
+
+def _hash_paths(work: Path, paths: list[Path], extra: str = "") -> str:
+    h = hashlib.sha256()
+    if extra:
+        h.update(extra.encode("utf-8") + b"\0")
+    for f in paths:
+        if f.is_file():
+            try:
+                rel = str(f.relative_to(work))
+            except ValueError:
+                rel = str(f)
+            h.update(f"{rel}\0".encode("utf-8") + f.read_bytes() + b"\0")
+    return h.hexdigest()
+
+
+def latin_inputs_sha(work: Path, pages: Path, cfg: dict, flags: dict) -> str:
+    extra_files = [work / n for n in LATIN_FILES]
+    if builder := cfg.get("structure_builder"):
+        extra_files.append(work / builder)
+    else:
+        extra_files.append(work / "structure.json")
+    norm_flags = {k: (str((work / v).resolve()) if isinstance(v, str) else v) for k, v in flags.items()}
+    cfg_subset = json.dumps({
+        k: cfg.get(k) for k in ("pages", "page_files", "uv", "drop_layers", "edition_rules", "structure_builder")
+    }, sort_keys=True) + json.dumps(norm_flags, sort_keys=True)
+    return _hash_paths(work, [*extra_files, *sorted(pages.glob("pg-*.md"))], extra=cfg_subset)
+
+
+def facsimile_inputs_sha(work: Path, cfg: dict) -> str:
+    edition = work / "edition"
+    cfg_subset = json.dumps({k: cfg.get(k) for k in ("pages", "facsimile")}, sort_keys=True)
+    return _hash_paths(
+        work,
+        [work / "structure.json", work / "assembled" / "ASSEMBLY.json",
+         work / "facsimile-manifest.json", *sorted(edition.glob("pg-*.md"))],
+        extra=cfg_subset,
+    )
+
+
+def manifest_inputs_sha(work: Path, languages: str) -> str:
+    langs = [l.strip() for l in languages.split(",") if l.strip()]
+    files = [work / "work.json", work / "structure.json", work / "facsimile-manifest.json",
+             *sorted(work.glob("titles-*.json")),
+             *sorted((work / "assembled").glob("*.md"))]
+    for lang in langs:
+        tdir = work / f"translation-{lang}"
+        if tdir.is_dir():
+            files.extend(sorted(tdir.glob("*.md")))
+    return _hash_paths(work, files, extra=languages)
+
+
+def _load_stages(work: Path) -> dict:
+    rec = work / "BUILD.json"
+    if not rec.is_file():
+        return {}
+    try:
+        return json.loads(rec.read_text(encoding="utf-8")).get("_stages") or {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_stages(work: Path, stages: dict) -> None:
+    rec = work / "BUILD.json"
+    made = json.loads(rec.read_text(encoding="utf-8")) if rec.is_file() else {}
+    made["_stages"] = stages
+    rec.write_text(json.dumps(made, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+
 
 def inputs_sha(work: Path) -> str:
     cfg = json.loads((work / "work.json").read_text(encoding="utf-8"))
@@ -89,7 +159,8 @@ def _stale_facsimile(work: Path, fm: Path) -> str:
 def main(work: Annotated[Path, typer.Argument(help="The work dir")],
          lexicon: Annotated[Path | None, typer.Option(help="Corpus lexicon (default: the one EXPAND.json recorded)")] = None,
          languages: Annotated[str, typer.Option(help="Languages to stage")] = "la",
-         screen: Annotated[str, typer.Option(help="A command run with the manifest path appended (the platform screen)")] = ""):
+         screen: Annotated[str, typer.Option(help="A command run with the manifest path appended (the platform screen)")] = "",
+         force: Annotated[bool, typer.Option("--force", help="Re-run every stage even when inputs are unchanged")] = False):
     py = sys.executable
     cfg = json.loads((work / "work.json").read_text(encoding="utf-8"))
     pf = cfg.get("page_files") or {}
@@ -119,31 +190,47 @@ def main(work: Annotated[Path, typer.Argument(help="The work dir")],
         flags["lexicon"] = str(Path(lexicon).resolve())  # an explicit --lexicon is never dropped
     for k, v in flags.items():
         cmd += [f"--{k.replace('_', '-')}"] if v is True else [f"--{k.replace('_', '-')}", str((work / v).resolve())]
-    _run("expand", cmd)
-    # A work whose tree comes from its headings names its builder (``"structure_builder":
-    # "build_structure.py"``): it runs here, on the edition just built, so a heading fixed in a page
-    # file reaches the tree, and its refusal (a missing or duplicated division) stops the build.
-    if builder := cfg.get("structure_builder"):
-        _run("structure", [py, str(work / builder), str(work), "--write"])
-    if not (work / "structure.json").exists():
-        typer.echo("[structure] FAILED: no structure.json\nnext: build the section tree from the headings "
-                   "(the scout's TOC, or the work's structure builder), then build again")
-        raise typer.Exit(1)
-    # A print that carries two voices (a commentary printing the text it comments on) publishes one:
-    # ``"edition_rules": "edition_rules.py"`` (a file in the work dir exposing ``edition(text)``) and
-    # ``"drop_layers": ["NAME"]`` reach assemble, so the choice is rebuilt, never patched.
-    voices = []
-    if cfg.get("edition_rules"):
-        voices += ["--edition-rules", str(work / cfg["edition_rules"])]
-    for zone in cfg.get("drop_layers") or ():
-        voices += ["--drop-layer", zone]
-    # scan-adjudicated page joins (``joins.json``, assemble's docstring): a sentence the print carries over
-    # a page after a citation's full stop reads as a paragraph break to the mechanical join (Scotus XI).
-    if (work / "joins.json").is_file():
-        voices += ["--join-decisions", str(work / "joins.json")]
-    _run("assemble", [py, "-m", "exscriptor.assemble", "--pages", str(edition / "pg-{n:03d}.md"),
-                      "--range", f"{first}-{last}", "--structure", str(work / "structure.json"),
-                      "--out-dir", str(work / "assembled"), *voices])
+
+    stages = {} if force else _load_stages(work)
+    lat_sha = latin_inputs_sha(work, pages, cfg, flags)
+    latin_cached = (
+        not force
+        and stages.get("latin") == lat_sha
+        and edition.is_dir()
+        and (work / "structure.json").is_file()
+        and (work / "assembled" / "ASSEMBLY.json").is_file()
+    )
+    if latin_cached:
+        typer.echo("[expand/structure/assemble] cached (diplomatic inputs unchanged)")
+    else:
+        _run("expand", cmd)
+        # A work whose tree comes from its headings names its builder (``"structure_builder":
+        # "build_structure.py"``): it runs here, on the edition just built, so a heading fixed in a page
+        # file reaches the tree, and its refusal (a missing or duplicated division) stops the build.
+        if builder := cfg.get("structure_builder"):
+            _run("structure", [py, str(work / builder), str(work), "--write"])
+        if not (work / "structure.json").exists():
+            typer.echo("[structure] FAILED: no structure.json\nnext: build the section tree from the headings "
+                       "(the scout's TOC, or the work's structure builder), then build again")
+            raise typer.Exit(1)
+        # A print that carries two voices (a commentary printing the text it comments on) publishes one:
+        # ``"edition_rules": "edition_rules.py"`` (a file in the work dir exposing ``edition(text)``) and
+        # ``"drop_layers": ["NAME"]`` reach assemble, so the choice is rebuilt, never patched.
+        voices = []
+        if cfg.get("edition_rules"):
+            voices += ["--edition-rules", str(work / cfg["edition_rules"])]
+        for zone in cfg.get("drop_layers") or ():
+            voices += ["--drop-layer", zone]
+        # scan-adjudicated page joins (``joins.json``, assemble's docstring): a sentence the print carries over
+        # a page after a citation's full stop reads as a paragraph break to the mechanical join (Scotus XI).
+        if (work / "joins.json").is_file():
+            voices += ["--join-decisions", str(work / "joins.json")]
+        _run("assemble", [py, "-m", "exscriptor.assemble", "--pages", str(edition / "pg-{n:03d}.md"),
+                          "--range", f"{first}-{last}", "--structure", str(work / "structure.json"),
+                          "--out-dir", str(work / "assembled"), *voices])
+        stages["latin"] = latin_inputs_sha(work, pages, cfg, flags)
+        _save_stages(work, stages)
+
     # ``"facsimile": false`` in work.json: the work attaches no scan images (a print whose every
     # page carries a modern apparatus the project may not publish); no leaf is aligned or filed.
     with_facsimile = cfg.get("facsimile", True) is not False
@@ -152,21 +239,49 @@ def main(work: Annotated[Path, typer.Argument(help="The work dir")],
         # the section tree changed since the leaves were aligned: align again (the leaf OCR is kept)
         typer.echo(f"[facsimile] realign: {stale}")
         fm.unlink()
+        stages.pop("facsimile", None)
     build = [py, "-m", "exscriptor.manifest", str(work), "--mode", cfg.get("mode", "create"),
              "--languages", languages, "--out", str(manifest)]
-    _run("manifest", build)
-    if with_facsimile and not (work / "facsimile-manifest.json").exists():
-        ocr = work / "tmp" / "facsimile-ocr.json"
-        if not ocr.exists():
-            ocr.parent.mkdir(exist_ok=True)
-            scans = sorted(str(p) for p in (work / (pf.get("scans") or "pages")).glob("pg-*.jpg"))
-            _run("facsimile", [py, "-m", "exscriptor.shared", "ocr", *scans, "--out", str(ocr)])
-        _run("facsimile", [py, "-m", "exscriptor.facsimile", str(manifest), "--align", str(ocr),
-                           "--page-offset", str(-int(cfg["pages"].get("printed_offset", 0)))])
+
+    fac_sha = facsimile_inputs_sha(work, cfg) if (with_facsimile and fm.exists()) else None
+    fac_cached = (
+        not force
+        and with_facsimile
+        and fm.exists()
+        and stages.get("facsimile") == fac_sha
+    )
+    man_sha = manifest_inputs_sha(work, languages)
+    man_rec = (json.loads((work / "BUILD.json").read_text(encoding="utf-8")).get(manifest.name) or {}) if (work / "BUILD.json").is_file() else {}
+    manifest_cached = (
+        not force
+        and (not with_facsimile or fac_cached)
+        and manifest.is_file()
+        and stages.get("manifest") == man_sha
+        and man_rec.get("sha256") == hashlib.sha256(manifest.read_bytes()).hexdigest()
+        and man_rec.get("inputs") == inputs_sha(work)
+    )
+    if manifest_cached:
+        typer.echo("[manifest/facsimile] cached (manifest inputs unchanged)")
+    else:
         _run("manifest", build)
-    if with_facsimile:
-        _run("facsimile", [py, "-m", "exscriptor.facsimile", str(manifest), "--fix"])
-        _run("manifest", build)
+        if with_facsimile and not (work / "facsimile-manifest.json").exists():
+            ocr = work / "tmp" / "facsimile-ocr.json"
+            if not ocr.exists():
+                ocr.parent.mkdir(exist_ok=True)
+                scans = sorted(str(p) for p in (work / (pf.get("scans") or "pages")).glob("pg-*.jpg"))
+                _run("facsimile", [py, "-m", "exscriptor.shared", "ocr", *scans, "--out", str(ocr)])
+            _run("facsimile", [py, "-m", "exscriptor.facsimile", str(manifest), "--align", str(ocr),
+                               "--page-offset", str(-int(cfg["pages"].get("printed_offset", 0)))])
+            _run("manifest", build)
+        if with_facsimile:
+            if fac_cached:
+                typer.echo("[facsimile] cached (edition and facsimile inputs unchanged)")
+            else:
+                _run("facsimile", [py, "-m", "exscriptor.facsimile", str(manifest), "--fix"])
+                _run("manifest", build)
+                stages["facsimile"] = facsimile_inputs_sha(work, cfg)
+        stages["manifest"] = manifest_inputs_sha(work, languages)
+        _save_stages(work, stages)
     pre = [py, "-m", "exscriptor.preflight", str(manifest)]
     _run("preflight", pre + (["--lexicon", str(lexicon)] if lexicon else []))
     if screen:

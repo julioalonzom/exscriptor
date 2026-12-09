@@ -43,18 +43,25 @@ PROBE = 60
 PROBE_SHORT = 30
 
 
-def _norm(text: str) -> tuple[str, list[int]]:
+def _norm(text: str, limit: int | None = None) -> tuple[str, list[int]]:
     """Text without inline notes, emphasis or heading marks, whitespace runs as
     one space; with each kept character's index in the original."""
-    out, idx, i, depth = [], [], 0, 0
-    while i < len(text):
-        if text.startswith("^[", i):
-            depth, i = depth + 1, i + 2
+    out, idx, i, n = [], [], 0, len(text)
+    while i < n:
+        if limit is not None and len(out) >= limit:
+            break
+        if text[i] == "^" and i + 1 < n and text[i + 1] == "[":
+            depth, i = 1, i + 2
+            while i < n and depth:
+                c = text[i]
+                if c == "[":
+                    depth += 1
+                elif c == "]":
+                    depth -= 1
+                i += 1
             continue
         c = text[i]
-        if depth:
-            depth += {"[": 1, "]": -1}.get(c, 0)
-        elif c.isspace():
+        if c.isspace():
             if out and out[-1] != " ":
                 out.append(" ")
                 idx.append(i)
@@ -67,21 +74,22 @@ def _norm(text: str) -> tuple[str, list[int]]:
 
 def page_opening(page: str) -> str:
     body = re.sub(r"<!--.*?-->", "", page, flags=re.S)
-    return _norm(body)[0].strip()
+    return _norm(body, limit=PROBE + 80)[0].strip()
 
 
 def opens_on(section: str, page: str, n: int = 40) -> bool:
     """The page file carries the section's first ``n`` characters (notes, markup
     and line-end hyphens aside): the leaf holds the section's opening."""
-    head = _norm(section)[0].strip()[:n]
+    head = _norm(section, limit=n + 10)[0].strip()[:n]
     body = _norm(re.sub(r"-\n\s*", "", re.sub(r"<!--.*?-->", "", page, flags=re.S)))[0].rstrip(" -")
     # a heading low on the leaf: only the opening's first words fit before the foot
     return bool(head) and (head in body or any(body.endswith(head[:k]) for k in range(len(head) - 1, 14, -1)))
 
 
-def locate(section: str, page: str, near: int = 0) -> int | None:
+def locate(section: str, page: str, near: int = 0, *,
+           _section_norm: tuple[str, list[int]] | None = None) -> int | None:
     """Index in ``section`` where the leaf whose page file is ``page`` begins."""
-    s, sidx = _norm(section)
+    s, sidx = _section_norm if _section_norm is not None else _norm(section)
     opening = page_opening(page)
     if not opening:
         return None
@@ -455,13 +463,17 @@ def audit(manifest: dict, work_dir: Path, language: str = "la") -> list[dict]:
         return out
     for w in manifest.get("works") or []:
         texts = _source_texts(w, language)
+        norms: dict[str, tuple[str, list[int]]] = {}
         for r in w.get("facsimile") or []:
             off = r.get("text_offset")
             page = pages / (Path(r["filename"]).stem + ".md")
             path = str(r.get("section_path") or "")
             if off is None or not page.exists() or path not in texts:
                 continue
-            found = locate(texts[path], page.read_text(encoding="utf-8"), off)
+            sn = norms.get(path)
+            if sn is None:
+                sn = norms[path] = _norm(texts[path])
+            found = locate(texts[path], page.read_text(encoding="utf-8"), off, _section_norm=sn)
             if off == 0 and found != 0:
                 continue                    # section begins lower on this leaf
             if found == off:

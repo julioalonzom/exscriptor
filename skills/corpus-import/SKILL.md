@@ -86,21 +86,21 @@ unless production changes in between.
    the snapshot is from today and the new sections match its
    `section_type` and titling.
 
-2. **Build** with the builder; a hand-written manifest skips its checks.
-   An `edit` has no builder: write its operations from the snapshot's ids
-   per `../reference/api.md`, "Work modes", and preflight checks it.
+2. **Build** with the pipeline builder (`exscriptor.build` skips unchanged
+   stages automatically via `BUILD.json`, so it is also the fast path after
+   edits; pass `--force` to rebuild every stage). A hand-written manifest
+   skips its checks. An `edit` has no builder: write its operations from the
+   snapshot's ids per `../reference/api.md`, "Work modes", and preflight
+   checks it.
 
    ```bash
-   python3 -m exscriptor.manifest <work> --mode create --languages la,en --out <work>/manifests/<stem>-v1.json
+   python3 -m exscriptor.build <work> --languages la,en --lexicon <lexicon>.json
    ```
 
-   It reads `work.json`'s `manifest` block, `structure.json`,
-   `assembled/` and `translation-<lang>/` (`--help` has the contract and
-   the modes), emits one section per node with `parent_key` chains, and
-   refuses on a missing text or title, a block-count mismatch, a licence
-   slip or an author the library already holds. A translation of a live
-   work is `python3 -m exscriptor.append_texts` (`translation`). Done when
-   it writes the file.
+   For custom subsets (`--sections`, `--update-work`, `attach_facsimile`),
+   call `python3 -m exscriptor.manifest <work> --mode … --out <work>/manifests/<stem>-v1.json`
+   directly; for a translation of a live work, use `python3 -m exscriptor.append_texts`
+   (`translation`). Done when the manifest is written.
 
 3. **Check** what the builder cannot ("Checking a manifest"). Done when
    every item there holds.

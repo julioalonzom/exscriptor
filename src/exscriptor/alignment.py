@@ -110,20 +110,24 @@ def note_spans(text: str) -> list[tuple[int, int]]:
     """Where each inline note ``^[…]`` starts and ends (end exclusive), by the
     reader's rule: brackets balance, a backslash escapes the next character,
     and an unclosed or empty note is literal text."""
-    spans, i = [], 0
-    while i < len(text):
-        if not text.startswith("^[", i):
-            i += 1
-            continue
+    spans, i, n = [], 0, len(text)
+    while True:
+        i = text.find("^[", i)
+        if i == -1:
+            break
         depth, end = 1, i + 2
-        while end < len(text) and depth:
-            if text[end] == "\\":
+        while end < n and depth:
+            c = text[end]
+            if c == "\\":
                 end += 2
                 continue
-            depth += {"[": 1, "]": -1}.get(text[end], 0)
+            if c == "[":
+                depth += 1
+            elif c == "]":
+                depth -= 1
             end += 1
         if depth:
-            i += 1
+            i += 2
             continue
         if text[i + 2:end - 1].strip():
             spans.append((i, end))
@@ -234,12 +238,22 @@ def screen(pairs: dict[str, tuple[str | None, str]], *, seed: int = 0, rate: flo
                 kinds.setdefault(i, set()).add("sample")
         prev = previous.get(key, {})
         same = prev.get("source_sha") == entry["source_sha"] and prev.get("target_sha") == entry["target_sha"]
-        old = {f["index"]: f.get("disposition") for f in prev.get("flags", [])} if same else {}
+        same_counts = prev.get("counts") == entry["counts"]
+        old_by_idx = {f["index"]: f.get("disposition") for f in prev.get("flags", [])} if same else {}
+        # Pair-hash carry-over: editing one block in a section keeps verified dispositions
+        # of unchanged pairs at the same index when block counts did not shift.
+        old_by_pair = {
+            (f["index"], f["pair_hash"]): f.get("disposition")
+            for f in prev.get("flags", [])
+            if f.get("pair_hash") and f.get("disposition")
+        } if (same_counts and not same) else {}
         for i in sorted(kinds):
             a, b = sb[i - 1], tb[i - 1]
+            ph = pair_hash(a, b)
+            disp = old_by_idx.get(i) if same else old_by_pair.get((i, ph))
             entry["flags"].append({
-                "index": i, "kinds": sorted(kinds[i]), "ratio": round(len(b) / max(len(a), 1), 2),
-                "source": a[:80], "target": b[:80], **gaps.get(i, {}), "disposition": old.get(i)})
+                "index": i, "pair_hash": ph, "kinds": sorted(kinds[i]), "ratio": round(len(b) / max(len(a), 1), 2),
+                "source": a[:80], "target": b[:80], **gaps.get(i, {}), "disposition": disp})
         out[key] = entry
     return out
 
@@ -272,12 +286,15 @@ def check(pairs: dict[str, tuple[str | None, str]], report: dict) -> list[str]:
     return problems
 
 
+def pair_hash(source_block: str, target_block: str) -> str:
+    return hashlib.sha256(f"{source_block}\n\x00\n{target_block}".encode("utf-8")).hexdigest()[:10]
+
+
 def pair_key(section: str, index: int, source_block: str, target_block: str) -> str:
     """« <section>#<block>@<hash> »: the key a reader's disposition is filed
     under. The hash binds the reading to the pair's exact text, so a reading
     made before an edit is refused after it."""
-    h = hashlib.sha256(f"{source_block}\n\x00\n{target_block}".encode("utf-8")).hexdigest()[:10]
-    return f"{section}#{index}@{h}"
+    return f"{section}#{index}@{pair_hash(source_block, target_block)}"
 
 
 MIN_NOTE_WORDS = 6
@@ -324,17 +341,28 @@ def _load(manifest: Path, source_files: list[Path] | None):
             [without_milestones(json.loads(p.read_text(encoding="utf-8"))) for p in source_files or []])
 
 
+def default_report_path(manifest: Path, target: str = "en") -> Path:
+    work = manifest.resolve().parent
+    if work.name in ("manifests", "superseded"):
+        work = work.parent
+    plain = work / "alignment" / f"{manifest.stem}.json"
+    if target == "en" or plain.exists():
+        return plain
+    return work / "alignment" / f"{manifest.stem}.{target}.json"
+
+
 @app.command("screen")
 def screen_cmd(
     manifest: Annotated[Path, typer.Argument()],
-    report: Annotated[Path, typer.Option(help="Alignment report JSON (updated in place)")],
+    report: Annotated[Path | None, typer.Option(help="Alignment report JSON (default: <work>/alignment/<stem>.json)")] = None,
     target: Annotated[str, typer.Option(help="Target language")] = "en",
     source_language: Annotated[str, typer.Option("--source-language")] = "la",
     source: Annotated[list[Path], typer.Option(help="Live snapshot(s) holding the source text")] = None,
     seed: Annotated[int, typer.Option()] = 0,
     rate: Annotated[float, typer.Option(help="Share of internal pairs sampled per section")] = 0.05,
 ):
-    """Flag the pairs that must be read; keep dispositions of unchanged sections."""
+    """Flag the pairs that must be read; keep dispositions of unchanged pairs."""
+    report = report or default_report_path(manifest, target)
     m, srcs = _load(manifest, source)
     pairs = pairs_by_section(m, source_language, target, srcs)
     prev = json.loads(report.read_text(encoding="utf-8")) if report.exists() else {}
@@ -400,11 +428,13 @@ def show_cmd(
 @app.command("dispose")
 def dispose_cmd(
     manifest: Annotated[Path, typer.Argument()],
-    report: Annotated[Path, typer.Option()],
     dispositions: Annotated[Path, typer.Option(help='{"<section>#<block>": {"verdict", "note"}}')],
+    report: Annotated[Path | None, typer.Option(help="Alignment report JSON (default: <work>/alignment/<stem>.json)")] = None,
     source: Annotated[list[Path], typer.Option(help="Live snapshot(s) holding the source text")] = None,
+    drop_stale: Annotated[bool, typer.Option("--drop-stale", help="Ignore keys whose pair text changed instead of refusing the whole file")] = False,
 ):
-    """Merge a reader's dispositions into the report; refuse the whole file on any problem."""
+    """Merge a reader's dispositions into the report; refuse on invalid verdicts or notes."""
+    report = report or default_report_path(manifest)
     rep = json.loads(report.read_text(encoding="utf-8"))
     m, srcs = _load(manifest, source)
     pairs = pairs_by_section(m, rep.get("source_language", "la"), rep["target"], srcs)
@@ -418,9 +448,14 @@ def dispose_cmd(
             i = f["index"]
             if i <= len(sb) and i <= len(tb):
                 flags[pair_key(k, i, sb[i - 1], tb[i - 1])] = f
-    problems = [f"{k}: not a flagged pair of the current text (keys come from `show`: "
-                "section#block@hash; a pair edited after it was read must be read again)"
-                for k in given if k not in flags]
+    stale = [k for k in given if k not in flags]
+    if drop_stale:
+        given = {k: v for k, v in given.items() if k in flags}
+        problems = []
+    else:
+        problems = [f"{k}: not a flagged pair of the current text (keys come from `show`: "
+                    "section#block@hash; a pair edited after it was read must be read again)"
+                    for k in stale]
     for k, d in given.items():
         if d.get("verdict") not in VERDICTS:
             problems.append(f"{k}: verdict {d.get('verdict')!r}; a misaligned pair is fixed in the "
@@ -434,7 +469,8 @@ def dispose_cmd(
         flags[k]["disposition"] = {"verdict": d["verdict"], "note": d["note"].strip()}
     report.write_text(json.dumps(rep, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     left = sum(1 for f in flags.values() if not f.get("disposition"))
-    print(f"{len(given)} disposition(s) merged, {left} flagged pair(s) still unread -> {report}")
+    extra = f" ({len(stale)} stale key(s) dropped)" if (drop_stale and stale) else ""
+    print(f"{len(given)} disposition(s) merged{extra}, {left} flagged pair(s) still unread -> {report}")
 
 
 def _quotes(text: str) -> str | None:

@@ -62,6 +62,7 @@ Exits 1 while anything is pending (``--allow-pending`` for a progress run).
 from __future__ import annotations
 
 import csv
+import functools
 import glob as globmod
 import itertools
 import json
@@ -142,6 +143,7 @@ def recase(src: str, target: str) -> str:
     return target
 
 
+@functools.lru_cache(maxsize=65536)
 def has_mark(token: str) -> bool:
     return any(char_category(c) == "abbrev-mark" for c in token) or \
         any(ord(c) in NASAL | set(range(0x0363, 0x0370)) for c in unicodedata.normalize("NFD", token))
@@ -223,6 +225,7 @@ INITIAL_V = re.compile(r"^u(?=[aeio])")
 PREFIX_V = re.compile(r"^((?:re|e|de|pre)?(?:con|in|ad|ob|sub|per|inter|trans))u(?=[aeio])")
 
 
+@functools.lru_cache(maxsize=65536)
 def uv_pattern(low: str) -> str:
     return VUV.sub("v", PREFIX_V.sub(r"\1v", INITIAL_V.sub("v", low)))
 # A well-formed Roman numeral is never a word to normalize: lib. iv, cap. xv
@@ -231,6 +234,7 @@ def uv_pattern(low: str) -> str:
 ROMAN = re.compile(r"m{0,4}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})", re.I)
 
 
+@functools.lru_cache(maxsize=65536)
 def strip_accents(token: str) -> str:
     out = []
     for ch in token:
@@ -287,6 +291,7 @@ def brief(rules: list[Rule]) -> str:
     return "\n".join(lines) + "\n"
 
 
+@functools.lru_cache(maxsize=65536)
 def builtin(token: str, keep_uv: bool = False) -> str:
     token = strip_accents(token)
     letters = [c for c in token if c.isalpha()]
@@ -311,7 +316,8 @@ LONG_S_FLOOR = 20  # an s-reading rarer than this in the corpus is noise
 UV_DOMINANCE = 5  # u/v is near-deterministic in a v-consonant corpus
 
 
-def _slots(token: str) -> list[tuple[str, list[str]]] | None:
+@functools.lru_cache(maxsize=65536)
+def _slots(token: str) -> tuple[tuple[str, tuple[str, ...]], ...] | None:
     """(kind, options) per character: 'nasal' (m/n), 'uv' (u/v) or 'fixed'.
     None if the token carries a mark other than a nasal bar."""
     slots = []
@@ -321,7 +327,7 @@ def _slots(token: str) -> list[tuple[str, list[str]]] | None:
         if codes & NASAL:
             if base not in "aeiouy" or codes - NASAL:
                 return None
-            slots.append(("nasal", [base + "m", base + "n"]))
+            slots.append(("nasal", (base + "m", base + "n")))
         elif char_category(ch) == "abbrev-mark":
             return None
         elif ch == "u" or (ch == "v" and pos == 0):
@@ -329,15 +335,14 @@ def _slots(token: str) -> list[tuple[str, list[str]]] | None:
             # the sound. So an initial v may be a vowel (vt -> ut) and a medial
             # u a consonant (prauorum -> pravorum), but a medial v is always a
             # consonant: never vary it, or volvit "corrects" to voluit.
-            slots.append(("uv", ["u", "v"]))
+            slots.append(("uv", ("u", "v")))
         else:
-            slots.append(("fixed", [ch]))
-    return slots
+            slots.append(("fixed", (ch,)))
+    return tuple(slots)
 
 
-def candidates(token: str) -> list[str] | None:
-    """Every m/n reading of each nasal bar and u/v reading of each u/v.
-    None if the token carries another mark or there is nothing to vary."""
+@functools.lru_cache(maxsize=65536)
+def _candidates_tuple(token: str) -> tuple[str, ...] | None:
     slots = _slots(token)
     if slots is None or all(k == "fixed" for k, _ in slots):
         return None
@@ -346,7 +351,14 @@ def candidates(token: str) -> list[str] | None:
         combos *= len(opts)
     if combos > MAX_CANDIDATES:
         return None
-    return ["".join(c) for c in itertools.product(*(o for _, o in slots))]
+    return tuple("".join(c) for c in itertools.product(*(o for _, o in slots)))
+
+
+def candidates(token: str) -> list[str] | None:
+    """Every m/n reading of each nasal bar and u/v reading of each u/v.
+    None if the token carries another mark or there is nothing to vary."""
+    c = _candidates_tuple(token)
+    return list(c) if c is not None else None
 
 
 def _pick(scores: dict, prefer: dict, dominance: int) -> tuple[str, object]:
@@ -409,7 +421,8 @@ def expand_text(text: str, page: str, *, rules: list[Rule], decisions: list[Deci
                 lexicon: Counter | None, prefer: Counter | None = None,
                 keep: set[str] | None = None, keep_uv: bool = False,
                 prev_tail: str | None = None, next_head: str | None = None,
-                spelling: list[house.Row] | None = None) -> Result:
+                spelling: list[house.Row] | None = None,
+                _decide_cache: dict[str, tuple[str, str | None]] | None = None) -> Result:
     """keep_uv: the print's u/v already follows the house rule (a modern print):
     no u/v rule runs and the lexicon decides only nasal bars.
 
@@ -465,7 +478,17 @@ def expand_text(text: str, page: str, *, rules: list[Rule], decisions: list[Deci
             body[i] = (k, spaced[len(ctx):])
     rules = [r for r in rules if r.kind != "text-regex" and not (r.kind == "literal" and not any(c.isalpha() for c in r.pattern))]
     seen: Counter = Counter()
+    total_seen = 0
     by_key = {(d.page, d.token, d.occurrence): d for d in decisions}
+    dcache = _decide_cache if _decide_cache is not None else {}
+
+    def _decide(t: str) -> tuple[str, str | None]:
+        k = t.lower()
+        hit = dcache.get(k)
+        if hit is None:
+            hit = decide(t, lexicon, prefer)
+            dcache[k] = hit
+        return hit
 
     # Comments (the notes layer) and editor's notes are copied, never
     # expanded; a note's words still count toward occurrence numbers, so
@@ -476,12 +499,15 @@ def expand_text(text: str, page: str, *, rules: list[Rule], decisions: list[Deci
             if not part.startswith("<!--") and not METADATA.fullmatch(part):
                 for tok in TOKEN.findall(part):
                     seen[tok] += 1
+                    total_seen += 1
             out_parts.append(part)
             continue
 
         def repl(m: re.Match) -> str:
+            nonlocal total_seen
             tok = m.group(0)
             seen[tok] += 1
+            total_seen += 1
             occ = str(seen[tok])
             d = (by_key.get((page, tok, occ)) or by_key.get((page, tok, "*"))
                  or by_key.get(("*", tok, "*")))
@@ -505,8 +531,8 @@ def expand_text(text: str, page: str, *, rules: list[Rule], decisions: list[Deci
             # decides it below like any nasal bar.
             if lexicon is not None and strip_accents(cur) != cur:
                 plain, nasal = builtin(cur, keep_uv), accent_as_nasal(cur)
-                if not lexicon.get(plain.lower()) and decide(plain, lexicon, prefer)[1] is None \
-                        and decide(builtin(nasal, keep_uv), lexicon, prefer)[1] is not None:
+                if not lexicon.get(plain.lower()) and _decide(plain)[1] is None \
+                        and _decide(builtin(nasal, keep_uv))[1] is not None:
                     cur = nasal
             nxt = builtin(cur, keep_uv)
             if nxt != cur:
@@ -516,12 +542,12 @@ def expand_text(text: str, page: str, *, rules: list[Rule], decisions: list[Deci
             # (iu- of iu-stitiam is not iv).
             fragment = m.string[m.end():m.end() + 1] == "-"
             at_end = fragment and next_head and not m.string[m.end() + 1:].strip()
-            at_start = prev_tail and sum(seen.values()) == 1
+            at_start = prev_tail and total_seen == 1
             if (at_end or at_start) and lexicon is not None and not keep_uv:
                 left, right = (cur, builtin(next_head)) if at_end else (builtin(prev_tail), cur)
                 joined = left + right
-                if candidates(joined) is not None and not any(k == "nasal" for k, _ in _slots(joined)):
-                    status, choice = decide(joined, lexicon, prefer)
+                if _candidates_tuple(joined) is not None and not any(k == "nasal" for k, _ in _slots(joined)):
+                    status, choice = _decide(joined)
                     if choice is None and status == "none" and uv_pattern(joined.lower()) != joined.lower():
                         status, choice = "pattern", uv_pattern(joined.lower())
                     if choice is not None:
@@ -530,9 +556,9 @@ def expand_text(text: str, page: str, *, rules: list[Rule], decisions: list[Deci
                             res.changes.append((tok, new, "lexicon", f"seam {status}"))
                         return new
                 fragment = True
-            if lexicon is not None and not fragment and candidates(cur) is not None \
+            if lexicon is not None and not fragment and _candidates_tuple(cur) is not None \
                     and not (keep_uv and not any(k == "nasal" for k, _ in _slots(cur))):
-                status, choice = decide(cur, lexicon, prefer)
+                status, choice = _decide(cur)
                 if choice is not None and ROMAN.fullmatch(choice):
                     choice = None  # u is no numeral: Lu (Lucas) is not lv
                 if choice is not None and recase(cur, choice) != cur:
@@ -575,24 +601,29 @@ def expand_text(text: str, page: str, *, rules: list[Rule], decisions: list[Deci
     res.text, caps = house.citation_capitals("".join(out_parts))
     res.changes += [(a, b, "rule", "house:citation-numeral") for a, b in caps]
     if spelling:
-        # The halves of a word a page break splits are never respelled alone
-        # (simi- + liter is not simi- + litter): the joined word decides, and
-        # only a change wholly inside this page's half is applied.
-        protect = (keep or set()) | {t for t, *_ in res.pending}
-        head = seam_head(res.text) if prev_tail else None
-        tail = seam_tail(res.text) if next_head else None
-        protect |= {w for w in (head, tail) if w}
-        res.text, changed = house.apply_spelling(res.text, spelling, protect)
-        res.changes += [(a, b, "spelling", f"map:{r.form}") for a, b, r in changed]
-        right = builtin(next_head) if tail else ""
-        hit = house.respell(tail + right, spelling) if tail else None
-        if hit and hit[0].lower().endswith(right.lower()) and (keep is None or tail not in keep):
-            new = hit[0][:len(hit[0]) - len(right)]
-            m = re.search(rf"{re.escape(tail)}(?=-(?:\s|<!--.*?-->)*$)", res.text, re.S)
-            if m and new != tail:
-                res.text = res.text[:m.start()] + new + res.text[m.end():]
-                res.changes.append((tail, new, "spelling", f"map:{hit[1].form} seam"))
+        _apply_spelling(res, spelling, keep, prev_tail, next_head)
     return res
+
+
+def _apply_spelling(res: Result, spelling: list[house.Row], keep: set[str] | None,
+                    prev_tail: str | None, next_head: str | None) -> None:
+    # The halves of a word a page break splits are never respelled alone
+    # (simi- + liter is not simi- + litter): the joined word decides, and
+    # only a change wholly inside this page's half is applied.
+    protect = (keep or set()) | {t for t, *_ in res.pending}
+    head = seam_head(res.text) if prev_tail else None
+    tail = seam_tail(res.text) if next_head else None
+    protect |= {w for w in (head, tail) if w}
+    res.text, changed = house.apply_spelling(res.text, spelling, protect)
+    res.changes += [(a, b, "spelling", f"map:{r.form}") for a, b, r in changed]
+    right = builtin(next_head) if tail else ""
+    hit = house.respell(tail + right, spelling) if tail else None
+    if hit and hit[0].lower().endswith(right.lower()) and (keep is None or tail not in keep):
+        new = hit[0][:len(hit[0]) - len(right)]
+        m = re.search(rf"{re.escape(tail)}(?=-(?:\s|<!--.*?-->)*$)", res.text, re.S)
+        if m and new != tail:
+            res.text = res.text[:m.start()] + new + res.text[m.end():]
+            res.changes.append((tail, new, "spelling", f"map:{hit[1].form} seam"))
 
 
 def seam_tail(text: str) -> str | None:
@@ -766,15 +797,23 @@ def main(
     prefer = lx.build(list(raw.values()))
     keep = read_allow_file(allow_file) if allow_file else set()
     map_path = spelling_map or house.default_map()
-    # A pair row is decided by the whole work's majority: count it on a first
-    # pass that applies everything but the list.
-    texts0 = list(raw.values())
-    first = [expand_text(t, p.stem, rules=rules, decisions=decs, lexicon=lex, prefer=prefer, keep=keep,
-                         keep_uv=keep_uv,
-                         prev_tail=seam_tail(texts0[i - 1]) if i else None,
-                         next_head=seam_head(texts0[i + 1]) if i + 1 < len(texts0) and seam_tail(t) else None).text
-             for i, (p, t) in enumerate(raw.items())]
-    spelling, pair_report = house.work_rows(map_path, first)
+    # A pair row is decided by the whole work's majority: expand each page once
+    # without the spelling list, count the majority on those results, then apply
+    # the spelling list directly to the same Result objects (half the work, identical output).
+    texts = list(raw.values())
+    decide_cache: dict[str, tuple[str, str | None]] = {}
+    seams = [
+        (seam_tail(texts[i - 1]) if i else None,
+         seam_head(texts[i + 1]) if i + 1 < len(texts) and seam_tail(t) else None)
+        for i, t in enumerate(texts)
+    ]
+    results = [
+        expand_text(t, p.stem, rules=rules, decisions=decs, lexicon=lex, prefer=prefer, keep=keep,
+                    keep_uv=keep_uv, prev_tail=seams[i][0], next_head=seams[i][1],
+                    _decide_cache=decide_cache)
+        for i, (p, t) in enumerate(raw.items())
+    ]
+    spelling, pair_report = house.work_rows(map_path, [r.text for r in results])
     punct_path = punctuation or (record.parent / "punctuation.tsv")
     try:
         punct = house.read_punctuation(punct_path) if punct_path.exists() else []
@@ -785,12 +824,10 @@ def main(
     pending = []
     if not check:
         out_dir.mkdir(parents=True, exist_ok=True)
-    texts = list(raw.values())
-    for i, (p, text) in enumerate(raw.items()):
-        prev = seam_tail(texts[i - 1]) if i else None
-        nxt = seam_head(texts[i + 1]) if i + 1 < len(texts) and seam_tail(text) else None
-        r = expand_text(text, p.stem, rules=rules, decisions=decs, lexicon=lex, prefer=prefer,
-                        keep=keep, keep_uv=keep_uv, prev_tail=prev, next_head=nxt, spelling=spelling)
+    for i, ((p, _text), r) in enumerate(zip(raw.items(), results)):
+        prev, nxt = seams[i]
+        if spelling:
+            _apply_spelling(r, spelling, keep, prev, nxt)
         if punct:
             r.text, applied, gone = house.apply_punctuation(r.text, p.stem, punct)
             r.changes += [(a.find, a.replace, "punctuation", a.rule) for a in applied]

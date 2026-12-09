@@ -102,6 +102,7 @@ from __future__ import annotations
 
 import datetime as dt
 import difflib
+import functools
 import hashlib
 import json
 import re
@@ -112,7 +113,7 @@ from pathlib import Path
 import typer
 from typing_extensions import Annotated
 
-from exscriptor import alignment, build, facsimile, gloss, greek_screen, house, ledger, lexicon, release, seams, spotcheck, validate, work_series
+from exscriptor import alignment, build, facsimile, gloss, greek_screen, house, ledger, lexicon, release, seams, spotcheck, text_screen, validate, work_series
 from exscriptor.expand import DROP_CAP_SMALL
 from exscriptor.check_markers import NOTE_CUT, note_defects
 from exscriptor.orthography_screen import drop_editorial_notes, failing, manifest_units, read_allow_file, screen_text
@@ -457,6 +458,21 @@ def gate_prose(manifest) -> list[str]:
     return out
 
 
+def gate_text_screen(manifest) -> list[str]:
+    """Offline equivalent of the platform's /validate mechanical text screen.
+
+    Catches stray_star, unpaired_quotes, spaced_punctuation, split_word,
+    note_mark, page_marker, code_block, duplicate_paragraph and numeral_case
+    before staging, so online /validate never surprises an agent late.
+    """
+    out = []
+    for key, langs in sections_by_key(manifest).items():
+        for lang, content in langs.items():
+            for f in text_screen.screen_text(content, lang):
+                out.append(f"{key} [{lang}]: {f.count} × {f.code} near {f.examples[0]!r}")
+    return out
+
+
 def gate_metadata(manifest) -> list[str]:
     out = identifier_findings(manifest)
     for key, t in text_records(manifest):
@@ -591,6 +607,11 @@ def parity(langs: dict[str, str]) -> list[str]:
             continue  # a Greek text or a source set as one block has its own paragraphs (2026-12-05)
         if len(set(counts.values())) > 1:
             out.append(f"{label} differ: " + ", ".join(f"{l}={n}" for l, n in sorted(counts.items())))
+        elif label == "blocks":
+            md_counts = {lang: text_screen.markdown_block_count(c) for lang, c in langs.items()}
+            if all(v is not None for v in md_counts.values()) and len(set(md_counts.values())) > 1:
+                out.append("markdown blocks differ (check bare '1. ' list lines or indentation): "
+                           + ", ".join(f"{l}={n}" for l, n in sorted(md_counts.items())))
     # numbered notes (« ^[1046. …] ») that count alike but number apart: one language's
     # numbering slipped (Lennerz thesis 21, batch 920: the English one behind the Latin)
     nums = {lang: NOTE_NUMBER.findall(c) for lang, c in langs.items()}
@@ -696,16 +717,25 @@ NOTE_OPEN = "^["
 
 def strip_notes(text: str) -> str:
     """Text without its inline notes (« ^[…] », brackets nested)."""
-    out, i, depth = [], 0, 0
-    while i < len(text):
-        if depth == 0 and text.startswith(NOTE_OPEN, i):
-            depth, i = 1, i + 2
-            continue
-        if depth:
-            depth += {"[": 1, "]": -1}.get(text[i], 0)
-        else:
-            out.append(text[i])
-        i += 1
+    if NOTE_OPEN not in text:
+        return text
+    out, i, n = [], 0, len(text)
+    while i < n:
+        j = text.find(NOTE_OPEN, i)
+        if j == -1:
+            out.append(text[i:])
+            break
+        if j > i:
+            out.append(text[i:j])
+        depth, k = 1, j + 2
+        while k < n and depth:
+            c = text[k]
+            if c == "[":
+                depth += 1
+            elif c == "]":
+                depth -= 1
+            k += 1
+        i = k
     return "".join(out)
 
 
@@ -1333,6 +1363,7 @@ def _reading_rows(paths) -> list[dict]:
     return [json.loads(l) for p in paths if p.is_file() for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
 
 
+@functools.lru_cache(maxsize=65536)
 def _plain(s: str) -> str:
     s = "".join(c for c in unicodedata.normalize("NFD", s.lower()) if not unicodedata.combining(c))
     for a, b in (("ſ", "s"), ("æ", "ae"), ("œ", "oe"), ("v", "u"), ("j", "i")):
@@ -1448,17 +1479,21 @@ def unreconciled_sites(paths, texts: list[str], pages: dict[str, str] | None = N
     editor's note that corrects it. Otherwise the reading was overruled silently (Hurtado
     p3-013: the reader gave ſiſti; the page said conſiſti, then conſiſtit 'from the context')."""
     from exscriptor.expand import QUE_MARK
-    def words(text):
-        return {_plain(t) for t in re.findall(r"[^\W\d_]+(?:-[^\W\d_]+)?", text)}
-    tokens = words(" ".join(texts))
-    page_tokens = {u: words(t) for u, t in (pages or {}).items()}
-    out = []
     paths = [paths] if isinstance(paths, Path) else paths
     keep = []
     for p in paths:
         raised = _raised(p)
-        keep += [r for r in _reading_rows(p) if r.get("id") not in _decided(p)
+        decided = _decided(p)
+        keep += [r for r in _reading_rows(p) if r.get("id") not in decided
                  and (raised is None or r.get("id") in raised)]
+    if not keep:
+        return []
+    def words(text):
+        return {_plain(t) for t in re.findall(r"[^\W\d_]+(?:-[^\W\d_]+)?", text)}
+    need_units = {r.get("unit") for r in keep if r.get("unit")}
+    page_tokens = {u: words(pages[u]) for u in need_units if pages and u in pages}
+    tokens = words(" ".join(texts)) if any(r.get("unit") not in page_tokens for r in keep) else set()
+    out = []
     for r in keep:
         word = QUE_MARK.sub("que", r.get("word") or "")
         if not r.get("found") or not word:
@@ -2399,6 +2434,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
     sv_findings, sv_info = validate.gate_server_validate(sent, offline=offline)
     findings = {
         "residue": gate_residue(manifest),
+        "text-screen": gate_text_screen(manifest),
         "metadata": gate_metadata(manifest),
         "prose": gate_prose(manifest),
         "orthography": gate_orthography(manifest, allow),
@@ -2460,7 +2496,8 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
             ratchet_info = {"skipped": str(e)}
     if before:
         bm = before_manifest(manifest, before)
-        prior = {"residue": gate_residue(bm), "orthography": gate_orthography(bm, allow),
+        prior = {"residue": gate_residue(bm), "text-screen": gate_text_screen(bm),
+                 "orthography": gate_orthography(bm, allow),
                  "breathing": gate_breathing(bm),
                  "spelling": gate_spelling(bm, spelling, allow), "quotes": gate_quotes(bm),
                  "seams": gate_seams(bm, src_docs), "parity": gate_parity(bm, src_docs),
@@ -2690,6 +2727,7 @@ def scan(work_dir: Path, *, source_language: str = "la", lexicon_path: Path | No
     sc_findings, _ = spotcheck.findings_for_preflight(work_dir, require=sc_req_cfg, max_wer=sc_wer_cfg)
     checked = {
         "residue": gate_residue(synthetic),
+        "text-screen": gate_text_screen(synthetic),
         "orthography": gate_orthography(synthetic, allow, source_language),
         "breathing": gate_breathing(synthetic),
         "spelling": gate_spelling(synthetic, spelling, allow, source_language),

@@ -39,6 +39,7 @@ import typer
 from typing_extensions import Annotated
 
 from exscriptor import check_markers as cm
+from exscriptor import text_screen
 
 app = typer.Typer(add_completion=False, help=__doc__)
 
@@ -192,6 +193,9 @@ def repair(text: str, title_after: str | None = None, vocab: set | None = None,
     text = re.sub(r"\*\*([A-ZÆŒ])\*\*(?=[^\W\d_])", r"\1", text)
     # the space a reader puts before a stop (est : quod; dicit , inquit), never in the final comment
     head, sep, tail = text.partition("<!-- notes:")
+    # a bold paragraph numeral glued to the next word (**366.**Pro -> **366.** Pro) fails CommonMark
+    # closing-delimiter rules and renders as stray stars on the platform
+    head = text_screen.GLUED_BOLD_NUMERAL.sub(r"\1 ", head)
     head = re.sub(r"(?<=[\w)\]*»”])[ \t]+([,;:])(?!\d)", r"\1", head)
     text = re.sub(r"(?<=[\w)»”])[ \t]+\.(?=\s|$)", ".", head) + sep + tail
     if not title_after:
@@ -322,6 +326,29 @@ def check(text: str, ocr_words: int | None = None, vocab: set | None = None,
         problems.append(f"characters of another script: {' '.join(foreign)}")
     problems += [x.split(": ", 1)[-1] for x in cm.comment_issues(text, "page") + cm.markup_issues(text, "page")
                  + cm.wrap_issues(text, "page")]
+    # Shift-left platform screen checks: stray literal asterisks (e.g. glued *italic*word,
+    # including *italic*& which becomes *italic*et after expand) and mid-paragraph bare
+    # ordered-list lines (1. ...) that CommonMark splits into <ol>.
+    stars = text_screen.stray_stars(body.replace("&", "et"), "la", mask_marginal_key=True)
+    if stars:
+        problems.append(f"stray asterisk rendered literally by Markdown ({len(stars)}): {stars[0]!r}")
+    for m in text_screen.BARE_LIST_LINE.finditer(body):
+        problems.append(f"mid-paragraph numbered line ({m.group(1)[:40]!r}) renders as an HTML list: "
+                        "join onto the previous line or separate with a blank line")
+    # Body-tail catchword / signature leak: reader declared catchword/signature in notes AND left it in body.
+    body_stripped = body.rstrip()
+    if body_stripped:
+        if sm := re.search(r"<!-- notes:.*?\bsignature:\s*([^;\n>]+)", text, re.S):
+            sig = sm.group(1).strip().split("|")[0].strip()
+            if sig and sig.lower() != "none" and (len(sig) >= 2 or any(c.isdigit() for c in sig)):
+                if re.search(rf"(?:^|[\s\n]){re.escape(sig)}\s*$", body_stripped):
+                    problems.append(f"body ends with declared signature {sig!r}: drop signature from body")
+        if cm_ := re.search(r"<!-- notes:.*?\bcatchword:\s*([^;\n>]+)", text, re.S):
+            cw = cm_.group(1).strip().split("|")[0].strip()
+            cw_letters = re.sub(r"\W+", "", cw)
+            if cw and cw.lower() != "none" and len(cw_letters) >= 4:
+                if re.search(rf"(?:^|[\s\n]){re.escape(cw)}\s*$", body_stripped):
+                    problems.append(f"body ends with declared catchword {cw!r}: drop catchword from body")
     if vocab:
         problems += split_words(body, vocab)
     if ocr_words:

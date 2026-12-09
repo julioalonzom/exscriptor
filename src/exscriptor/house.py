@@ -241,14 +241,33 @@ def _segments(text: str) -> list[tuple[bool, str]]:
     return split_protected(text)
 
 
+_RESPELL_CACHES: dict[tuple[Row, ...], dict[str, tuple[str, Row] | None]] = {}
+
+
+def _respell_cache(rows: list[Row]) -> dict[str, tuple[str, Row] | None]:
+    key = tuple(rows)
+    cache = _RESPELL_CACHES.get(key)
+    if cache is None:
+        if len(_RESPELL_CACHES) >= 16:
+            _RESPELL_CACHES.clear()
+        cache = _RESPELL_CACHES[key] = {}
+    return cache
+
+
 def apply_spelling(text: str, rows: list[Row], keep: set[str] = frozenset()) -> tuple[str, list]:
     """Apply the map outside comments, metadata markers and editor's notes
     (a note quotes the print). Returns the text and (old, new, row) changes."""
     changes = []
+    cache = _respell_cache(rows)
 
     def sub(m):
         w = m.group(0)
-        hit = None if w in keep else respell(w, rows)
+        if w in keep:
+            return w
+        if w in cache:
+            hit = cache[w]
+        else:
+            hit = cache[w] = respell(w, rows)
         if hit is None:
             return w
         changes.append((w, hit[0], hit[1]))
@@ -334,10 +353,14 @@ def screen(text: str, rows: list[Row], allow: set[str] = frozenset()) -> Counter
     editor's notes, comments and link targets excluded)."""
     from exscriptor.orthography_screen import _strip
     hits: Counter = Counter()
+    cache = _respell_cache(rows)
     for w in WORD.findall(_strip(text)):
         if w in allow:
             continue
-        r = respell(w, rows)
+        if w in cache:
+            r = cache[w]
+        else:
+            r = cache[w] = respell(w, rows)
         if r:
             hits[f"{w}->{r[0]}"] += 1
     return hits
