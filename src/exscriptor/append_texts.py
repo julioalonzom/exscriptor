@@ -11,6 +11,12 @@ there.
         --batch-slug <slug> --title "<title>" --attribution "<credit>" \\
         --out <work>/manifests/<stem>.json
 
+A third party's out-of-copyright translation (Hicks's *De anima*, Owen's
+*Categories*) goes with ``--third-party-source <source.json>``: its own source
+record, licence and credit, with ``metadata.schola_license_exempt`` saying
+whose it is; ``--attribution`` is then left out. ``--source-language grc``
+pairs the translation with a live Greek text instead of the Latin.
+
 Refuses, writing nothing, when a section is missing or extra, a title
 translation is missing (parents included), the block counts differ, or a
 block's Markdown differs from the Latin's (bold, italics, headings, notes).
@@ -70,6 +76,7 @@ def editor_notes(text: str) -> int:
 # so these words must stay what every translation source already carries.
 # Only English has live sources to match; other languages keep the code they were staged with.
 LANGUAGE_NAMES = {"en": "English"}
+SOURCE_NAMES = {"la": "Latin", "grc": "Greek"}
 
 
 def structure_errors(latin: list[str], target: list[str]) -> list[str]:
@@ -125,11 +132,12 @@ def flatten(sections, parent=None, path=()):
 
 
 def build(work: dict, translations: dict[int, str], titles: dict[int, str], language: str,
-          source: dict, batch_slug: str, title: str, reviews: dict | None = None) -> dict:
+          source: dict, batch_slug: str, title: str, reviews: dict | None = None,
+          source_language: str = "la") -> dict:
     """The manifest, or SystemExit naming the first problem."""
     flat = list(flatten(work.get("sections", [])))
     targets = [(s, p, path) for s, p, path in flat
-               if s.get("texts", {}).get("la") and not s.get("texts", {}).get(language)]
+               if s.get("texts", {}).get(source_language) and not s.get("texts", {}).get(language)]
     want = {s["id"] for s, _, _ in targets}
     if not want:
         sys.exit(f"nothing to translate: every live section with Latin already has {language}")
@@ -156,7 +164,7 @@ def build(work: dict, translations: dict[int, str], titles: dict[int, str], lang
     notes: list[int] = []
     for s, _, path in targets:
         text = translations[s["id"]]
-        latin_src = s["texts"]["la"]["content"]
+        latin_src = s["texts"][source_language]["content"]
         latin, target = blocks(latin_src), blocks(text)
         errors = filter_reviewed_format_errors(s["id"], latin, target, structure_errors(latin, target),
                                                reviews or {})
@@ -170,8 +178,10 @@ def build(work: dict, translations: dict[int, str], titles: dict[int, str], lang
         notes += [s["id"]] * max(0, editor_notes(text) - editor_notes(latin_src))
     if problems := licence.problems(source):
         sys.exit("; ".join(problems))
+    checked = ("alignment read" if source.get("rights_basis") in licence.THIRD_PARTY_PD_BASES
+               else "ledger adjudicated, alignment read")
     summary = (f"append_texts: {len(targets)} paragraph-aligned {language} translations of the live "
-               "Latin; ledger adjudicated, alignment read, preflight passed.")
+               f"{SOURCE_NAMES.get(source_language, source_language)}; {checked}, preflight passed.")
     if notes:
         summary += f" Includes {len(notes)} Editor's note(s) in section(s) {', '.join(map(str, notes))}."
     return {
@@ -204,8 +214,12 @@ def main(
     source_url: Annotated[str, typer.Option()],
     batch_slug: Annotated[str, typer.Option()],
     title: Annotated[str, typer.Option()],
-    attribution: Annotated[str, typer.Option(help="Must credit Vetera Novis for our own translation")],
     out: Annotated[Path, typer.Option()],
+    attribution: Annotated[Optional[str], typer.Option(
+        help="Must credit Vetera Novis for our own translation; left out with --third-party-source")] = None,
+    third_party_source: Annotated[Optional[Path], typer.Option(
+        help="A third party's out-of-copyright translation: its whole source record (JSON)")] = None,
+    source_language: Annotated[str, typer.Option(help="The live language the blocks follow")] = "la",
     language: Annotated[str, typer.Option()] = "en",
     source_title: Annotated[Optional[str], typer.Option(
         help="Title for the translation source record (defaults to live source title if present, else '<Language> translation of <work>')")] = None,
@@ -234,21 +248,37 @@ def main(
         source_title.strip() if source_title and source_title.strip()
         else live_title or f"{LANGUAGE_NAMES.get(language, language)} translation of {work['title']}"
     )
-    source = {
+    if third_party_source:
+        if attribution:
+            sys.exit("--attribution credits our own translation; a third party's is in its source record")
+        source = json.loads(third_party_source.read_text(encoding="utf-8"))
+        if source.get("source_key") != source_key or source.get("source_url") != source_url:
+            sys.exit("--third-party-source must carry the same source_key and source_url")
+        if not (source.get("metadata") or {}).get("schola_license_exempt"):
+            sys.exit("--third-party-source: say whose text it is in metadata.schola_license_exempt")
+        source["metadata"] = {**source["metadata"], **extra, "canonical_latin_work_slug": work["slug"],
+                              "paragraph_alignment": f"one {LANGUAGE_NAMES.get(language, language)} block per "
+                                                     f"{SOURCE_NAMES.get(source_language, source_language)} block"}
+    elif not attribution:
+        sys.exit("--attribution is required for our own translation")
+    else:
+        source = None
+    source = source or {
         "source_key": source_key, "title": resolved_source_title, "source_url": source_url,
         "license_code": licence.own()[0], "license_url": licence.own()[1], "rights_basis": "own_contribution",
         "attribution_text": attribution,
         # extra provenance first: it may add fields, never replace these or exempt the licence
         "metadata": {**extra,
                      "canonical_latin_work_slug": work["slug"],
-                     "paragraph_alignment": f"one {LANGUAGE_NAMES.get(language, language)} block per Latin block",
+                     "paragraph_alignment": f"one {LANGUAGE_NAMES.get(language, language)} block per "
+                                            f"{SOURCE_NAMES.get(source_language, source_language)} block",
                      "review_state": "agent-adjudicated; preflight passed"},
     }
     if translator_name:
         source["translator_name"] = translator_name
     reviews = json.loads(format_reviews.read_text(encoding="utf-8")) if format_reviews else {}
     m = build(work, texts, read_titles(title_translations, language), language, source,
-              batch_slug, title, reviews)
+              batch_slug, title, reviews, source_language)
     if update_work:
         m["works"][0]["update_work"] = json.loads(update_work.read_text(encoding="utf-8"))
     out.parent.mkdir(parents=True, exist_ok=True)
