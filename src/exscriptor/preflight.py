@@ -375,6 +375,16 @@ STALE_PROSE = (
     (r"\b(?:has|had) no works\b|\bno works (?:by|of) (?:his|hers|them)\b", "an inventory of the platform's holdings, which changes"),
     (r"\bthe only (?:edition|translation|work|text)\b", "a claim a later upload falsifies"),
     (r"\b(?:currently|so far|at present|at the time of writing)\b", "a present-tense claim that dates"),
+    # A description says what the work is. The moment it says what this edition
+    # has not got, the next upload falsifies it and no one revisits the bio: the
+    # Leonine volumes shipped descriptions of "the Latin only, the Greek held for
+    # a later pass" (2026-12-04), and the Greek arrived the same week.
+    (r"\b(?:is|are|was) held for (?:a |the )?(?:later|future|next)\b", "a promise about a later pass"),
+    (r"\bfor a later (?:transcription|translation|pass|batch|session)\b", "a promise about a later pass"),
+    (r"\bnot (?:yet )?(?:transcribed|published|translated) (?:here|as a text|in full)\b", "a claim about this edition's gaps, which dating makes false"),
+    (r"\b(?:presented|published|offered) (?:here )?in (?:its|the) \w+ form only\b", "a claim about what is missing from this edition"),
+    (r"\bno (?:Greek|Latin|English|translation|original) (?:text )?(?:yet|so far)\b", "an inventory of what the edition lacks"),
+    (r"\bwill be\b", "a promise about the future"),
 )
 
 
@@ -2432,7 +2442,9 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         "omission": [] if edit_only else gate_omission(work_dir, lex),
         "unknown": gate_unknown(manifest, vocab, judged, own_verdicts) if judged else [],
         "scripts": [] if edit_only else gate_scripts(work_dir),
-        "misreadings": misreadings + unreconciled_sites(
+        # An edit-only batch stages no text, so a text-wide screen has nothing to screen:
+        # its sites belong to the work's transcription, not to this patch (#39's rule).
+        "misreadings": [] if edit_only else misreadings + unreconciled_sites(
             site_reading_files(work_dir), [t for label, t in manifest_units(manifest, "la") if label.startswith("text:")],
             site_pages(work_dir), {p.stem: p.read_text(encoding="utf-8") for p in (work_dir / "diplomatic").glob("*.md")}
         ) + unread_sites(
