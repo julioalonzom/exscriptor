@@ -166,29 +166,21 @@ def _nterm(b: str) -> bool:
     strip = re.sub(r"\s*[—–]\s*$", "", strip)
     # Latin abbreviations are not sentence terminals (e. g. / i. e. / v. g.
     # / sc. / scil. / etc.) — a block ending in one is mid-sentence. The
-    # corpus spells 'e. g.' with a space between the letters, and 'etc.' as the
-    # edition's expansion 'et cetera' (expand, BUILTIN_ABBREVIATIONS).
-    strip = re.sub(r"\b(?:e\. ?g\.|i\. ?e\.|v\. ?g\.|sc\.|scil\.|etc\.|et ca?etera)\s*$", "", strip)
+    # corpus spells 'e. g.' with a space between the letters.
+    strip = re.sub(r"\b(?:e\. ?g\.|i\. ?e\.|v\. ?g\.|sc\.|scil\.|etc\.)\s*$", "", strip)
     if _COLON.search(strip):
         return True          # colonic lead-in is a legitimate non-terminal end
     return bool(_TERMINAL.search(strip))
 
 
-# 'et cetera' is expand's built-in expansion of the print's 'etc.' (BUILTIN_ABBREVIATIONS):
-# a block ending there ends where 'etc.' ends.
-_ETC_END = re.compile(r"\b(?:etc\.|et ca?etera)\s*$")
-
-
-def _ends_on_etc(strip: str) -> bool:
-    """The block ends in 'etc.' or its expansion, inside emphasis or a closing quote."""
-    return bool(_ETC_END.search(re.sub(r"[*_\"'”’») \]]+$", "", strip).rstrip()))
+_ETC_END = re.compile(r"\betc\.\s*$")
 
 
 def _closes_on_etc(block: str, nxt: str | None) -> bool:
     """A paragraph that ends 'ergo etc.' and is followed by a block starting
     with a capital is complete: the author broke the paragraph there. A page
     seam cut mid-sentence continues in lower case, which stays flagged."""
-    if not nxt or not _ends_on_etc(_FN.sub("", block).strip() or block):
+    if not nxt or not _ETC_END.search(_FN.sub("", block).strip() or block):
         return False
     first = _first_letter(nxt)
     return bool(first) and first.isupper()
@@ -333,9 +325,7 @@ def seam_violations(text: str, *, has_children: bool = False, language: str = ""
             if strip.endswith("-"):
                 out.append((len(blocks) - 1, "TAIL-TERMINAL",
                             f"ends with hyphen: {strip[-60:]}"))
-            elif not (_TERMINAL.search(strip) or _ends_on_etc(strip)) \
-                    and not (greek and _GREEK_END.search(strip)) \
-                    and not (has_children and re.search(r"[:,][\"'”’»\)\]]*$", strip)):
+            elif not _TERMINAL.search(strip) and not (greek and _GREEK_END.search(strip)) and not (has_children and re.search(r"[:,][\"'”’»\)\]]*$", strip)):
                 out.append((len(blocks) - 1, "TAIL-TERMINAL",
                             f"no sentence-terminal: {strip[-60:]}"))
     return out
