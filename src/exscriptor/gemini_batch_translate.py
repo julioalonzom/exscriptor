@@ -38,6 +38,7 @@ from typing import Annotated
 
 import typer
 
+from exscriptor import text_screen
 from exscriptor.gemini_batch_run import TERMINAL, call
 
 BLOCK = "<<<BLOCK {}>>>"
@@ -131,6 +132,18 @@ def _brackets(s: str) -> int:
     return s.count("[") - s.count("^[") - 2 * s.count("[[")
 
 
+_LEAD_NUM = re.compile(r"^\*\*(\d+)\.\*\*(?:\s|$)")
+_SENTENCE_END = re.compile(r"[.?!…»”'\")\]*]\s*$")
+_DANGLING_TAIL = re.compile(
+    r"\b(?:a|an|the|of|to|in|for|with|by|from|at|on|into|upon|between|through|under|over|"
+    r"and|or|but|nor|that|which|who|whom|whose|if|as|than|because|since|while|when|where|"
+    r"its|his|her|their|our|your|this|these|those|some|any|every|each|all|both|no|not|"
+    r"be|is|are|was|were|been|being|have|has|had|can|could|may|might|must|shall|should|will|would|"
+    r"rational|divine|human|natural|spiritual|eternal|first|second|third)\s*$",
+    re.I,
+)
+
+
 def gate_block(la: str, en: str) -> list[str]:
     """Mechanical reasons an English block does not match its Latin block."""
     why = []
@@ -144,15 +157,23 @@ def gate_block(la: str, en: str) -> list[str]:
         why.append("link targets differ")
     if la.count("**") != en.count("**"):
         why.append("bold spans differ")
+    if (lm := _LEAD_NUM.match(la.lstrip())) and not _LEAD_NUM.match(en.lstrip()):
+        why.append(f"dropped leading paragraph numeral **{lm.group(1)}.**")
     if la.lstrip().startswith(">") != en.lstrip().startswith(">"):
         why.append("quotation prefix differs")
     if "«" in en or "»" in en or "⟦" in en:
         why.append("guillemets or placeholder in English")
     if _brackets(en) > _brackets(la):
         why.append("bracketed filler")
+    for f in text_screen.screen_text(en, "en", codes={"stray_star", "unpaired_quotes", "spaced_punctuation", "split_word"}):
+        why.append(f"text_screen {f.code}: {f.examples[0]}")
     lw, ew = len(la.split()), len(en.split())
     if lw >= 12 and not (0.55 * lw <= ew <= 2.2 * lw):
         why.append(f"length {lw} -> {ew} words")
+    # Cut-off sentence end: Latin ends a sentence (e.g. '.') but English stops mid-clause without stop.
+    la_s, en_s = la.strip(), en.strip()
+    if lw >= 8 and re.search(r"[.?!]\s*$", la_s) and not _SENTENCE_END.search(en_s) and _DANGLING_TAIL.search(en_s):
+        why.append(f"cut off mid-sentence: {en_s[-40:]!r}")
     return why
 
 

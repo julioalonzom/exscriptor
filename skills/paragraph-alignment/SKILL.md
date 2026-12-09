@@ -76,30 +76,29 @@ unless the alignment report covers its current text.
 
    ```bash
    python3 -m exscriptor.alignment dispose <work>/manifests/<stem>.json \
-       --report <work>/alignment/<stem>.json --dispositions <your file>.json
+       --dispositions <your file>.json [--drop-stale]
    ```
 
    The note names what you compared in THAT pair: its numeral, argument,
    example or citation, the first and the last idea. `dispose` and `check`
-   refuse a note under six words or the same note on two pairs. `dispose`
-   refuses the whole file when any key is stale: delete the refused keys
-   from your file and re-run, the rest merge. Each disposition is your own
+   refuse a note under six words or the same note on two pairs. Pass
+   `--drop-stale` to ignore keys whose pair text changed since `show` while
+   merging the valid readings immediately. Each disposition is your own
    reading of the pair; one written by a program is not. A misaligned pair
    is repaired (step 5), never disposed. A wording defect you notice on the
    way (a typo, a garbled phrase) is fixed too, then re-screened. Done when
    every flagged pair has a disposition.
-5. **Repair real defects**, then re-run `screen`. A changed section's hash
-   no longer matches, so its old dispositions drop and it is read again.
+5. **Repair real defects**, then re-run `screen`. Unchanged pairs keep their
+   dispositions by `(index, pair_hash)` when block counts do not shift; only
+   the edited pairs drop and are read again.
    - **The target moves, the source stays.** Correct the target text and its
      paragraph boundaries. Only an explicitly authorized format-only repair
      moves a source paragraph break, with both wordings verbatim. A
      target-only rubric stays its own aligned block, with an editorial
      source-language equivalent where needed.
-   - **A `show` snapshot goes stale** with any sibling text edit: re-run
-     `show` before reading further, or the dispositions are refused.
-   - **A rebuilt manifest under a new stem** keeps the dispositions whose
-     `section#block@hash` keys still appear in its `show` output; `dispose`
-     refuses the rest, which changed and are read again.
+   - **A `show` snapshot goes stale** on edited pairs: merge valid readings
+     with `dispose --drop-stale` before re-running `screen` and `show` so
+     only the changed pairs are read again.
    - **After a house pass** (the spelling map, stop spacing, `house
      quotes`) every key moves though no reading changed:
      `python3 -m exscriptor.alignment rekey OLD.json NEW.json --report <old report> --out carried.json`

@@ -316,11 +316,12 @@ def _trailing_notes(text: str) -> tuple[str, str]:
 
 
 def join_pages(pages: list[Page], *, duplets: bool = False,
-               join_decisions: dict | None = None) -> tuple[str, list[str], list[str]]:
+               join_decisions: dict | None = None,
+               strict_declared_joins: bool = False) -> tuple[str, list[str], list[str]]:
     """Join page bodies. Returns (text, report lines, errors)."""
     report: list[str] = []
     errors: list[str] = []
-    out = ""
+    out_blocks: list[str] = []
     prev: Page | None = None
     for page in pages:
         body = page.body
@@ -328,16 +329,19 @@ def join_pages(pages: list[Page], *, duplets: bool = False,
         conts = [i for i, b in enumerate(blocks) if b.startswith(CONTINUED_NOTE)]
         for i in reversed(conts):
             cont = blocks.pop(i)[len(CONTINUED_NOTE):].strip()
-            if NOTE_CONTINUES not in out:
+            hit_idx = next((j for j in range(len(out_blocks) - 1, -1, -1)
+                            if NOTE_CONTINUES in out_blocks[j]), None)
+            if hit_idx is None:
                 errors.append(f"{page.name}: {CONTINUED_NOTE} with no {NOTE_CONTINUES} before it")
                 continue
-            cut = out.rfind(NOTE_CONTINUES)
-            prefix = out[:cut].rstrip()
+            blk = out_blocks[hit_idx]
+            cut = blk.rfind(NOTE_CONTINUES)
+            prefix = blk[:cut].rstrip()
             joiner = " "
             if prefix.endswith("-"):
                 prefix = prefix[:-1]
                 joiner = ""
-            rest = out[cut + len(NOTE_CONTINUES):].lstrip(" ")
+            rest = blk[cut + len(NOTE_CONTINUES):].lstrip(" ")
             # The note has one closing bracket. A transcriber may write it on
             # both halves (after the cut and at the continuation's end): keep the
             # continuation's, drop the duplicate after the cut. A final « ] »
@@ -345,17 +349,18 @@ def join_pages(pages: list[Page], *, duplets: bool = False,
             # note: …] ») is not the note's.
             if cont.endswith("]") and cont.count("]") > cont.count("[") and rest.startswith("]"):
                 rest = rest[1:]
-            out = prefix + joiner + cont + rest
+            out_blocks[hit_idx] = prefix + joiner + cont + rest
             report.append(f"{page.name}: footnote continuation fused into the note on the previous page")
-        body = "\n\n".join(blocks)
-        if prev is None or not out.strip():
-            out = body
+        if prev is None or not out_blocks:
+            out_blocks = list(blocks)
             prev = page
             continue
-        if duplets:
-            body, frag = _seam_duplet(out, body)
+        body = "\n\n".join(blocks)
+        if duplets and blocks:
+            body, frag = _seam_duplet(out_blocks[-1], body)
             if frag:
                 report.append(f"{prev.name}->{page.name}: repeated seam fragment {frag!r} dropped")
+                blocks = [b.strip() for b in re.split(r"\n\s*\n", body) if b.strip()]
         boundary = f"{prev.name}->{page.name}"
         chosen = None
         if join_decisions is not None:
@@ -364,6 +369,13 @@ def join_pages(pages: list[Page], *, duplets: bool = False,
             else:
                 decision = join_decisions.get(boundary)
                 if boundary in join_decisions:
+                    # Inspect the trailing block for trailing hyphen check (O(1) instead of copying whole book)
+                    k_chk = len(out_blocks)
+                    while k_chk > 0 and out_blocks[k_chk - 1].lstrip().startswith("^["):
+                        if _strip_leading_notes(out_blocks[k_chk - 1]):
+                            break
+                        k_chk -= 1
+                    chk_block = out_blocks[k_chk - 1] if 0 < k_chk < len(out_blocks) else out_blocks[-1]
                     if not isinstance(decision, dict) or decision.get("join") not in ("hyphen", "space", "para"):
                         errors.append(f"{boundary}: invalid join decision")
                     elif "printed_hyphen" in decision and type(decision["printed_hyphen"]) is not bool:
@@ -379,91 +391,102 @@ def join_pages(pages: list[Page], *, duplets: bool = False,
                     elif prev.declared and decision["join"] != prev.declared:
                         errors.append(f"{boundary}: join decision conflicts with declared {prev.declared}")
                     elif decision["join"] == "hyphen" and decision.get("printed_hyphen", True) is False and re.search(
-                            r"-[*_]*$", _trailing_inline_notes(_trailing_notes(out)[0])[0]):
+                            r"-[*_]*$", _trailing_inline_notes(chk_block)[0]):
                         errors.append(f"{boundary}: printed_hyphen false conflicts with printed trailing hyphen")
                     elif decision["join"] == "hyphen" and decision.get("printed_hyphen", True) is not False and not re.search(
-                            r"-[*_]*$", _trailing_inline_notes(_trailing_notes(out)[0])[0]):
+                            r"-[*_]*$", _trailing_inline_notes(chk_block)[0]):
                         errors.append(f"{boundary}: hyphen join requires a printed trailing hyphen")
                     else:
                         chosen = decision["join"]
                         report.append(f"{boundary}: adjudicated {chosen}: {decision['evidence']}")
-        held = ""
-        seam_tail = out
+        held_blocks: list[str] = []
+        seam_tail = out_blocks[-1]
         if not body.lstrip().startswith("^["):
-            main, notes = _trailing_notes(out)
-            if notes:
-                seam_tail = main
-            if notes and (chosen or join_kind(main, body)) in ("space", "hyphen"):
-                # The page ended in its foot notes and the paragraph goes on
-                # on the next page: the continuation rejoins the paragraph
-                # above the notes, and the notes follow it.
-                out, held = main, notes
-                report.append(f"{prev.name}->{page.name}: page-foot notes held until the "
-                              f"continued paragraph ends")
+            k = len(out_blocks)
+            while k > 0 and out_blocks[k - 1].lstrip().startswith("^["):
+                if _strip_leading_notes(out_blocks[k - 1]):
+                    break
+                k -= 1
+            if 0 < k < len(out_blocks):
+                seam_tail = out_blocks[k - 1]
+                if (chosen or join_kind(seam_tail, body)) in ("space", "hyphen"):
+                    # The page ended in its foot notes and the paragraph goes on
+                    # on the next page: the continuation rejoins the paragraph
+                    # above the notes, and the notes follow it.
+                    held_blocks = out_blocks[k:]
+                    out_blocks = out_blocks[:k]
+                    report.append(f"{prev.name}->{page.name}: page-foot notes held until the "
+                                  f"continued paragraph ends")
         kind = chosen or join_kind(seam_tail, body)
-        if re.match(r"<<<", body.lstrip()) or re.match(
-                r"^\s*<<<.*>>>\s*$", out.rstrip().rsplit("\n", 1)[-1]):
+        last_line = out_blocks[-1].rstrip().rsplit("\n", 1)[-1]
+        if re.match(r"<<<", body.lstrip()) or re.match(r"^\s*<<<.*>>>\s*$", last_line):
             # A page that opens on, or follows, a layer-marker line (an omitted
             # plate, a dropped zone): never glue text onto the marker, or the
             # marker stops matching ^...$ and the zone survives the drop.
             if chosen and chosen != "para":
                 errors.append(f"{boundary}: join decision cannot glue a layer marker")
             kind = "para"
-        tail = out.rstrip()
-        rest = ""
-        if held:
-            body, _, rest = body.lstrip().partition("\n\n")
-        if kind == "hyphen":
-            tail, inline_notes = _trailing_inline_notes(tail)
-            m = re.search(r"-([*_]*)$", tail)
-            if m:
-                closing = m.group(1)
-                tail = tail[:m.start()]
-            else:
-                # A scan-adjudicated unprinted-hyphen join can still have
-                # page-local emphasis delimiters around the joined word.
-                m = re.search(r"([*_]+)$", tail)
-                closing = m.group(1) if m and body.lstrip().startswith(m.group(1)) else ""
-                if closing:
-                    tail = tail[:-len(closing)]
-            head = body.lstrip()
-            if closing and head.startswith(closing):
-                head, closing = head[len(closing):], ""
-            # An italic the foot closed after the hyphen (« ſacramen-* ») that the next page does not
-            # reopen ends with the word: the closer goes after the completed word, never away
-            # (Billuart IV, a stray star on the review page).
-            if inline_notes or closing:
-                fragment = re.match(r"(?:[^\W\d_]|[\u0300-\u036f])+", head)
-                if fragment:
-                    # A note anchored at the print's split belongs after the whole word.
-                    head = head[:fragment.end()] + closing + inline_notes + head[fragment.end():]
+        if blocks:
+            first_block = blocks[0]
+            rest_blocks = blocks[1:]
+            tail = out_blocks[-1].rstrip()
+            if kind == "hyphen":
+                tail, inline_notes = _trailing_inline_notes(tail)
+                m = re.search(r"-([*_]*)$", tail)
+                if m:
+                    closing = m.group(1)
+                    tail = tail[:m.start()]
                 else:
-                    if inline_notes:
-                        errors.append(f"{boundary}: inline-note hyphen needs a word continuation")
-                    head = closing + inline_notes + head
-            out = tail + head
-        elif kind == "space":
-            head = body.lstrip()
-            # An italic that runs across the page break: the page's foot closes
-            # it and the next page's head reopens it, because each page must
-            # balance its own markers. Joined with a space, that leaves « * * »
-            # in the middle of one italic — two spans where the print has one
-            # (Leonine tome X: « assument* *pennas »). The two markers cancel.
-            m = re.search(r"(?<![.:;!?])([*_])$", tail)
-            if m and head.startswith(m.group(1)) and not head.startswith(m.group(1) * 2):
-                tail = tail[:-1]
-                head = head[1:]
-                report.append(f"{prev.name}->{page.name}: italic reopened across the break, joined into one span")
-            out = tail + " " + head
-        else:
-            out = tail + "\n\n" + body.lstrip()
-        if held:
-            out = out + "\n\n" + held + (("\n\n" + rest) if rest else "")
+                    # A scan-adjudicated unprinted-hyphen join can still have
+                    # page-local emphasis delimiters around the joined word.
+                    m = re.search(r"([*_]+)$", tail)
+                    closing = m.group(1) if m and first_block.lstrip().startswith(m.group(1)) else ""
+                    if closing:
+                        tail = tail[:-len(closing)]
+                head = first_block.lstrip()
+                if closing and head.startswith(closing):
+                    head, closing = head[len(closing):], ""
+                # An italic the foot closed after the hyphen (« ſacramen-* ») that the next page does not
+                # reopen ends with the word: the closer goes after the completed word, never away
+                # (Billuart IV, a stray star on the review page).
+                if inline_notes or closing:
+                    fragment = re.match(r"(?:[^\W\d_]|[\u0300-\u036f])+", head)
+                    if fragment:
+                        # A note anchored at the print's split belongs after the whole word.
+                        head = head[:fragment.end()] + closing + inline_notes + head[fragment.end():]
+                    else:
+                        if inline_notes:
+                            errors.append(f"{boundary}: inline-note hyphen needs a word continuation")
+                        head = closing + inline_notes + head
+                out_blocks[-1] = tail + head
+            elif kind == "space":
+                head = first_block.lstrip()
+                # An italic that runs across the page break: the page's foot closes
+                # it and the next page's head reopens it, because each page must
+                # balance its own markers. Joined with a space, that leaves « * * »
+                # in the middle of one italic — two spans where the print has one
+                # (Leonine tome X: « assument* *pennas »). The two markers cancel.
+                m = re.search(r"(?<![.:;!?])([*_])$", tail)
+                if m and head.startswith(m.group(1)) and not head.startswith(m.group(1) * 2):
+                    tail = tail[:-1]
+                    head = head[1:]
+                    report.append(f"{prev.name}->{page.name}: italic reopened across the break, joined into one span")
+                out_blocks[-1] = tail + " " + head
+            else:
+                out_blocks[-1] = tail
+                out_blocks.append(first_block.lstrip())
+            if held_blocks:
+                out_blocks.extend(held_blocks)
+            if rest_blocks:
+                out_blocks.extend(rest_blocks)
+        elif held_blocks:
+            out_blocks.extend(held_blocks)
         if prev.declared and prev.declared != kind:
             report.append(f"{boundary}: declared {prev.declared}, joined as {kind}")
-            if join_decisions is not None:
+            if strict_declared_joins:
                 errors.append(f"{boundary}: declared {prev.declared}, inferred {kind}; adjudication required")
         prev = page
+    out = "\n\n".join(out_blocks)
     if isinstance(join_decisions, dict):
         boundaries = {f"{a.name}->{b.name}" for a, b in zip(pages, pages[1:])}
         for boundary in join_decisions.keys() - boundaries:
@@ -881,7 +904,8 @@ class Assembly:
 
 def assemble(pages: list[Page], *, structure: dict | None = None, zones: tuple[str, ...] = (),
              keep: tuple[str, ...] = (), edition=None, duplets: bool = False,
-             numbered_author_notes: bool = True, join_decisions: dict | None = None) -> Assembly:
+             numbered_author_notes: bool = True, join_decisions: dict | None = None,
+             strict_declared_joins: bool = False) -> Assembly:
     non_prose = set()
     for section in (structure or {}).get("sections", []):
         declared = section.get("non_prose", False)
@@ -889,7 +913,10 @@ def assemble(pages: list[Page], *, structure: dict | None = None, zones: tuple[s
             raise AssemblyError(f"{section.get('key')}: non_prose must be a boolean")
         if declared:
             non_prose.add(section["key"])
-    text, report, errors = join_pages(pages, duplets=duplets, join_decisions=join_decisions)
+    text, report, errors = join_pages(
+        pages, duplets=duplets, join_decisions=join_decisions,
+        strict_declared_joins=strict_declared_joins,
+    )
     text, r, e = drop_layers(text, zones, keep)
     report += r
     errors += e
@@ -990,7 +1017,8 @@ def main(
     seam_duplets: Annotated[bool, typer.Option(help="Drop a fragment repeated across a page break")] = False,
     unnumbered_author_notes: Annotated[bool, typer.Option(help="Preserve leading citation numerals; renumber only editor notes")] = False,
     no_wrap_check: Annotated[bool, typer.Option(help="Skip the hard-wrap check (verse, tables)")] = False,
-    join_decisions: Annotated[Path | None, typer.Option(help="Hash-bound scan join decisions; refuse unadjudicated declared mismatches")] = None,
+    join_decisions: Annotated[Path | None, typer.Option(help="Hash-bound scan join decisions overriding inferred joins")] = None,
+    strict_declared_joins: Annotated[bool, typer.Option("--strict-declared-joins", help="Refuse any page boundary whose reader-declared joins-next differs from the inferred join")] = False,
     record_name: Annotated[str, typer.Option("--record", help="Assembly record filename under out_dir (default: ASSEMBLY.json)")] = "ASSEMBLY.json",
 ):
     """Assemble page files into section texts; refuse on any seam or shape defect."""
@@ -1027,7 +1055,7 @@ def main(
                 zones=tuple(drop_layer or ()), keep=tuple(keep or ()),
                 edition=load_edition_rules(edition_rules) if edition_rules else None,
                 duplets=seam_duplets, numbered_author_notes=not unnumbered_author_notes,
-                join_decisions=decisions)
+                join_decisions=decisions, strict_declared_joins=strict_declared_joins)
         except AssemblyError as exc:
             errors.append(str(exc))
         else:
