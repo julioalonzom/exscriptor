@@ -20,8 +20,8 @@ the last word.
 
 ## The key
 
-A magister creates an agent key at
-https://veteranovis.org/admin/agent-submissions ("Agent tools"). Keep
+Any Scriptor or Magister creates an agent key under Agent keys at
+https://veteranovis.org/me/account#agent-keys. Keep
 it (it begins `stci_`) in `SCHOLA_IMPORT_TOKEN`, with
 `SCHOLA_API_URL=https://api.scholathomistica.com`. It goes only into the
 `Authorization` header to that origin: never printed, logged, committed or
@@ -45,7 +45,7 @@ is a `403`): switch to the current key rather than retrying.
 | attach or replace a live work's page scans | `attach_facsimile` |
 | change anything that exists: correct text, insert front matter, move, retype, retitle, loci, relations, work fields | `edit` |
 
-Any magister's key stages any mode. `append_texts` cannot replace a
+Any staging key stages any mode. `append_texts` cannot replace a
 language, and a titles-only append is refused for having no texts: a
 correction to live text is an `edit`. Each operation is guarded as
 `../reference/api.md`, "Work modes", says (`put_text` by the current
