@@ -22,11 +22,15 @@ says how each rule is applied with exscriptor.
 | `translation` | translate, with the translator as the Latin's second reader |
 | `paragraph-alignment` | read source and translation in pairs; required for any batch with a translation |
 | `corpus-import` | build, preflight and stage the batch with your own key |
+| `editorial-review` | review a pending batch or correction and stage a recommendation or fix for the Custos |
 
 A whole job runs them in that order: reconnaissance → scan-transcription →
 transcription-qa (QA-1) → translation → transcription-qa (QA-2) →
 paragraph-alignment → corpus-import. A translation of a work already live
 starts at `translation`.
+
+`editorial-review` is not a step of a job: it reviews someone else's
+pending batch or correction for the Custos.
 
 `writing-for-agents` is for whoever edits these skills, not for a job
 ("Improving the skills").
