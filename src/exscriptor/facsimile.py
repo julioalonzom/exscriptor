@@ -37,6 +37,8 @@ import unicodedata
 import typer
 from typing_extensions import Annotated
 
+from exscriptor import cache
+
 PROBE = 60
 # the print's margin rubric can sit in the section's text inside the leaf's first
 # line, so the long probe crosses it and finds nothing; the short one still finds the leaf
@@ -454,15 +456,22 @@ def validate_rows(work: dict, *, language: str | None = None,
     return errors
 
 
-def audit(manifest: dict, work_dir: Path, language: str = "la") -> list[dict]:
+def audit(manifest: dict, work_dir: Path, language: str = "la", *,
+          store: cache.Store | None = None, use_cache: bool = True) -> list[dict]:
     """One record per checked row: the row, where its leaf opens, and a
     finding when the two differ (``found`` None: the leaf is not in the section)."""
     pages = work_dir / "edition"
     out = []
     if not pages.is_dir():
         return out
+    own_store = store is None
+    if own_store:
+        store = cache.Store(work_dir / "tmp" / "facsimile-cache.json", enabled=use_cache)
+    live_keys: set[str] = set()
+    leaf_cache: dict[Path, tuple[str, str]] = {}
     for w in manifest.get("works") or []:
         texts = _source_texts(w, language)
+        text_shas: dict[str, str] = {}
         norms: dict[str, tuple[str, list[int]]] = {}
         for r in w.get("facsimile") or []:
             off = r.get("text_offset")
@@ -470,10 +479,24 @@ def audit(manifest: dict, work_dir: Path, language: str = "la") -> list[dict]:
             path = str(r.get("section_path") or "")
             if off is None or not page.exists() or path not in texts:
                 continue
-            sn = norms.get(path)
-            if sn is None:
-                sn = norms[path] = _norm(texts[path])
-            found = locate(texts[path], page.read_text(encoding="utf-8"), off, _section_norm=sn)
+            tsha = text_shas.get(path)
+            if tsha is None:
+                tsha = text_shas[path] = cache.hash_str(texts[path])
+            lc = leaf_cache.get(page)
+            if lc is None:
+                pt = page.read_text(encoding="utf-8")
+                lc = leaf_cache[page] = (pt, cache.hash_str(pt))
+            page_text, lsha = lc
+            ckey = f"{tsha}:{lsha}:{off}"
+            live_keys.add(ckey)
+            if store.has("locate", ckey):
+                found = store.get("locate", ckey)
+            else:
+                sn = norms.get(path)
+                if sn is None:
+                    sn = norms[path] = _norm(texts[path])
+                found = locate(texts[path], page_text, off, _section_norm=sn)
+                store.set("locate", ckey, found)
             if off == 0 and found != 0:
                 continue                    # section begins lower on this leaf
             if found == off:
@@ -482,11 +505,15 @@ def audit(manifest: dict, work_dir: Path, language: str = "la") -> list[dict]:
             out.append({"row": r, "found": found,
                         "finding": f"{where}: offset {off}, the leaf opens at {found}" if found is not None
                         else f"{where}: the leaf's opening is not in this section's text"})
+    if own_store:
+        store.prune("locate", live_keys)
+        store.save()
     return out
 
 
-def gate(manifest: dict, work_dir: Path, language: str = "la") -> list[str]:
-    return [a["finding"] for a in audit(manifest, work_dir, language)]
+def gate(manifest: dict, work_dir: Path, language: str = "la", *,
+         store: cache.Store | None = None, use_cache: bool = True) -> list[str]:
+    return [a["finding"] for a in audit(manifest, work_dir, language, store=store, use_cache=use_cache)]
 
 
 def leaf_window(ocr: dict, first: int | None, last: int | None) -> dict:
@@ -501,11 +528,12 @@ def leaf_window(ocr: dict, first: int | None, last: int | None) -> dict:
     return keep
 
 
-def fix(manifest: dict, work_dir: Path, language: str = "la") -> dict:
+def fix(manifest: dict, work_dir: Path, language: str = "la", *, use_cache: bool = True) -> dict:
     """Rewrite ``<work>/facsimile-manifest.json`` from the audit."""
     path = work_dir / "facsimile-manifest.json"
     rows = json.loads(path.read_text(encoding="utf-8"))
-    found = audit(manifest, work_dir, language)
+    store = cache.Store(work_dir / "tmp" / "facsimile-cache.json", enabled=use_cache)
+    found = audit(manifest, work_dir, language, store=store, use_cache=use_cache)
     key = lambda r: (r["filename"], r["section_path"])
     by_key = {key(a["row"]): a for a in found}
     filed = {}
@@ -525,7 +553,8 @@ def fix(manifest: dict, work_dir: Path, language: str = "la") -> dict:
         else:
             open_.append(a["finding"])
             kept.append(r)
-    reseated = _reseat_early(manifest, work_dir, language, kept, filed)
+    reseated = _reseat_early(manifest, work_dir, language, kept, filed, store=store)
+    store.save()
     dropped += [r for r in reseated if not r.get("added")]
     for p in {d["section_path"] for d in dropped}:
         for i, r in enumerate(x for x in kept if x["section_path"] == p):
@@ -538,7 +567,8 @@ def fix(manifest: dict, work_dir: Path, language: str = "la") -> dict:
     return report
 
 
-def _reseat_early(manifest: dict, work_dir: Path, language: str, kept: list[dict], filed: dict) -> list[dict]:
+def _reseat_early(manifest: dict, work_dir: Path, language: str, kept: list[dict], filed: dict,
+                  *, store: cache.Store | None = None) -> list[dict]:
     """Drop, from ``kept``, a section's first row whose leaf does not carry its
     opening when the next leaf does and the first leaf is filed elsewhere too.
     A section whose first row is past its opening gets a row on the leaf before,
@@ -547,13 +577,31 @@ def _reseat_early(manifest: dict, work_dir: Path, language: str, kept: list[dict
     pages, out = work_dir / "edition", []
     page = lambda r: pages / (Path(r["filename"]).stem + ".md")
     leaves = sorted({r["filename"] for r in kept})
+    leaf_cache: dict[Path, tuple[str, str]] = {}
+
+    def _check_opens(text: str, tsha: str, p: Path) -> bool:
+        lc = leaf_cache.get(p)
+        if lc is None:
+            pt = p.read_text(encoding="utf-8")
+            lc = leaf_cache[p] = (pt, cache.hash_str(pt))
+        pt, lsha = lc
+        if store is not None:
+            ck = f"{tsha}:{lsha}"
+            if store.has("opens_on", ck):
+                return bool(store.get("opens_on", ck))
+            val = opens_on(text, pt)
+            store.set("opens_on", ck, val)
+            return val
+        return opens_on(text, pt)
+
     for w in manifest.get("works") or []:
         for path, text in _source_texts(w, language).items():
             rs = sorted((r for r in kept if r["section_path"] == path), key=lambda r: r.get("sequence") or 0)
             i = leaves.index(rs[0]["filename"]) if rs else 0
             if rs and (rs[0].get("text_offset") or 0) > 0 and i > 0:
                 prev = next(r for r in kept if r["filename"] == leaves[i - 1])
-                if page(prev).exists() and opens_on(text, page(prev).read_text(encoding="utf-8")):
+                p_prev = page(prev)
+                if p_prev.exists() and _check_opens(text, cache.hash_str(text), p_prev):
                     kept.insert(kept.index(prev) + 1, {**prev, "section_path": path, "sequence": 0, "text_offset": 0})
                     for n, r in enumerate(rs, 1):
                         r["sequence"] = n
@@ -562,10 +610,11 @@ def _reseat_early(manifest: dict, work_dir: Path, language: str, kept: list[dict
                 continue
             if len(rs) < 2 or rs[0].get("text_offset") != 0 or filed[rs[0]["filename"]] < 2:
                 continue
-            if not (page(rs[0]).exists() and page(rs[1]).exists()):
+            p0, p1 = page(rs[0]), page(rs[1])
+            if not (p0.exists() and p1.exists()):
                 continue
-            if not opens_on(text, page(rs[0]).read_text(encoding="utf-8")) \
-                    and opens_on(text, page(rs[1]).read_text(encoding="utf-8")):
+            tsha = cache.hash_str(text)
+            if not _check_opens(text, tsha, p0) and _check_opens(text, tsha, p1):
                 kept.remove(rs[0])
                 rs[1]["text_offset"] = 0
                 filed[rs[0]["filename"]] -= 1
@@ -585,6 +634,7 @@ def main(
     align_ocr: Annotated[Path | None, typer.Option("--align", help="Leaf OCR JSON from exscriptor.shared ocr; writes <work>/facsimile-manifest.json")] = None,
     page_offset: Annotated[int | None, typer.Option("--page-offset", help="file_number - printed_page_number (used with --align)")] = None,
     out: Annotated[Path | None, typer.Option("--out", help="Output path for --align (default <work>/facsimile-manifest.json)")] = None,
+    no_cache: Annotated[bool, typer.Option("--no-cache", help="Ignore and do not write <work>/tmp/facsimile-cache.json")] = False,
 ):
     """Check, fix, or align facsimile entries against page files or leaf OCR."""
     from exscriptor.preflight import blank_leaves, default_work_dir
@@ -608,14 +658,14 @@ def main(
                 print(f"  {u['filename']} ({u['words']} words): {u['sample']}")
         raise typer.Exit(0)
     if do_fix:
-        rep = fix(m, wd, language)
+        rep = fix(m, wd, language, use_cache=not no_cache)
         print(f"moved {len(rep['moved'])}, dropped {len(rep['dropped_misfiled'])} misfiled, "
               f"unresolved {len(rep['unresolved'])} -> {wd / 'facsimile-manifest.json'}")
         for f in rep["unresolved"]:
             print("  " + f)
         print("next: rebuild the manifest, then python3 -m exscriptor.preflight")
         raise typer.Exit(1 if rep["unresolved"] else 0)
-    found = gate(m, wd, language)
+    found = gate(m, wd, language, use_cache=not no_cache)
     for f in found[:20]:
         print("  " + f)
     print(f"{len(found)} offset finding(s)" + (" (fix: --fix, rebuild, preflight)" if found else ""))

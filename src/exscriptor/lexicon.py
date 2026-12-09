@@ -56,9 +56,13 @@ DOMINANCE = 20
 
 
 def tokens(text: str) -> list[str]:
-    text = COMMENT_RE.sub(" ", text)
-    text = LINK_TARGET_RE.sub("]]", text)
-    return [w for w in WORD_RE.findall(unicodedata.normalize("NFC", text)) if _is_word(w)]
+    if "<!--" in text:
+        text = COMMENT_RE.sub(" ", text)
+    if "|" in text and "]]" in text:
+        text = LINK_TARGET_RE.sub("]]", text)
+    if not text.isascii():
+        text = unicodedata.normalize("NFC", text)
+    return [w for w in WORD_RE.findall(text) if w.isascii() or _is_word(w)]
 
 
 def _is_word(w: str) -> bool:
@@ -69,7 +73,7 @@ def _is_word(w: str) -> bool:
     ``lege¹``, ``implicata¹``, ``potest⁴`` as vocabulary (477 such entries in one
     corpus lexicon). A form that is not letters is not a word.
     """
-    return bool(w) and all(unicodedata.category(c).startswith("L") for c in w)
+    return bool(w) and (w.isascii() and w.isalpha() or all(unicodedata.category(c).startswith("L") for c in w))
 
 
 def suspect(form: str) -> str | None:
@@ -157,11 +161,13 @@ def read_texts(patterns: list[str], exclude: list[str] | None = None,
 def build(texts: list[str]) -> Counter:
     """Lower-cased form frequencies; texts are de-duplicated (manifest
     versions repeat the same section), print forms are never vocabulary."""
-    forms: Counter = Counter()
+    raw: Counter = Counter()
     for text in dict.fromkeys(texts):
-        for t in tokens(text):
-            if not is_print_form(t):
-                forms[t.lower()] += 1
+        raw.update(tokens(text))
+    forms: Counter = Counter()
+    for t, n in raw.items():
+        if not is_print_form(t):
+            forms[t.lower()] += n
     return forms
 
 
@@ -302,13 +308,16 @@ def judged(path: Path) -> tuple[set[str], dict[str, str], set[str]]:
 def unknown(texts: list[str], vocab: Counter, accepted=frozenset(), known=frozenset(),
             min_len: int = UNKNOWN_MIN_LEN) -> Counter:
     """Forms no verdict, no source pair and no paradigm vouches for. Editor's notes are English and skipped."""
-    out: Counter = Counter()
+    raw: Counter = Counter()
     for text in texts:
-        for t in tokens(EDITOR_NOTE_RE.sub(" ", text)):
-            low = t.lower()
-            if len(low) < min_len or has_mark(t) or vocab.get(low) or low in accepted or fold(low) in known:
-                continue
-            out[low] += 1
+        cleaned = EDITOR_NOTE_RE.sub(" ", text) if "[" in text else text
+        raw.update(tokens(cleaned))
+    out: Counter = Counter()
+    for t, n in raw.items():
+        low = t.lower()
+        if len(low) < min_len or has_mark(t) or vocab.get(low) or low in accepted or fold(low) in known:
+            continue
+        out[low] += n
     return out
 
 
@@ -337,35 +346,71 @@ def oov(texts: list[str], lexicon: Counter, min_len: int = 4,
         min_count: int = 1) -> Counter:
     """Forms not in the lexicon (counted at least ``min_count`` times there).
     Tokens carrying an abbreviation mark are left to the orthography screen."""
-    out: Counter = Counter()
+    raw: Counter = Counter()
     for text in texts:
-        for t in tokens(text):
-            low = t.lower()
-            if len(low) < min_len or has_mark(t):
-                continue
-            if lexicon.get(low, 0) < min_count:
-                out[low] += 1
+        raw.update(tokens(text))
+    out: Counter = Counter()
+    for t, n in raw.items():
+        low = t.lower()
+        if len(low) < min_len or has_mark(t):
+            continue
+        if lexicon.get(low, 0) < min_count:
+            out[low] += n
     return out
 
 
 NEAR_MIN_LEN, NEAR_NEIGHBOR = 5, 200
 LETTERS = "abcdefghijklmnopqrstuvwxyz"
+_LETTERS_SET = frozenset(LETTERS)
 
 
 def near_misses(found: Counter, lex: Counter) -> list[tuple[str, str]]:
     """OOV forms seen once that are one edit from a form the corpus has often: likely
     misreadings (Hurtado 1624: neguit/nequit, secudum/secundum, vocesq/voces). Most
     of the batch's hapaxes are names and rare forms; these are mostly misreads."""
+    candidates = [w for w, n in sorted(found.items()) if n <= 1 and len(w) >= NEAR_MIN_LEN]
+    if not candidates:
+        return []
+    high = {k: v for k, v in lex.items() if v >= NEAR_NEIGHBOR}
+    if not high:
+        return []
+    # Exact symmetric-delete / 1-wildcard index over frequent corpus words:
+    # covers all insertions into w (ins_idx) and substitutions at position i (sub_idx)
+    # in O(|high|*L + |OOV|*L) instead of O(|OOV|*52*L), with identical max tie-breaking.
+    ins_idx: dict[str, tuple[int, str]] = {}
+    sub_idx: dict[tuple[int, str], tuple[int, str]] = {}
+    for h, cnt in high.items():
+        pair = (cnt, h)
+        for i, ch in enumerate(h):
+            if ch not in _LETTERS_SET:
+                continue
+            d = h[:i] + h[i + 1:]
+            prev = ins_idx.get(d)
+            if prev is None or pair > prev:
+                ins_idx[d] = pair
+            sk = (i, d)
+            sprev = sub_idx.get(sk)
+            if sprev is None or pair > sprev:
+                sub_idx[sk] = pair
     out = []
-    for w, n in sorted(found.items()):
-        if n > 1 or len(w) < NEAR_MIN_LEN:
-            continue
-        splits = [(w[:i], w[i:]) for i in range(len(w) + 1)]
-        edits = {a + b[1:] for a, b in splits if b} | {a + b[1] + b[0] + b[2:] for a, b in splits if len(b) > 1} \
-            | {a + c + b[1:] for a, b in splits if b for c in LETTERS} | {a + c + b for a, b in splits for c in LETTERS}
-        near = max(((lex.get(e, 0), e) for e in edits), default=(0, ""))
-        if near[0] >= NEAR_NEIGHBOR:
-            out.append((w, near[1]))
+    for w in candidates:
+        best = ins_idx.get(w) or (0, "")
+        lw = len(w)
+        for i in range(lw):
+            d = w[:i] + w[i + 1:]
+            cnt = high.get(d, 0)
+            if cnt and (cnt, d) > best:
+                best = (cnt, d)
+            sub_hit = sub_idx.get((i, d))
+            if sub_hit is not None and sub_hit > best:
+                best = sub_hit
+        for i in range(lw - 1):
+            t = w[:i] + w[i + 1] + w[i] + w[i + 2:]
+            cnt = high.get(t, 0)
+            if cnt and (cnt, t) > best:
+                best = (cnt, t)
+        if best[0] >= NEAR_NEIGHBOR:
+            out.append((w, best[1]))
     return out
 
 

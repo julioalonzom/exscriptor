@@ -34,36 +34,55 @@ NOTE_CUT = re.compile(r"[^\W\d_]-\]")
 COMMENT_KEYS = ("notes", "opens", "formatting", "catchword", "folio", "chapter", "seam")
 
 
+_NOTE_OPEN_SCAN = re.compile(r"\\.|(\^\[)")
+_NOTE_INNER_SCAN = re.compile(r"\\.|(\^\[)|(\[)|(\])")
+
+
 def note_defects(s: str) -> list[tuple[str, int]]:
     """Inline notes the platform refuses: unclosed, doubled (« ^[^[ ») or with
     a note nested inside (an editor's note on a footnote goes at its end, in
     plain brackets: « ^[1. … [Editor's note: …]] »), or opened with a space
     (« ^ [ » renders as a literal caret and bracket, not a note: Alvarez PDF215)."""
+    if "^" not in s:
+        return []
     out = [("spaced ('^ [' must be '^[')", m.start())
            for m in re.finditer(r"(?<!\\)\^[ \t]+\[", s)]
-    i = 0
-    while i < len(s):
-        if s[i] == "\\":
-            i += 2
+    if "^[" not in s:
+        return out
+    pos = 0
+    n = len(s)
+    while pos < n:
+        m = _NOTE_OPEN_SCAN.search(s, pos)
+        if m is None:
+            break
+        if m.group(1) is None:
+            pos = m.end()
             continue
-        if not s.startswith("^[", i):
-            i += 1
-            continue
+        i = m.start()
         depth, j, inner = 1, i + 2, []
-        while j < len(s) and depth:
-            if s[j] == "\\":
-                j += 2
-                continue
-            if s.startswith("^[", j):
-                inner.append(j)
-            depth += {"[": 1, "]": -1}.get(s[j], 0)
-            j += 1
+        while j < n and depth:
+            im = _NOTE_INNER_SCAN.search(s, j)
+            if im is None:
+                j = n
+                break
+            if im.group(1) is not None:
+                inner.append(im.start())
+                depth += 1
+                j = im.end()
+            elif im.group(2) is not None:
+                depth += 1
+                j = im.end()
+            elif im.group(3) is not None:
+                depth -= 1
+                j = im.end()
+            else:
+                j = im.end()
         if depth:
             out.append(("unclosed", i))
-            i += 2
+            pos = i + 2
             continue
         out += [("doubled" if k == i + 2 else "nested", k) for k in inner]
-        i = j
+        pos = j
     return out
 
 
