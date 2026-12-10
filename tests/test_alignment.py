@@ -236,3 +236,40 @@ def test_screen_flags_a_pair_whose_citation_changed():
     rep = al.screen(al.pairs_by_section(manifest(la=la, en=en), "la", "en"), seed=1)
     flag = next(f for f in rep["q1"]["flags"] if f["index"] == 9)
     assert "citation" in flag["kinds"] and flag["lost"] == [25] and flag["added"] == [24]
+
+
+def test_link_markup_is_not_a_text_change():
+    # scripture links add `[[display|target]]` and nothing else: the pair is
+    # the same reading, so its hashes and its dispositions must survive
+    la = "Prima sententia satis longa est.\n\nSecunda sententia satis longa est."
+    la_linked = ("Prima sententia satis longa est.\n\n"
+                 "Secunda sententia, ut dicitur [[Rom. 5, 12|epistula-ad-romanos:5:12]], longa est.")
+    en = "The first sentence is long enough.\n\nThe second sentence is long enough."
+    assert al.sha(la_linked) != al.sha(la)  # words differ here, so of course
+    plain_la = ("Prima sententia satis longa est.\n\n"
+                "Secunda sententia, ut dicitur Rom. 5, 12, longa est.")
+    assert al.sha(la_linked) == al.sha(plain_la)
+    assert al.pair_hash(la_linked, en) == al.pair_hash(plain_la, en)
+    # a printed bracket around a citation stays in the display
+    assert al.link_display("[[[Rom. 4]|epistula-ad-romanos:caput.4]]") == "[Rom. 4]"
+
+
+def test_a_link_only_edit_keeps_the_reading_of_a_pair():
+    import copy
+    la = ("Prima sententia satis longa est.\n\n"
+          "Secunda sententia, ut dicitur Rom. 5, 12, satis longa est.")
+    linked_la = ("Prima sententia satis longa est.\n\n"
+                 "Secunda sententia, ut dicitur [[Rom. 5, 12|epistula-ad-romanos:5:12]], "
+                 "satis longa est.")
+    en = "The first sentence is long enough.\n\nThe second sentence is long enough."
+    pairs = al.pairs_by_section(manifest(la=la, en=en), "la", "en")
+    first = al.screen(pairs, seed=3)
+    for f in first["q1"]["flags"]:
+        f["disposition"] = {"verdict": "aligned",
+                            "note": f"block {f['index']}: same argument and the same boundary"}
+    again = al.screen(al.pairs_by_section(manifest(la=linked_la, en=en), "la", "en"),
+                      seed=3, previous=copy.deepcopy(first))
+    assert all(f["disposition"] for f in again["q1"]["flags"])
+    # and the gate accepts the linked text against the unlinked report
+    pairs_linked = al.pairs_by_section(manifest(la=linked_la, en=en), "la", "en")
+    assert al.check(pairs_linked, {"sections": first}) == []
