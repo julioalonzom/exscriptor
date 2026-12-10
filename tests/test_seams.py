@@ -284,3 +284,19 @@ def test_et_cetera_ends_a_quotation_without_a_full_stop():
     assert not [x for x in v("Sacrificium Deo spiritus, et cetera") if x[1] == "TAIL-TERMINAL"]
     assert not [x for x in v("*Sacrificium Deo spiritus, et caetera*") if x[1] == "TAIL-TERMINAL"]
     assert [x for x in v("Sacrificium Deo spiritus, et cetera dicit") if x[1] == "TAIL-TERMINAL"]
+
+
+def test_a_citation_link_closing_a_note_is_not_a_seam():
+    # scripture links are `<display|target>` inside the text; the target is
+    # apparatus, so the block still ends where the note ends (Bernard, live
+    # text, scripture-links batch 2026-12-10)
+    linked = ("*Non quod sufficientes simus cogitare aliquid a nobis, sed sufficientia "
+              "nostra ex Deo est*.^[[II Cor. III, 5.]|epistula-ii-ad-corinthios:3:5]]")
+    assert [v for v in seams.seam_violations(linked) if v[1] == "TAIL-TERMINAL"] == []
+    assert seams.note_violations(linked) == []
+
+
+def test_a_bracketed_citation_link_reads_as_its_display():
+    # a printed bracket joins the link: [[[Rom. 4]|epistula-ad-romanos:caput.4]]
+    linked = "Patet ex eo quod dicit Apostolus.^[[[Rom. 4]|epistula-ad-romanos:caput.4]]"
+    assert seams.note_violations(linked) == []

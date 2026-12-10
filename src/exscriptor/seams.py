@@ -49,6 +49,40 @@ from typing_extensions import Annotated
 # A sentence may end inside emphasis or a quotation: `…Anno Domini 1585.*`.
 _TERMINAL = re.compile(r"[.!?…][\s'\"”’»)\]*_]*$")
 _FN = re.compile(r"\^\[[^\]]*\]\s*$")
+# A citation's target (« [[Rom. 5, 12|epistula-ad-romanos:5:12]] ») is apparatus,
+# not text: the reader shows the display only, and every seam rule must read the
+# block as the reader does.
+def _link_display(text: str) -> str:
+    out, cursor = [], 0
+    while True:
+        opening = text.find("[[", cursor)
+        closing = text.find("]]", opening + 2) if opening >= 0 else -1
+        if opening < 0 or closing < 0:
+            out.append(text[cursor:])
+            return "".join(out)
+        inner = text[opening + 2:closing]
+        out.append(text[cursor:opening])
+        out.append(inner.split("|", 1)[0] if "[[" not in inner else text[opening:closing + 2])
+        cursor = closing + 2
+
+
+def _strip_trailing_note(text: str) -> str:
+    """The block without a trailing inline note, honouring brackets inside it
+    (« …est*.^[II Cor. III, 5.] »); the older regex stopped at the first «]»."""
+    stripped = text.rstrip()
+    if not stripped.endswith("]"):
+        return stripped
+    depth = 0
+    for i in range(len(stripped) - 1, -1, -1):
+        if stripped[i] == "]":
+            depth += 1
+        elif stripped[i] == "[":
+            depth -= 1
+            if depth == 0:
+                if i > 0 and stripped[i - 1] == "^":
+                    return stripped[:i - 1].rstrip()
+                return stripped
+    return stripped
 # A footnote *definition* block (`[^4]:	*I. Cor.* 14, 38; vgl. …`) is the
 # print's apparatus, not prose: its body legitimately opens with a lower-case
 # lemma, a Greek term or a bare citation, and it takes no part in the
@@ -162,7 +196,7 @@ def _first_letter(s: str) -> str:
 
 
 def _nterm(b: str) -> bool:
-    strip = (_FN.sub("", b).strip() or b)
+    strip = (_strip_trailing_note(b).strip() or b)
     strip = re.sub(r"\s*[—–]\s*$", "", strip)
     # Latin abbreviations are not sentence terminals (e. g. / i. e. / v. g.
     # / sc. / scil. / etc.) — a block ending in one is mid-sentence. The
@@ -188,7 +222,7 @@ def _closes_on_etc(block: str, nxt: str | None) -> bool:
     """A paragraph that ends 'ergo etc.' and is followed by a block starting
     with a capital is complete: the author broke the paragraph there. A page
     seam cut mid-sentence continues in lower case, which stays flagged."""
-    if not nxt or not _ends_on_etc(_FN.sub("", block).strip() or block):
+    if not nxt or not _ends_on_etc(_strip_trailing_note(block).strip() or block):
         return False
     first = _first_letter(nxt)
     return bool(first) and first.isupper()
@@ -252,6 +286,7 @@ def note_violations(text: str):
     leaving the first half ending mid-sentence. Only closed notes are
     examined; unclosed ones belong to the expand layer.
     Returns [(block_index, "NOTE-END", snippet)]."""
+    text = _link_display(text)
     out = []
     blocks = [x.strip() for x in text.split("\n\n") if x.strip()]
     for i, b in enumerate(blocks):
@@ -292,6 +327,8 @@ _BLOCKQUOTE = re.compile(r"^\s*>")
 
 
 def seam_violations(text: str, *, has_children: bool = False, language: str = ""):
+    text = _link_display(text)
+    text = _link_display(text)
     blocks = [x.strip() for x in text.split("\n\n")
               if x.strip() and not x.strip().startswith("^[")]
     greek = language.startswith("grc")
@@ -314,7 +351,7 @@ def seam_violations(text: str, *, has_children: bool = False, language: str = ""
             if _markdown_table(nxt):
                 out.append((i, "PAIR-SEAM", f"{b[-40:]} || table"))
                 continue
-            if nxt and not _heading(nxt) and _HANGING.search(_FN.sub("", b).strip() or b):
+            if nxt and not _heading(nxt) and _HANGING.search(_strip_trailing_note(b).strip() or b):
                 out.append((i, "PAIR-SEAM", f"{b[-40:]} || {nxt[:40]}"))
                 continue
             if nxt and nfl and nfl.islower() and not greek and not _ELLIPSIS.match(nxt) \
@@ -327,7 +364,7 @@ def seam_violations(text: str, *, has_children: bool = False, language: str = ""
     if blocks:
         last = blocks[-1]
         if not _LIST.match(last) and not _heading(last) and not _markdown_table(last):
-            strip = _FN.sub("", last).strip() or last
+            strip = _strip_trailing_note(last).strip() or last
             if _nterm(strip):
                 strip = re.sub(r"\s*[—–]\s*$", "", strip)
             if strip.endswith("-"):
@@ -346,6 +383,7 @@ def paragraph_boundary_findings(text: str):
     non-terminal prose-block ending. Findings require correction or an exact,
     reasoned disposition; they are not all automatic defects.
     """
+    text = _link_display(text)
     blocks = [x.strip() for x in text.split("\n\n")
               if x.strip() and not x.strip().startswith("^[")]
     out = []
