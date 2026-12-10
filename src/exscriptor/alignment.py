@@ -151,8 +151,30 @@ def blocks(content: str) -> list[str]:
     return [b.strip() for b in out if b.strip()]
 
 
+def link_display(text: str) -> str:
+    """The text as the reader shows it: a citation's target (« [[Rom. 5,
+    12|epistula-ad-romanos:5:12]] ») is apparatus, not words. A printed
+    bracket around a citation stays in the display."""
+    out, cursor = [], 0
+    while True:
+        opening = text.find("[[", cursor)
+        closing = text.find("]]", opening + 2) if opening >= 0 else -1
+        if opening < 0 or closing < 0:
+            out.append(text[cursor:])
+            return "".join(out)
+        inner = text[opening + 2:closing]
+        out.append(text[cursor:opening])
+        if "[[" in inner:
+            out.append(text[opening:closing + 2])
+        else:
+            out.append(inner.split("|", 1)[0])
+        cursor = closing + 2
+
+
 def sha(text: str) -> str:
-    return hashlib.sha256("\n\n".join(blocks(text)).encode("utf-8")).hexdigest()
+    return hashlib.sha256(
+        "\n\n".join(link_display(block) for block in blocks(text)).encode("utf-8")
+    ).hexdigest()
 
 
 def pairs_by_section(manifest: dict, source: str, target: str,
@@ -287,7 +309,9 @@ def check(pairs: dict[str, tuple[str | None, str]], report: dict) -> list[str]:
 
 
 def pair_hash(source_block: str, target_block: str) -> str:
-    return hashlib.sha256(f"{source_block}\n\x00\n{target_block}".encode("utf-8")).hexdigest()[:10]
+    return hashlib.sha256(
+        f"{link_display(source_block)}\n\x00\n{link_display(target_block)}".encode("utf-8")
+    ).hexdigest()[:10]
 
 
 def pair_key(section: str, index: int, source_block: str, target_block: str) -> str:
