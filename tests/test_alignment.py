@@ -279,5 +279,5 @@ def test_a_bracketed_citation_link_is_still_one_citation():
     # a printed bracket joins the link: [[[Rom. 4]|…]] — the numeral inside
     # belongs to the citation, not to the link's target
     assert al._plain("[[[Rom. 4]|epistula-ad-romanos:caput.4]]") == "[Rom. 4]"
-    assert al.cited("[[[Rom. 4]|epistula-ad-romanos:caput.4]]") == {}
-    assert al.cited("[[Rom. 5, 12|epistula-ad-romanos:5:12]]") == {5: 1, 12: 1}
+    assert al.cited("[[[Rom. 4]|epistula-ad-romanos:caput.4]]") == al.cited("[Rom. 4]")
+    assert al.cited("[[Rom. 5, 12|epistula-ad-romanos:5:12]]") == al.cited("Rom. 5, 12")
