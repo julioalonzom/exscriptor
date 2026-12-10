@@ -86,8 +86,7 @@ def _value(numeral: str) -> int:
 
 def _plain(text: str) -> str:
     """Link targets and note serials (« ^[285. ») are labels, not citations."""
-    text = re.sub(r"\[\[([^|\]]*)\|[^\]]*\]\]", r"\1", text)
-    return re.sub(r"\^\[\d+\.\s*", "^[", text)
+    return re.sub(r"\^\[\d+\.\s*", "^[", link_display(text))
 
 
 def cited(text: str) -> Counter:
