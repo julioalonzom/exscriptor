@@ -273,3 +273,11 @@ def test_a_link_only_edit_keeps_the_reading_of_a_pair():
     # and the gate accepts the linked text against the unlinked report
     pairs_linked = al.pairs_by_section(manifest(la=linked_la, en=en), "la", "en")
     assert al.check(pairs_linked, {"sections": first}) == []
+
+
+def test_a_bracketed_citation_link_is_still_one_citation():
+    # a printed bracket joins the link: [[[Rom. 4]|…]] — the numeral inside
+    # belongs to the citation, not to the link's target
+    assert al._plain("[[[Rom. 4]|epistula-ad-romanos:caput.4]]") == "[Rom. 4]"
+    assert al.cited("[[[Rom. 4]|epistula-ad-romanos:caput.4]]") == al.cited("[Rom. 4]")
+    assert al.cited("[[Rom. 5, 12|epistula-ad-romanos:5:12]]") == al.cited("Rom. 5, 12")
