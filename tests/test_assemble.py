@@ -18,6 +18,9 @@ def test_join_kinds():
     assert asm.join_kind("τὰ παρ-", "αγόμενα, καὶ") == "hyphen"
     assert asm.join_kind("et modo tetigimus,", "Proprium est materiae.") == "space"
     assert asm.join_kind("Finis est.", "sed contra.") == "space"
+    # the print's 'etc.' closed the paragraph; its expansion 'et cetera' still does
+    assert asm.join_kind("ergo, et cetera", "ARTICULUS IV.") == "para"
+    assert asm.join_kind("ergo, et cetera", "sed contra.") == "space"
     assert asm.join_kind("Finis est.", "Sed contra.") == "para"
     assert asm.join_kind("cum praecisione", "**QUAESTIO II.**") == "para"
     assert asm.join_kind("ut dicitur^[3. Arist.]", "Sed contra.") == "space"
