@@ -116,7 +116,7 @@ from pathlib import Path
 import typer
 from typing_extensions import Annotated
 
-from exscriptor import alignment, build, cache, facsimile, gloss, greek_screen, house, ledger, lexicon, release, scripture, seams, spotcheck, text_screen, validate, work_series
+from exscriptor import alignment, build, cache, facsimile, gloss, greek_screen, house, layer_zones, ledger, lexicon, release, scripture, seams, spotcheck, text_screen, validate, work_series
 from exscriptor.expand import DROP_CAP_SMALL
 from exscriptor.check_markers import NOTE_CUT, note_defects
 from exscriptor.orthography_screen import drop_editorial_notes, failing, manifest_units, read_allow_file, screen_text
@@ -1631,7 +1631,10 @@ def site_readings(paths) -> dict[str, list[tuple[str, str]]]:
         for r in _reading_rows(path):
             line = r.get("printed_line") or ""
             tokens = re.findall(r"[^\s]+", line)
-            if (r.get("found") and r.get("edition") and r.get("word")
+            # ``model`` is the API's own answer field: a readings.jsonl typed into tmp/ is no reader
+            # (Correctorium, 2026-12-11); any other reader records through `shared record-reads`.
+            # ponytail: a typed file can imitate the field; the hash-bound durable record is the route that cannot be typed blind
+            if (r.get("found") and r.get("edition") and r.get("word") and r.get("model")
                     and str(r.get("confidence") or "").lower() != "low"
                     and any(reads_as(token, r["word"]) for token in tokens)):
                 out.setdefault(_plain(r["edition"]), []).append((r.get("reader") or str(path), r["word"]))
@@ -2109,7 +2112,8 @@ def gate_long_s_swap(work_dir: Path, lex: dict | None, rows: list[dict] = (), *,
 
 
 def gate_unknown(manifest, vocab, judged: tuple, own: dict, *,
-                 store: cache.Store | None = None, lex_sha: str = "", known_sha: str = "") -> list[str]:
+                 store: cache.Store | None = None, lex_sha: str = "", known_sha: str = "",
+                 backed=None) -> list[str]:
     """Every Latin word in the batch is vouched for: by the corpus (``SCREEN_SPREAD`` units), by a
     paradigm (the lexicon's ``--known`` list), or by a verdict (the corpus's, or the work's own
     ``lexicon-verdicts.tsv``). A form judged a misread fails wherever it appears.
@@ -2146,6 +2150,11 @@ def gate_unknown(manifest, vocab, judged: tuple, own: dict, *,
             if why:
                 out.append(f"{form}: judged {v[0]}, but {why}: read the site on the scan and say so "
                            "('scan: …') in the verdict's note, or fix the page")
+            # the note alone is the judge's word: 1,573 verdicts once said « scan: » with no read behind them
+            elif backed is not None and lexicon.needs_scan(form, (v[0], v[1], ""), vocab, rejected) and not backed(form):
+                out.append(f"{form}: judged {v[0]} on a scan note, but no recorded read gives it and the leaf OCR "
+                           "does not have it: record a blind read of the site (`exscriptor.shared record-reads`, "
+                           "qa-reports/blind-readings.jsonl), or fix the page")
         elif form in rejected:
             out.append(f"{form}: judged a misread in the corpus"
                        + (f" (read {rejected[form]!r})" if rejected[form] else "")
@@ -2155,6 +2164,55 @@ def gate_unknown(manifest, vocab, judged: tuple, own: dict, *,
             out.append(f"{form}: unknown word with no verdict" + (f"; {near!r} is a word (a print confusion?)" if near else "")
                        + ": judge it (`exscriptor.lexicon unknown` lists them) into lexicon-verdicts.tsv")
     return out
+
+
+# an API host, or the import of a provider's SDK: a script that only names a provider in a comment is not a reader
+MODEL_API = re.compile(r"generativelanguage\.googleapis|api\.openai\.com|api\.anthropic\.com|openrouter\.ai|api\.deepinfra|api\.deepseek"
+                       r"|^\s*(?:import|from)\s+(?:openai|anthropic|google\.genai|google\.generativeai|google\s+import\s+genai)", re.I | re.M)
+WRITES = re.compile(r"write_text|write_bytes|open\([^)\n]*[\"'][wa]")
+
+
+def read_from_scans(work_dir: Path, works: list) -> bool:
+    """A new work read from page images answers to a blind spot-check whether or not anyone
+    asked for one: the gate used to pass a work that never ran it (Correctorium, 2026-12-10)."""
+    try:
+        pf = json.loads((work_dir / "work.json").read_text(encoding="utf-8")).get("page_files") or {}
+    except (OSError, ValueError):
+        return False
+    return (bool(pf) and any(w.get("import_mode") not in ("edit", "append_texts") for w in works or [])
+            and any(p.suffix.lower() in (".jpg", ".jpeg", ".png") for p in (work_dir / (pf.get("scans") or "pages")).glob("*.*")))
+
+
+def misplaced_work_fields(work_dir: Path) -> list[str]:
+    """A manifest field written at work.json's top level reaches no manifest: the builder reads
+    ``manifest.work``. Knapwell's ``commentary_on`` relation sat there, every gate passed, and the
+    work went live related to nothing (2026-12-11)."""
+    try:
+        cfg = json.loads((work_dir / "work.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [f"work.json has {k!r} at its top level, where no builder reads it: move it into manifest.work.{k} and build again"
+            for k in ("relations", "canonical_key", "commented_locus", "canonical_locus") if k in cfg]
+
+
+def gate_voices(work_dir: Path, pages: dict[str, str]) -> list[str]:
+    """A work whose page files hold two voices and that drops one declares what tells them apart, and
+    the page files keep to it (``layer_zones.voice_findings``). One dropped zone alone is matter kept
+    out of the edition (an errata list), not a second voice: nothing to declare."""
+    try:
+        cfg = json.loads((work_dir / "work.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    rules = cfg.get("voices")
+    if not cfg.get("page_files") or not (rules or cfg.get("drop_layers")):
+        return []
+    if not rules and len({z for _, z, _ in layer_zones.zoned_lines(pages) if z}) < 2:
+        return []
+    if not rules or not (rules.get("never") or rules.get("order")):
+        return [f"work.json drops a layer ({', '.join(cfg['drop_layers'])}) and declares no voice rules: add "
+                "\"voices\": {\"never\": {zone: [regex of words that voice cannot say]}, \"unit\": regex of the "
+                "line that opens a unit, \"order\": [zones in the order every unit runs]} (reconnaissance)"]
+    return layer_zones.voice_findings(pages, rules)
 
 
 def gate_scripts(work_dir: Path) -> list[str]:
@@ -2170,11 +2228,24 @@ def gate_scripts(work_dir: Path) -> list[str]:
     except (OSError, ValueError):
         return []
     named = {work.get("structure_builder")} | {k for k, v in (work.get("scripts") or {}).items() if str(v).strip()}
-    return [f"{p.name}: a script in the work dir that work.json does not name. A fix the next job also "
-            "needs belongs in exscriptor (a command, with a test); a one-off is deleted once its result is "
-            "in the page files; a script this work must keep goes under work.json \"scripts\" with what "
-            "it does and when to run it"
-            for p in sorted(work_dir.glob("*.py")) if p.name not in named]
+    out = [f"{p.name}: a script in the work dir that work.json does not name. A fix the next job also "
+           "needs belongs in exscriptor (a command, with a test); a one-off is deleted once its result is "
+           "in the page files; a script this work must keep goes under work.json \"scripts\" with what "
+           "it does and when to run it"
+           for p in sorted(work_dir.glob("*.py")) if p.name not in named]
+    # Naming a script is not licence to be the reader: a work-dir read_pages.py with its own prompt
+    # replaced gemini_batch_run, so no page gate ever saw a page (Correctorium, 2026-12-10).
+    # ponytail: a text match on the source, not an analysis; a call hidden behind a helper module passes.
+    for p in sorted(work_dir.glob("*.py")):
+        src = p.read_text(encoding="utf-8", errors="replace")
+        if MODEL_API.search(src):
+            out.append(f"{p.name}: calls a model API from the work dir. Readers and translators run through "
+                       "exscriptor (gemini_batch_run, gemini_sites, gemini_batch_translate), whose gates check "
+                       "what comes back: use them, and delete the script")
+        if any("diplomatic" in ln and WRITES.search(ln) for ln in src.splitlines()):
+            out.append(f"{p.name}: writes page files. A page file is written by a reader through page_gate, "
+                       "or corrected by hand with a ledger row: delete the script once its result is in the pages")
+    return out
 
 
 OMISSION_RUN = 8
@@ -2907,7 +2978,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         spot_check_tr_findings, spot_check_tr_info = [], {}
     else:
         spot_check_findings, spot_check_info = spotcheck.findings_for_preflight(
-            work_dir, require=sc_require, max_wer=sc_max_wer
+            work_dir, require=sc_require or read_from_scans(work_dir, works_list), max_wer=sc_max_wer
         )
         spot_check_tr_findings, spot_check_tr_info = spotcheck.translation_findings_for_preflight(
             manifest, work_dir, src_docs, source_language=source_language, require=sc_require
@@ -2919,6 +2990,20 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
     all_ledger_rows = [r for p in ledgers if Path(p).exists() for r in ledger.load(Path(p))]
     reading_files = site_reading_files(work_dir)
     blank = blank_leaves(work_dir)
+    readings = site_readings(reading_files)
+    for form, words in durable_blind_readings(work_dir).items():
+        readings.setdefault(form, []).extend(words)
+    leaf_ocr_data = _leaf_ocr(leaf_ocr or work_dir / "tmp" / "facsimile-ocr.json")
+    ocr_forms: set[str] = set()
+
+    def backed(form: str) -> bool:
+        """A recorded read gives the form, or the leaf OCR (a second, mechanical witness) has it."""
+        if any(reads_as(w, form) for _, w in readings.get(_plain(form), ())):
+            return True
+        if leaf_ocr_data and not ocr_forms:
+            ocr_forms.update(_plain(t) for v in leaf_ocr_data.values() for t in re.sub(r"-\s*\n\s*", "", v).split())
+        return _plain(form) in ocr_forms
+
     if store.enabled:
         ledger_ck = cache.hash_obj([
             cache.hash_bytes(raw),
@@ -2935,7 +3020,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
     findings = {
         "residue": gate_residue(manifest, store=store),
         "text-screen": gate_text_screen(manifest, store=store),
-        "metadata": gate_metadata(manifest),
+        "metadata": gate_metadata(manifest) + ([] if edit_only else misplaced_work_fields(work_dir)),
         "prose": gate_prose(manifest),
         "orthography": gate_orthography(manifest, allow, store=store),
         "breathing": gate_breathing(manifest, store=store),
@@ -2967,8 +3052,10 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         "catchword": [] if edit_only else gate_catchword(work_dir, store=store),
         "long-s-swap": [] if edit_only else gate_long_s_swap(work_dir, vocab if vocab is not None else lex, all_ledger_rows, store=store, lex_sha=lex_sha),
         "omission": [] if edit_only else gate_omission(work_dir, lex),
-        "unknown": gate_unknown(manifest, vocab, judged, own_verdicts, store=store, lex_sha=lex_sha, known_sha=known_sha) if judged else [],
+        "unknown": gate_unknown(manifest, vocab, judged, own_verdicts, store=store, lex_sha=lex_sha, known_sha=known_sha,
+                                backed=backed) if judged else [],
         "scripts": [] if edit_only else gate_scripts(work_dir),
+        "voices": [] if edit_only else gate_voices(work_dir, dip_pages),
         "misreadings": misreadings + unreconciled_sites(
             reading_files, la_texts,
             site_pages(work_dir) if reading_files else {}, dip_pages,
@@ -2977,7 +3064,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         "facsimile-coverage": [e for w in manifest.get("works") or []
                                for e in facsimile.coverage_errors(w, blank=blank)],
         "facsimile-offsets": facsimile.gate(manifest, work_dir, source_language, store=fac_store, use_cache=use_cache),
-        "facsimile-start": gate_facsimile_start(manifest, _leaf_ocr(leaf_ocr or work_dir / "tmp" / "facsimile-ocr.json"),
+        "facsimile-start": gate_facsimile_start(manifest, leaf_ocr_data,
                                                 source_language, work_dir / "edition", store=store),
         "print-reads": gate_print_reads(manifest, src_docs),
         "gloss": gate_gloss(manifest, source_language, store=store),
@@ -3005,14 +3092,11 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
                  "scripture": gate_scripture(bm, src_docs),
                  "duplicates": gate_duplicates(bm), "gloss": gate_gloss(bm, source_language),
                  "translation": gate_translation(bm, source_language),
-                 **({"unknown": gate_unknown(bm, vocab, judged, own_verdicts)} if judged else {})}
+                 **({"unknown": gate_unknown(bm, vocab, judged, own_verdicts, backed=backed)} if judged else {})}
         try:
             prior["facsimile-coverage"] = refreshed_coverage(manifest, blank)
         except SystemExit as e:
             ratchet_info = {"coverage-skipped": str(e)}
-    readings = site_readings(reading_files)
-    for form, words in durable_blind_readings(work_dir).items():
-        readings.setdefault(form, []).extend(words)
     waivers_path = work_dir / "preflight-waivers.json"
     waivers = json.loads(waivers_path.read_text(encoding="utf-8")) if waivers_path.exists() else []
     waivers_by_key: dict[tuple[str, str], list[dict]] = defaultdict(list)
@@ -3132,7 +3216,10 @@ def advise_title_in_body(manifest) -> list[str]:
     out = []
     for w in manifest.get("works") or []:
         for s in w.get("sections") or []:
-            want = _plain_title(str(s.get("title") or ""))
+            # ae/oe fold: the edition spells « caeli » where structure.json kept the print's « coeli »
+            def fold(x):
+                return re.sub(r"[ao]e|[æœ]", "e", _plain_title(x))
+            want = fold(str(s.get("title") or ""))
             if not want:
                 continue
             key = s.get("section_key") or s.get("slug") or ""
@@ -3142,7 +3229,7 @@ def advise_title_in_body(manifest) -> list[str]:
                     continue
                 head_blocks = [b.strip() for b in re.split(r"\n[ \t]*\n+", content, maxsplit=4) if b.strip()][:3]
                 for i, block in enumerate(head_blocks):
-                    if _plain_title(block) == want:
+                    if fold(block) == want:
                         out.append(f"{key} [{t.get('language')}] block {i + 1} is only the section's own title "
                                    f"{str(s.get('title'))[:60]!r}: the reader already shows it above the text. Review: "
                                    "if the print's heading line, drop it (structure.json \"title_line\": true) and rebuild; "

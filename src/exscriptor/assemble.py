@@ -735,7 +735,9 @@ def _pdf_end(section: dict, structure: dict) -> int | None:
 
 
 def _letters(s: str) -> str:
-    return re.sub(r"[^a-z]", "", s.lower().replace("ſ", "s"))
+    # ae/oe fold: the edition spells « caeli » where structure.json kept the print's « coeli », and
+    # the title line stayed in the body (Correctorium art. 110, 2026-12-11)
+    return re.sub(r"[ao]e", "e", re.sub(r"[^a-z]", "", s.lower().replace("ſ", "s").replace("æ", "ae").replace("œ", "oe")))
 
 
 def split_sections(text: str, structure: dict,

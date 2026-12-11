@@ -348,7 +348,8 @@ cannot be pre-gamed, and any edit invalidates a stale run) and reserves slots
 for `fit`/`sit`/`fine`/`sine` traps. `grade` scores content WER strictly on
 the unseen words after each 2-word locator, verifies every `image_sha256`,
 and flags any `f`/`ſ` swap even under the 2% WER cap. `exscriptor.preflight`
-enforces `spot-check` automatically whenever `<work>/spotcheck/` exists (or
+enforces `spot-check` on every new work read from page images (a `create`
+batch whose work dir has `page_files` and scans), and whenever `<work>/spotcheck/` exists (or
 `--require-spot-check` / `work.json` `"spot_check": true` is set).
 
 ## Closing

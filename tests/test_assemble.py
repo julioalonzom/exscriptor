@@ -1187,3 +1187,12 @@ def test_join_decision_reaches_a_paragraph_under_the_kept_zones_markers():
     kept, _, errors = asm.drop_layers(text, ('B',))
     assert errors == [] and kept.strip() == 'Prima pars finita est. Secunda sequitur.'
     assert asm.drop_layers(text, ())[2]  # with no layer dropped the decision cannot land: refused, not lost
+
+
+def test_a_title_line_the_spelling_list_changed_is_still_the_title():
+    # Correctorium art. 110 (2026-12-11): structure.json kept the print's « coeli », the edition
+    # spells « caeli », and the title stayed in the body as its first paragraph.
+    structure = {"headings": {"articulus": r"^\*\*ARTICULUS\b"}, "title_line": True,
+                 "sections": [{"key": "a1", "type": "articulus", "title": "Quod motus coeli est a principio intellectivo"}]}
+    out, errors = asm.split_sections("**ARTICULUS I.**\n\nQuod motus caeli est a principio intellectivo.\n\nItem dicit.\n", structure)
+    assert errors == [] and out == {"a1": "Item dicit."}

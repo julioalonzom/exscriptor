@@ -62,7 +62,12 @@ unless the alignment report covers its current text.
    (« Matth. II » where the print has 11) is fixed in the page file and
    rebuilt; a print's own error stays, with the translator's note. Only a
    numeral the other language legitimately writes in words (« Conc. VIII »,
-   "the Eighth Council") is `aligned` as it stands.
+   "the Eighth Council") is `aligned` as it stands. In a scholar's published
+   translation (`translation`, "A scholar's published translation") the
+   wording is his: check the Latin on the print, and where it stands the pair
+   is `aligned`, the note naming what the print has and what he wrote (his
+   modern reference, a reading from the apparatus, a lapse). Only a slip of
+   the pen is corrected.
    Footnote numbers must correspond 1:1 in order, not just in count: a new
    numbered note in the source shifts every later number, and the
    translation is renumbered to match before staging.

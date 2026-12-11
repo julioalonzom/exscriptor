@@ -154,6 +154,61 @@ def filter_layers(
     }
 
 
+ANY_MARKER = re.compile(r"^\s*<<<(END\s+)?([^<>]+?)>>>\s*$")
+
+
+def zoned_lines(pages: dict[str, str]):
+    """(page, zone or "", line) for every non-blank text line, pages in name order."""
+    for page in sorted(pages):
+        zone = ""
+        for line in pages[page].split("\n"):
+            m = ANY_MARKER.match(line)
+            if m:
+                zone = "" if m.group(1) else m.group(2).strip()
+            elif line.strip():
+                yield page, zone, line
+
+
+def voice_findings(pages: dict[str, str], rules: dict) -> list[str]:
+    """A volume that prints two voices, checked against the rules reconnaissance declared
+    (``work.json`` ``voices``). Every screen that counts words passes a page whose words
+    are right and in the wrong zone; these two cannot.
+
+    ``never``: ``{zone: [regex, …]}``, words that voice cannot say (the text outside every
+    zone is ``""``). The author answered does not call himself « corruptor ».
+    ``unit`` and ``order``: every unit opens on a line matching ``unit``, in the zone
+    ``order`` names first, and its zones then run as ``order`` lists them, once each.
+
+    The Correctorium (2026-12-11): a regex cut the voices at the last closing formula; five
+    replies stood under the author they answer, one article under the replier, and every
+    gate passed. A unit that really runs otherwise (the replier breaks into the article) is
+    waived, with what the page shows."""
+    out = []
+    never = {z: [re.compile(p) for p in ps] for z, ps in (rules.get("never") or {}).items()}
+    unit = re.compile(rules["unit"]) if rules.get("unit") else None
+    order = list(rules.get("order") or ())
+    head, run = None, []
+
+    def close():
+        if head and order and run != order:
+            out.append(f"{head[0]}: « {head[1].strip()[:50]} »: its zones run {', '.join(run) or 'none'}; work.json "
+                       f"voices.order declares {', '.join(order)}. Move the zone boundary on the scan")
+
+    for page, zone, line in zoned_lines(pages):
+        for rx in never.get(zone, ()):
+            m = rx.search(line)
+            if m:
+                out.append(f"{page} [{zone or 'unzoned'}]: « {m.group(0)} » is not this voice's (work.json voices.never), "
+                           f"in « {line.strip()[:60]} ». Move the zone boundary on the scan")
+        if unit and unit.search(line):
+            close()
+            head, run = (page, line), []
+        if head and zone and (not run or run[-1] != zone):
+            run.append(zone)
+    close()
+    return out
+
+
 def blocks(text: str) -> list[str]:
     return [b for b in re.split(r"\n\s*\n", text) if b.strip()]
 

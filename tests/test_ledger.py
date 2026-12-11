@@ -306,3 +306,10 @@ def test_two_rows_that_exchange_readings_leave_each_old_reading_in_place():
     page = f"text{b} more{a} end"
     assert lg.check(rows, {"pages": {"pg-674": page}}) == []
     assert lg.check(rows[:1], {"pages": {"pg-674": page}})  # alone, the old reading is still there
+
+
+def test_a_final_reading_holds_when_a_citation_in_it_is_linked_later():
+    # Correctorium art. 18 (2026-12-11): « questione 55, articulo 2 » became a link after its row closed
+    r = dict(decided(), quoted="Item, questione 55, articulo 2, dicit", final="Item, questione 55, articulo 2, dicit")
+    text = "1. Item, [[questione 55, articulo 2|summa-theologiae:pars.I/quaestio.55/articulus.2]], dicit quod omnes species."
+    assert lg.check([r], {"m@la": {"q1": text}}) == []

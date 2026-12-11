@@ -241,3 +241,19 @@ def test_a_greek_source_block_is_sampled(tmp_path):
     mp.write_text(json.dumps(m), encoding="utf-8")
     rec = sc.sample_translation(mp, target="en", source_language="grc", count=1)
     assert rec["tasks"][0]["source_words"] == 14
+
+
+def test_a_locator_printed_twice_on_the_leaf_is_never_the_one_sampled(tmp_path):
+    # Correctorium p. 132 (2026-12-11): « potest dici », three times on the leaf; the blind reader
+    # read another occurrence correctly and was graded 17 errors in 18 words.
+    wd = tmp_path / "work"
+    (wd / "edition").mkdir(parents=True)
+    (wd / "pages").mkdir()
+    words = " ".join(f"potest dici quod verbum{chr(97 + j)}" for j in range(12))
+    (wd / "edition" / "pg-001.md").write_text(words + " alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu.\n")
+    (wd / "pages" / "pg-001.jpg").write_bytes(b"scan")
+    assert sc._unique_start("potest dici quod a potest dici quod b c d e f".split(), 0, 3) == 2
+    for seed in range(8):   # the pick is seeded on the page bytes: vary them
+        (wd / "edition" / "pg-001.md").write_text(words + f" alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu{seed}.\n")
+        loc = sc.sample(wd, count=1, words_per_sample=8)["tasks"][0]["locator"]
+        assert loc != "potest dici", loc

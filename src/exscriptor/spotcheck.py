@@ -39,6 +39,7 @@ import json
 import random
 import re
 import unicodedata
+from collections import Counter
 from pathlib import Path
 from typing import Annotated
 
@@ -195,6 +196,20 @@ def _band_for_position(index: int, total: int) -> str:
     return "bottom"
 
 
+def _unique_start(words: list[str], start: int, length: int) -> int:
+    """The start nearest ``start`` whose two-word locator occurs once on the page. A reader sent
+    to « potest dici », printed three times on the leaf, read another occurrence correctly and
+    was graded 17 errors in 18 words (Correctorium p. 132, 2026-12-11).
+    ponytail: a trap passage may slide a few words; the trap word usually stays in the window."""
+    folded = [" ".join(fold_tokens(w)) for w in words]
+    grams = Counter(zip(folded, folded[1:]))
+    last = max(0, len(words) - (LOCATOR_WORDS + length))
+    for s in sorted(range(last + 1), key=lambda s: abs(s - start)):
+        if grams[(folded[s], folded[s + 1])] == 1:
+            return s
+    return start
+
+
 def _extract_passage(words: list[str], start: int, length: int) -> tuple[str, str]:
     locator = " ".join(words[start:start + LOCATOR_WORDS])
     expected = " ".join(words[start + LOCATOR_WORDS:start + LOCATOR_WORDS + length])
@@ -267,6 +282,7 @@ def sample(
             start = rng.randint(0, max_start)
             trap_word = None
             kind = "random"
+        start = _unique_start(words, start, words_per_sample)
         locator, expected = _extract_passage(words, start, words_per_sample)
         band = _band_for_position(start, len(words))
         img = find_page_image(work_dir, fp.stem, images_dir)

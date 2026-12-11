@@ -104,10 +104,15 @@ def page_opening(page: str) -> str:
 def opens_on(section: str, page: str, n: int = 40) -> bool:
     """The page file carries the section's first ``n`` characters (notes, markup
     and line-end hyphens aside): the leaf holds the section's opening."""
-    head = _norm(section, limit=n + 10)[0].strip()[:n]
     body = _norm(re.sub(r"-\n\s*", "", re.sub(r"<!--.*?-->", "", page, flags=re.S)))[0].rstrip(" -")
-    # a heading low on the leaf: only the opening's first words fit before the foot
-    return bool(head) and (head in body or any(body.endswith(head[:k]) for k in range(len(head) - 1, 14, -1)))
+    # an edition rule may open the section with a subheading and a paragraph number the print lacks
+    bare = re.sub(r"\A(?:\s*#[^\n]*\n)+\s*(?:\d+\.\s+)?", "", section)
+    for text in dict.fromkeys((section, bare)):
+        head = _norm(text, limit=n + 10)[0].strip()[:n]
+        # a heading low on the leaf: only the opening's first words fit before the foot
+        if head and (head in body or any(body.endswith(head[:k]) for k in range(len(head) - 1, 14, -1))):
+            return True
+    return False
 
 
 def locate(section: str, page: str, near: int = 0, *,
