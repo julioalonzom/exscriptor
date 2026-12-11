@@ -223,7 +223,9 @@ exits 0. Draw lessons from approved batches only.
   spent even by a refused batch.
 - **Two pending batches on one work** are approved in dependency order: a
   Latin correction before the translation built on it. A translation
-  follows the corrected Latin, never a defective live one.
+  follows the corrected Latin, never a defective live one. Stage the later
+  one with `--after-batch-id <the earlier batch>`; without it `submit`
+  refuses a second pending batch on a work, since nobody ordered the two.
 - **Each screen runs before staging:** a defect found while the batch is
   pending costs a round trip through the approver.
 - **A print artifact or own-line machine note** is removed with its whole

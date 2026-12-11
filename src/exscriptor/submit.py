@@ -1,12 +1,13 @@
 """Stage a manifest as a pending batch, with your corpus-import key.
 
-    python3 -m exscriptor.submit <work>/manifests/<stem>.json [--supersedes-batch-id N]
+    python3 -m exscriptor.submit <work>/manifests/<stem>.json [--supersedes-batch-id N] [--after-batch-id N]
 
 Refuses, before anything is sent, a manifest without a passing preflight
 report bound to its exact bytes (``exscriptor.preflight``), a source of ours
 under the wrong licence (``exscriptor.licence``), and a declared author the
-library already holds (when the library can be read; otherwise it warns
-and goes on). The server then applies the batch inside a rolled-back
+library already holds, and a second pending batch of ours on a work unless
+``--after-batch-id`` names the one it is built on (when the library can be
+read; otherwise it warns and goes on). The server then applies the batch inside a rolled-back
 transaction, so every error approval would raise comes back now.
 
 Prints the batch (id, status, validation report) as JSON and appends it to
@@ -106,11 +107,48 @@ def refusals(manifest_path: Path, manifest: dict, api: str) -> list[str]:
     return found
 
 
+def pending_on_its_works(manifest: dict, api: str, token: str, expected: frozenset[int | None] = frozenset(),
+                         timeout: float = 30) -> list[str]:
+    """Our pending batches on a work this manifest changes, other than the
+    ``expected`` ones (the batch it corrects, the batches it is built on). A
+    second batch nobody ordered after the first is built on text the first
+    changes, and the two cannot both land."""
+    slugs = {w.get("slug") for w in manifest.get("works") or []} - {None}
+    if not slugs:
+        return []
+    pending: list[dict] = []
+    while True:
+        req = urllib.request.Request(
+            f"{api.rstrip('/')}/api/corpus-imports?status=pending&include_manifest=false"
+            f"&limit=100&offset={len(pending)}",
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/json"})
+        with https.urlopen(req, timeout=timeout) as resp:
+            page = json.load(resp)
+        items = page.get("items") or []
+        if items and "work_slugs" not in items[0]:
+            return []  # a platform older than the light listing: nothing to check against
+        pending += items
+        if not items or len(pending) >= (page.get("total") or 0):
+            break
+    # an older revision of a pending batch is not in the way, nor is a retry of this one
+    passed_over = {b.get("supersedes_batch_id") for b in pending} | expected
+    return [
+        f"batch {b['id']} ({b.get('batch_slug')}) is pending on {', '.join(sorted(shared))}: wait for its "
+        f"decision, pass --supersedes-batch-id {b['id']} if this batch corrects it, or "
+        f"--after-batch-id {b['id']} if this batch is built on it and is approved after it"
+        for b in pending
+        if (shared := slugs & set(b["work_slugs"])) and b["id"] not in passed_over
+        and b.get("batch_slug") != manifest.get("batch_slug")
+    ]
+
+
 @app.command()
 def main(
     manifest: Annotated[Path, typer.Argument(help="The manifest preflight passed")],
     supersedes_batch_id: Annotated[Optional[int], typer.Option(
         help="The pending batch this one corrects (same works, same owner, still the tip)")] = None,
+    after_batch_id: Annotated[Optional[list[int]], typer.Option(
+        help="A pending batch on the same work that this one is built on and is approved after (repeatable)")] = None,
     timeout: Annotated[float, typer.Option(help="Seconds to wait for the staging report")] = 120,
     dry_run: Annotated[bool, typer.Option("--dry-run", help="Validate via /api/corpus-imports/validate without staging")] = False,
 ) -> None:
@@ -129,6 +167,12 @@ def main(
     except json.JSONDecodeError as e:
         sys.exit(f"Invalid JSON in {path}: {e}")
     if found := refusals(path, m, api):
+        sys.exit("REFUSED:\n  " + "\n  ".join(found))
+    try:
+        found = pending_on_its_works(m, api, token, frozenset([supersedes_batch_id, *(after_batch_id or [])]))
+    except (OSError, ValueError) as e:
+        print(f"warning: could not check for a pending batch on the same works ({e})", file=sys.stderr)
+    if found:
         sys.exit("REFUSED:\n  " + "\n  ".join(found))
     if dry_run:
         res = validate.validate_manifest(

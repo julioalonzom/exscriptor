@@ -246,4 +246,84 @@ def test_submit_refuses_ungrouped_multi_volume_work_against_live_author(server, 
     )
     result2 = run(path)
     assert result2.exit_code == 0, result2.output
-    assert len(seen) == 1
+    assert len([sent for sent in seen if sent[2] is not None]) == 1  # the pending listing is read too
+
+
+def _listing(monkeypatch, *pages):
+    """The platform's pending listing, a page per call; returns the URLs asked."""
+    asked, answers = [], iter(pages)
+
+    class Page:
+        def __init__(self, body): self.body = json.dumps(body).encode()
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self, *a): return self.body
+
+    def urlopen(req, timeout=None):
+        asked.append(req.full_url)
+        return Page(next(answers))
+    monkeypatch.setattr(submit.https, "urlopen", urlopen)
+    return asked
+
+
+def _pending(batch_id, slug, works, supersedes=None):
+    return {"id": batch_id, "batch_slug": slug, "work_slugs": works, "supersedes_batch_id": supersedes}
+
+
+W1 = {"batch_slug": "w1-fix", "works": [{"slug": "w1"}]}
+
+
+def test_a_second_pending_batch_on_a_work_is_named(monkeypatch):
+    asked = _listing(monkeypatch, {"items": [_pending(5, "w1-latin", ["w1", "w2"]),
+                                             _pending(6, "other", ["w3"])], "total": 2})
+    found = submit.pending_on_its_works(W1, "http://api", "stci_test")
+    assert len(found) == 1 and "batch 5 (w1-latin) is pending on w1" in found[0]
+    assert "--supersedes-batch-id 5" in found[0] and "--after-batch-id 5" in found[0]
+    assert asked == ["http://api/api/corpus-imports?status=pending&include_manifest=false&limit=100&offset=0"]
+
+
+def test_the_batch_it_corrects_its_older_revisions_and_a_retry_are_not_in_the_way(monkeypatch):
+    chain = {"items": [_pending(5, "w1-v1", ["w1"]), _pending(6, "w1-v2", ["w1"], supersedes=5)], "total": 2}
+    _listing(monkeypatch, chain)
+    assert submit.pending_on_its_works(W1, "http://api", "stci_test", frozenset([6])) == []
+    _listing(monkeypatch, {"items": [_pending(9, "w1-fix", ["w1"])], "total": 1})
+    assert submit.pending_on_its_works(W1, "http://api", "stci_test") == []
+
+
+def test_the_pending_listing_is_read_to_its_end(monkeypatch):
+    asked = _listing(monkeypatch, {"items": [_pending(1, "a", ["w9"])], "total": 2},
+                     {"items": [_pending(2, "b", ["w1"])], "total": 2})
+    assert len(submit.pending_on_its_works(W1, "http://api", "stci_test")) == 1
+    assert asked[1].endswith("offset=1")
+
+
+def test_a_platform_without_the_light_listing_refuses_nothing(monkeypatch):
+    _listing(monkeypatch, {"items": [{"id": 5, "batch_slug": "x", "manifest": {"works": [{"slug": "w1"}]}}], "total": 900})
+    assert submit.pending_on_its_works(W1, "http://api", "stci_test") == []
+
+
+def test_a_pending_batch_on_the_same_work_stops_the_submission(server, tmp_path, monkeypatch):
+    seen, _ = server
+    monkeypatch.setattr(submit, "pending_on_its_works", lambda *a, **k: ["batch 5 (w1-latin) is pending on w1"])
+    r = run(staged_manifest(tmp_path))
+    assert r.exit_code != 0 and "REFUSED" in r.output and "batch 5" in r.output
+    assert seen == []
+
+
+def test_a_batch_built_on_a_pending_one_goes_when_it_says_so(server, tmp_path, monkeypatch):
+    seen, _ = server
+    asked = {}
+    monkeypatch.setattr(submit, "pending_on_its_works",
+                        lambda m, api, token, expected: asked.update(expected=expected) or [])
+    r = run(staged_manifest(tmp_path), "--after-batch-id", "5", "--after-batch-id", "8", "--supersedes-batch-id", "6")
+    assert r.exit_code == 0, r.output
+    assert asked["expected"] == {5, 6, 8} and len(seen) == 1
+
+
+def test_an_unreadable_listing_warns_and_the_batch_still_goes(server, tmp_path, monkeypatch):
+    def down(*a, **k):
+        raise OSError("no route")
+    monkeypatch.setattr(submit, "pending_on_its_works", down)
+    r = run(staged_manifest(tmp_path))
+    assert r.exit_code == 0, r.output
+    assert "could not check for a pending batch" in r.output
