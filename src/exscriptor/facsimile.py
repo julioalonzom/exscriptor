@@ -82,6 +82,20 @@ def _norm(text: str, limit: int | None = None) -> tuple[str, list[int]]:
     return "".join(out), idx
 
 
+def leaf_text(work_dir: Path, page: Path) -> str:
+    """The leaf's page file as this work publishes it: without the layers its assembly
+    drops. A volume that prints two works on the same pages has both in every page
+    file; the leaf opens, for each work, at that work's first words on it."""
+    record = work_dir / "assembled" / "ASSEMBLY.json"
+    zones = json.loads(record.read_text(encoding="utf-8")).get("drop_layers", []) if record.exists() else []
+    text = page.read_text(encoding="utf-8")
+    if not zones:
+        return text
+    for z in zones:
+        text = re.sub(rf"<<<{re.escape(z)}>>>.*?<<<END {re.escape(z)}>>>\n*", "", text, flags=re.S)
+    return re.sub(r"<<<(?:END )?[^<>\n]*>>>\n?", "", text)
+
+
 def page_opening(page: str) -> str:
     body = re.sub(r"<!--.*?-->", "", page, flags=re.S)
     return _norm(body, limit=PROBE + 80)[0].strip()
@@ -494,7 +508,7 @@ def audit(manifest: dict, work_dir: Path, language: str = "la", *,
                 tsha = text_shas[path] = cache.hash_str(texts[path])
             lc = leaf_cache.get(page)
             if lc is None:
-                pt = page.read_text(encoding="utf-8")
+                pt = leaf_text(work_dir, page)
                 lc = leaf_cache[page] = (pt, cache.hash_str(pt))
             page_text, lsha = lc
             ckey = f"{tsha}:{lsha}:{off}"
@@ -592,7 +606,7 @@ def _reseat_early(manifest: dict, work_dir: Path, language: str, kept: list[dict
     def _check_opens(text: str, tsha: str, p: Path) -> bool:
         lc = leaf_cache.get(p)
         if lc is None:
-            pt = p.read_text(encoding="utf-8")
+            pt = leaf_text(work_dir, p)
             lc = leaf_cache[p] = (pt, cache.hash_str(pt))
         pt, lsha = lc
         if store is not None:
