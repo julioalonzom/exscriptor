@@ -20,7 +20,8 @@ finished").
   ledger (step 4). If the live Latin diverges from the print, its correction
   goes first: `transcription-qa` adjudicates the reading, an `edit` batch
   corrects it (`corpus-import`, "The modes"), and the translation follows
-  the corrected text once it is approved.
+  the corrected text; staging it while the correction is still pending is
+  `corpus-import`, "Revisions and order".
 - **Existing translations are comparators**, not ground truth. A
   translation's rights are verified on their own, apart from the source
   edition's.

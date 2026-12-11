@@ -228,7 +228,7 @@ exits 0. Draw lessons from approved batches only.
   refuses a second pending batch of ours on a work (the listing shows only
   batches staged with our owner's keys), since nobody ordered the two.
   If it warns that it could not check for one (the platform's listing was
-  unreachable or unreadable), it has staged unchecked: look at the work's
+  unreachable or unreadable) and then stages, the batch is unchecked: look at the work's
   pending batches yourself before reporting.
   The platform does not hold the order: name the batch to approve first in
   the later batch's summary, where the approver reads it.
