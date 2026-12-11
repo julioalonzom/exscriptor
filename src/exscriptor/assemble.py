@@ -263,7 +263,8 @@ def join_kind(prev: str, nxt: str) -> str:
     # A saint initial belongs to the name continued on the next page.
     if re.search(r"\bS\.$", stripped):
         return "space"
-    if not TERMINAL.search(stripped) and not stripped.endswith(":"):
+    # expand writes the print's 'etc.' as 'et cetera': the paragraph ends where 'etc.' ended.
+    if not TERMINAL.search(stripped) and not stripped.endswith(":") and not seams._ETC_END.search(stripped):
         return "space"
     return "para"
 
