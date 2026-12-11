@@ -7,6 +7,7 @@ Set API origin via SCHOLA_API_URL; all paths below are relative to it. Public di
 - GET /api/authors/{slug}: returns the author's works and `work_series` (including any empty series), so scouting and preflight can check whether a volume belongs to an existing series.
 - GET /api/corpus-imports?offset=0&limit=25: batches owned by this key's human owner.
 - GET /api/corpus-imports?batch_slug=<url-encoded slug>: find your batch after a timeout. Empty list means no owned match.
+- GET /api/corpus-imports?status=pending&include_manifest=false&limit=100: your pending batches without their manifests. Returns {"items": [...], "total": n}; each item carries `work_slugs` (the works its manifest names) in place of `manifest`. `work_slug=<slug>` narrows to one work. `submit` reads this to refuse a second pending batch on a work.
 - GET /api/corpus-imports/{id}: owned status, manifest, validation and review feedback. Foreign IDs return 404.
 
 Example submission (never enable shell tracing):
