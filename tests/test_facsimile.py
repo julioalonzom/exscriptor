@@ -268,3 +268,12 @@ def test_a_leaf_opens_at_this_works_first_words_when_the_assembly_drops_the_othe
     (wd / "assembled").mkdir()
     (wd / "assembled" / "ASSEMBLY.json").write_text(json.dumps({"drop_layers": ["THEIRS"]}))
     assert fx.gate(m, wd) == []
+
+
+def test_a_leaf_opening_on_a_short_paragraph_is_found_past_a_heading_the_edition_set():
+    section = "1. Prima pars de qua loquimur satis longa est. Haec Thomas.\n\n### Improbatio opinionis\n\n2. Haec positio derogat omnipotentiae divinae quia licet accidens dependeat a subiecto."
+    page = "Haec Thomas.\n\nHaec positio derogat omnipotentiae divinae quia licet accidens dependeat a subiecto.\n"
+    assert fx.locate(section, page) == section.index("Haec Thomas.")
+    page = "Haec Thomas. Haec positio derogat omnipotentiae divinae quia licet accidens dependeat a subiecto.\n"
+    assert fx.locate(section, page) == section.index("Haec Thomas.")  # the edition parted the leaf's first paragraph
+    assert fx.locate(section, "Haec Thomas.\n\nAliud prorsus sequitur in hac pagina quod sectio non habet.\n") is None

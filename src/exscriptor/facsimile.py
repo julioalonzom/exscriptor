@@ -125,6 +125,18 @@ def locate(section: str, page: str, near: int = 0, *,
     cands = _hits(s, first, probe)
     if not cands:
         cands = _hits(s, first, rest[:PROBE_SHORT])
+    if not cands:
+        # The edition set a heading or a paragraph number the print lacks just after the leaf's first
+        # words (« Haec Thomas. » / « ### Improbatio opinionis » / « 3. Haec positio… »): no probe
+        # crosses it. The first words are the probe, and the words after them must follow within reach.
+        words = rest.split(" ")
+        for k in (2, 1):
+            tail = " ".join(words[k:k + 4])
+            prefix = " ".join(words[:k])
+            cands = [c for c in _hits(s, first, prefix) if len(words) >= k + 4
+                     and tail in s[c + len(first) + 1 + len(prefix):][:len(tail) + 60]]
+            if cands:
+                break
     return min((sidx[c] for c in cands), key=lambda o: abs(o - near), default=None)
 
 
