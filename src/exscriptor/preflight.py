@@ -800,11 +800,16 @@ def gate_scripture(manifest, sources: list[dict] = (), *, store: cache.Store | N
     return out
 
 
-def scripture_fix(manifest_path: Path, work_dir: Path, sources=()) -> str:
+def scripture_fix(manifest_path: Path, work_dir: Path, manifest: dict, sources=()) -> str:
     """The command that links a manifest: its builder when it has one, else the linker in place."""
     rec = work_dir / "BUILD.json"
     if rec.is_file() and manifest_path.name in json.loads(rec.read_text(encoding="utf-8")):
-        return f"python3 -m exscriptor.build {work_dir} --force"
+        # BUILD.json does not record --languages: the manifest's own, source first as the builder wrote them
+        langs = ",".join(dict.fromkeys(t["language"] for _, t in text_records(manifest) if t.get("language")))
+        return f"python3 -m exscriptor.build {work_dir} --languages {langs} --force"
+    if scripture.anchors_pages(manifest):
+        return ("this manifest anchors page scans to its text, so linking in place would move them: "
+                "the builder that wrote it must link before it anchors (exscriptor.scripture.link_manifest)")
     return (f"python3 -m exscriptor.scripture link {manifest_path}"
             + "".join(f" --source {p}" for p in sources) + ", then preflight again")
 
@@ -914,8 +919,8 @@ def strip_notes(text: str) -> str:
 
 
 def words(text: str) -> list[str]:
-    """Lowercased words of a block, notes and markup ignored."""
-    return re.findall(r"[^\W_]+", strip_notes(text).lower())
+    """Lowercased words of a block, notes, markup and link targets ignored."""
+    return re.findall(r"[^\W_]+", strip_notes(alignment.link_display(text)).lower())
 
 
 DUPLICATE_MIN_WORDS = 12
@@ -2347,7 +2352,8 @@ def gate_facsimile_start(manifest, ocr: dict[str, str] | None, language: str = "
                     store.set("facsimile_start", ck, res)
                 out.extend(res)
                 continue
-        lines = [title] + [ln for ln in strip_notes(content).splitlines() if not ln.startswith("#")]
+        lines = [title] + [ln for ln in strip_notes(alignment.link_display(content)).splitlines()
+                           if not ln.startswith("#")]
         probe = [w for w in (norm(x) for ln in lines for x in ln.split()) if len(w) >= 5][:START_WORDS]
         s0, s1 = score(probe, first), score(probe, nxt)
         if s0 < START_MIN or s1 > s0 + START_GAP:
@@ -3084,7 +3090,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
             if why_refused:
                 gates[gate].setdefault("waiver_refused", {}).update(why_refused)
     if gates["scripture"]["findings"]:
-        gates["scripture"]["fix"] = scripture_fix(manifest_path, work_dir, sources)
+        gates["scripture"]["fix"] = scripture_fix(manifest_path, work_dir, manifest, sources)
     if store.enabled:
         store.prune("ctx_waiver", live_ctx_w)
         store.save()

@@ -11,10 +11,10 @@ in any work can point at the exact verse:
 verse as `ref`, which the reader scrolls to; a chapter with no verse is a
 canonical locus (`epistula-ad-romanos:caput.5`).
 
-Rules (house style; tested in test_scripture_citations.py):
+Rules (house style; tested in tests/test_scripture.py):
 
 - **The display never changes.** Only the target is new: `plain(new) ==
-  plain(old)`, as in the Summa↔Contra Gentiles links.
+  plain(old)`, as in every cross-work link.
 - **A candidate is linked only when the Vulgate has the address**: the book
   chapter exists and, when a verse is read, the chapter has that many verses.
   A reference the corpus cannot settle stays plain text — never a guessed
@@ -52,7 +52,7 @@ from pathlib import Path
 import typer
 from typing_extensions import Annotated
 
-from exscriptor import ledger
+from exscriptor import alignment, ledger
 
 # --------------------------------------------------------------------------
 # The 73 books, by corpus work key.
@@ -71,8 +71,7 @@ class Book:
     tokens: tuple[str, ...]
     needs_verse: bool = False
     # A chapter written in Arabic only: "Num." is the book when it reads
-    # "Num. 16" (Torquemada), and a paragraph reference when it reads
-    # "Num. II." (Álvarez: number 2).
+    # "Num. 16", and a paragraph reference when it reads "Num. II." (number 2).
     chapter_arabic: bool = False
     # Extra tokens that only match with this book's ordinal ("regum" for
     # "II Regum"); folded into the same (ordinal, token) lookup.
@@ -83,8 +82,8 @@ BOOKS: tuple[Book, ...] = (
     Book("genesis", 0, ("gen", "genes", "genesis", "gn")),
     Book("exodus", 0, ("ex", "exod", "exodus")),
     Book("leviticus", 0, ("lev", "levit", "leviticus")),
-    # "Num." is "number" in Álvarez ("Num. II." = n. 2, 155 sites) and the
-    # book in Torquemada ("Num. 16. dicitur: Recedite…"): an Arabic chapter is
+    # "Num." is "number" in prints that number their paragraphs ("Num. II." = n. 2)
+    # and the book in others ("Num. 16. dicitur: Recedite…"): an Arabic chapter is
     # the book, a Roman one the print's own numbered paragraph.
     Book("numeri", 0, ("num", "numeri", "numbers"), chapter_arabic=True),
     Book("deuteronomium", 0, ("deut", "deuter", "deuteronomium", "dt")),
@@ -133,8 +132,8 @@ BOOKS: tuple[Book, ...] = (
     Book("matthaeus", 0, ("mt", "matt", "matth", "matthaeus", "matthew", "mathei")),
     Book("marcus", 0, ("mc", "marc", "marcus", "mark", "marci")),
     Book("lucas", 0, ("lc", "luc", "lucas", "luke", "lucae")),
-    # « Io. VIII. 44 », « 1. Io. V. 7 »: Franzelin, Torquemada, Álvarez, the Leonine
-    # Contra Gentiles (some 300 citations in the local assemblies, 2026-12-11); « Iob » is its own token.
+    # « Io. VIII. 44 », « 1. Io. V. 7 »: a common abbreviation of John in these prints (some 300
+    # citations in ten works' assemblies, 2026-12-11); « Iob » is its own token, so no book is ambiguous.
     Book("ioannes", 0, ("jo", "jn", "joan", "ioan", "ioannes", "john", "joh", "io")),
     Book("actus-apostolorum", 0, ("act", "actor", "actus", "acta", "acts", "apostolorum")),
     Book("epistula-ad-romanos", 0, ("rom", "romanos", "romans"), needs_verse=False),
@@ -203,7 +202,7 @@ BOOK_RE = re.compile(
     r"(?:"
     r"(?:\s*[,:.]\s*(?:(?:vers|verse|vv|v|n|nu|num)\.?\s*)?"
     r"|\s+(?:vers|verse|vv|v|n|nu|num)\.?\s*"
-    # The Leonine apparatus writes chapter and verse apart, with no mark
+    # Some apparatus write chapter and verse apart, with no mark
     # between them: « Deut. XXXII 40 », « I Cor. II 10 ». Only a number that
     # the Vulgate has as a verse in that chapter is read as one.
     r"|\s+)"
@@ -232,7 +231,7 @@ def roman_value(numeral: str) -> int | None:
     # A numeral the strict parser accepts must also spell itself: "IIII" is
     # four in old prints, but "IC" is nobody's hundred and ninety-nine.
     canonical = _format_roman(total)
-    if numeral.upper() not in (canonical, _format_roman_weak(total)):
+    if numeral.upper() not in (canonical, *_format_roman_weak(total)):
         return None
     return total
 
@@ -247,10 +246,15 @@ def _format_roman(value: int) -> str:
     return "".join(out)
 
 
-def _format_roman_weak(value: int) -> str:
+def _format_roman_weak(value: int) -> tuple[str, str]:
     """The additive spellings old prints also use: IIII for four, VIIII for
-    nine, XXXXX for fifty."""
-    return "I" * value if value <= 12 else ""
+    nine, XXXX for forty, LXXXX for ninety; and a bare run of I up to twelve."""
+    run = "I" * value if value <= 12 else ""
+    out = []
+    for letter, amount in (("C", 100), ("L", 50), ("X", 10), ("V", 5), ("I", 1)):
+        count, value = divmod(value, amount)
+        out.append(letter * count)
+    return "".join(out), run
 
 
 def to_number(text: str) -> int | None:
@@ -400,41 +404,11 @@ def _drop_overlaps(candidates: list[Candidate]) -> list[Candidate]:
 _ALREADY = re.compile(r"\[\[[^\]]*\]\]|\{\{[^}]*\}\}|`[^`]*`")
 _LINK = re.compile(r"\[\[[^\]]*\]\]")
 _MILESTONE = re.compile(r"\{\{[^}]*\}\}")
-_TARGET = re.compile(r"\[\[([^\[\]|]*)\|([^\[\]]*)\]\]")
 
 
-def plain(text: str) -> str:
-    """The text as the reader shows it: every link's target dropped.
-
-    Follows the reader's own rule (`frontend/src/lib/inline-citations.ts`): a
-    citation runs from `[[` to the next `]]`; with a `|` the display is what
-    precedes it, without one the whole inner text is shown. A printed bracket
-    around a citation stays in the display (`[[[Rom. 4]|…]]`), so the match
-    cannot be a plain regex on the delimiters.
-    """
-    out, cursor = [], 0
-    while True:
-        opening = text.find("[[", cursor)
-        if opening < 0:
-            out.append(text[cursor:])
-            break
-        closing = text.find("]]", opening + 2)
-        if closing < 0:
-            out.append(text[cursor:])
-            break
-        inner = text[opening + 2:closing]
-        out.append(text[cursor:opening])
-        if "[[" in inner:  # nested and malformed: the reader shows it literally
-            out.append(text[opening:closing + 2])
-        else:
-            out.append(inner.split("|", 1)[0])
-        cursor = closing + 2
-    return "".join(out)
-
-
-def targets(text: str) -> list[str]:
-    """Every canonical target the text's links carry."""
-    return [match.group(2).strip() for match in _TARGET.finditer(text)]
+# The text as the reader shows it, every link's target dropped (the reader's own rule, a printed
+# bracket kept in the display): one parser for the whole library.
+plain = alignment.link_display
 
 
 def link_count(text: str) -> int:
@@ -672,7 +646,7 @@ def link_manifest(manifest: dict, sources=()) -> list[tuple[str, str, Candidate]
     return out
 
 
-def _anchors_pages(manifest: dict) -> bool:
+def anchors_pages(manifest: dict) -> bool:
     return any(w.get("facsimile") or any(o.get("op") == "set_facsimile" for o in w.get("operations") or [])
                for w in manifest.get("works") or [])
 
@@ -694,7 +668,7 @@ def link_command(
                  f"python3 -m exscriptor.build {work} --force")
     m = json.loads(manifest.read_text(encoding="utf-8"))
     added = link_manifest(m, [json.loads(p.read_text(encoding="utf-8")) for p in source or []])
-    if added and _anchors_pages(m):
+    if added and anchors_pages(m):
         sys.exit(f"REFUSED: {manifest.name} anchors page scans to its text, and {len(added)} link(s) would move "
                  "them: rebuild it with the builder that wrote it")
     if added:

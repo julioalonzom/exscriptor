@@ -1975,3 +1975,47 @@ def test_scripture_gate_reads_a_translation_against_its_live_source(tmp_path):
     assert pf.gate_scripture(m, [live]) == ["section-2 [en]: unlinked 'Rom. 5:12' -> epistula-ad-romanos:5:12"]
     live["sections"][0]["texts"]["la"]["content"] = "Ut Rom. 5, 12."  # plain live Latin: nothing to match
     assert pf.gate_scripture(m, [live]) == []
+
+
+LINKED = ("[[I Cor. 13, 1-3|epistula-i-ad-corinthios:13:1-13:3]] et [[Rom. 5, 12|epistula-ad-romanos:5:12]] "
+          "et [[Matth. 16, 18|matthaeus:16:18]] docent quod caritas omnium virtutum forma est.")
+
+
+def test_source_order_reads_a_linked_citation_as_its_display():
+    flow = ["DISPUTATIO III", P1, P2, "SECTIO II Utrum ens habeat passiones",
+            scripture_plain(LINKED), P4]
+    assert pf.gate_source_order(two_sections(f"{P1}\n\n{P2}", f"{LINKED}\n\n{P4}"), flow) == []
+
+
+def test_facsimile_start_reads_a_linked_opening_as_its_display():
+    # an apparatus paragraph that is all citations: read with its targets, the leaf looks foreign
+    from exscriptor import scripture
+    cited = "; ".join(f"Gen. {c}, 1" for c in range(1, 21)) + "."
+    linked, found = scripture.link(cited, scripture.index())
+    assert len(found) == 20
+    m = two_sections(f"{P1}\n\n{P2}", f"{linked}\n\n{P4}")
+    m["works"][0]["facsimile"] = [
+        {"filename": "pg-1.jpg", "section_path": "d/s1", "sequence": 0, "page_label": "p. 1", "text_offset": 0},
+        {"filename": "pg-2.jpg", "section_path": "d/s2", "sequence": 0, "page_label": "p. 2", "text_offset": 0}]
+    ocr = {"pg-1.jpg": f"{P1} {P2}", "pg-2.jpg": f"Utrum ens habeat passiones {cited} {P4}"}
+    assert pf.gate_facsimile_start(m, ocr) == []
+
+
+def scripture_plain(text):
+    from exscriptor import scripture
+    return scripture.plain(text)
+
+
+def test_scripture_fix_names_a_command_that_runs(tmp_path):
+    wd, path = make_work(tmp_path, manifest(la="Rom. 5, 12.", en=None))
+    plain = pf.scripture_fix(path, wd, manifest(en=None), [tmp_path / "live.json"])
+    assert plain == f"python3 -m exscriptor.scripture link {path} --source {tmp_path / 'live.json'}, then preflight again"
+    (wd / "BUILD.json").write_text(json.dumps({path.name: {"sha256": "x", "inputs": "y"}}))
+    assert pf.scripture_fix(path, wd, manifest(en=None)) == f"python3 -m exscriptor.build {wd} --languages la --force"
+    assert pf.scripture_fix(path, wd, manifest()) == f"python3 -m exscriptor.build {wd} --languages la,en --force"
+    edit = {"works": [{"slug": "w", "import_mode": "edit", "operations": [
+        {"op": "put_text", "section_id": 1, "language": "la", "content": "Rom. 5, 12.", "expected_text_id": 2},
+        {"op": "set_facsimile", "pages": [{"filename": "p1.jpg", "text_offset": 0}]}]}]}
+    assert pf.scripture_fix(tmp_path / "fix-v1.json", tmp_path, edit) == (
+        "this manifest anchors page scans to its text, so linking in place would move them: "
+        "the builder that wrote it must link before it anchors (exscriptor.scripture.link_manifest)")

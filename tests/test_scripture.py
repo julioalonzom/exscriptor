@@ -232,3 +232,12 @@ def test_a_partial_refresh_keeps_the_old_index(tmp_path, monkeypatch):
     monkeypatch.setattr(C, "build", lambda api=None: {"genesis": {1: 31}})
     r = CliRunner().invoke(C.app, ["index", "--out", str(out)])
     assert r.exit_code == 1 and out.read_text() == "{}"
+
+
+def test_additive_numerals_of_old_prints_are_read():
+    local = index() | {"psalmi": {40: 18, 50: 21}}
+    [candidate] = C.find("Rom. VIIII, 12", local)
+    assert candidate.target == "epistula-ad-romanos:9:12"
+    [candidate] = C.find("Psal. XXXX", local)
+    assert candidate.target == "psalmi:caput.40"
+    assert C.roman_value("IIII") == 4 and C.roman_value("LXXXX") == 90 and C.roman_value("IC") is None
