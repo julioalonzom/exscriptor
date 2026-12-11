@@ -245,3 +245,17 @@ def test_leaf_window_drops_the_printed_index_leaves():
     ocr = {"pg-010.jpg": "a", "pg-011.jpg": "b", "pg-252.jpg": "c", "pg-253.jpg": "index"}
     assert sorted(leaf_window(ocr, 11, 252)) == ["pg-011.jpg", "pg-252.jpg"]
     assert leaf_window(ocr, None, None) is ocr
+
+
+def test_a_leaf_opens_at_this_works_first_words_when_the_assembly_drops_the_other_voice(tmp_path):
+    """Two works printed on the same pages: the leaf opens with the other work's text,
+    which this work's assembly drops, so its offset is where this work's text begins."""
+    start2 = S1.index("Secundum vero")
+    pages = {"pg-1.md": "<<<OURS>>>\nPrimum argumentum est hoc, quod omnes doctores tenent.^[1. Arist.]\n<<<END OURS>>>",
+             "pg-2.md": "<<<THEIRS>>>\nAd articulum primum respondetur quod non.\n<<<END THEIRS>>>\n\n"
+                        "<<<OURS>>>\nSecundum vero ex auctoritate sumitur, et sapientiam infusam habent\n<<<END OURS>>>"}
+    rows = [row("pg-1.jpg", "s1", 0), row("pg-2.jpg", "s1", start2, 1)]
+    wd, m = work(tmp_path, rows, pages)
+    (wd / "assembled").mkdir()
+    (wd / "assembled" / "ASSEMBLY.json").write_text(json.dumps({"drop_layers": ["THEIRS"]}))
+    assert fx.gate(m, wd) == []
