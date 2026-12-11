@@ -225,7 +225,8 @@ exits 0. Draw lessons from approved batches only.
   Latin correction before the translation built on it. A translation
   follows the corrected Latin, never a defective live one. Stage the later
   one with `--after-batch-id <the earlier batch>`; without it `submit`
-  refuses a second pending batch on a work, since nobody ordered the two.
+  refuses a second pending batch of ours on a work (the listing shows only
+  batches staged with our owner's keys), since nobody ordered the two.
   If it warns that it could not check for one (the platform's listing was
   unreachable or unreadable), it has staged unchecked: look at the work's
   pending batches yourself before reporting.

@@ -180,7 +180,7 @@ def main(
         sys.exit("REFUSED:\n  " + "\n  ".join(found))
     try:
         found = pending_on_its_works(m, api, token, frozenset([supersedes_batch_id, *(after_batch_id or [])]))
-    except (OSError, ValueError) as e:  # unreachable, not JSON, or not the listing's shape
+    except (OSError, ValueError, TypeError) as e:  # unreachable, not JSON, or not the listing's shape
         print(f"warning: could not check for a pending batch on the same works ({e})", file=sys.stderr)
     if found:
         sys.exit("REFUSED:\n  " + "\n  ".join(found))

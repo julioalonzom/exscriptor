@@ -316,6 +316,13 @@ def test_a_listing_in_another_shape_is_an_error_the_caller_warns_about(monkeypat
         submit.pending_on_its_works(W1, "http://api", "stci_test")
 
 
+def test_a_listing_submit_cannot_read_is_a_warning_and_the_batch_still_goes(server, tmp_path, monkeypatch):
+    monkeypatch.setattr(submit.work_series, "check_manifest_work_series", lambda *a, **k: ([], []))
+    PENDING.append({"id": 5, "batch_slug": "x", "work_slugs": [{}]})  # passes the shape check, cannot be hashed
+    r = run(_with_slug(staged_manifest(tmp_path)))
+    assert r.exit_code == 0 and "could not check for a pending batch" in r.output, r.output
+
+
 def _with_slug(path, slug="w1"):
     """Give the staged manifest's work a slug, and a preflight report for the new bytes."""
     m = json.loads(path.read_text())
