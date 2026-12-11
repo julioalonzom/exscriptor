@@ -226,6 +226,9 @@ exits 0. Draw lessons from approved batches only.
   follows the corrected Latin, never a defective live one. Stage the later
   one with `--after-batch-id <the earlier batch>`; without it `submit`
   refuses a second pending batch on a work, since nobody ordered the two.
+  If it warns that it could not check for one (the platform's listing was
+  unreachable or unreadable), it has staged unchecked: look at the work's
+  pending batches yourself before reporting.
   The platform does not hold the order: name the batch to approve first in
   the later batch's summary, where the approver reads it.
 - **Each screen runs before staging:** a defect found while the batch is

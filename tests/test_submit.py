@@ -303,16 +303,17 @@ def test_the_pending_listing_is_read_past_a_full_page_whatever_total_says(monkey
     assert asked[1].endswith("offset=100")
 
 
-@pytest.mark.parametrize("page", [[], {"items": "no"}, {"items": [7]}, {"total": 3}])
+@pytest.mark.parametrize("page", [
+    [], {"items": "no"}, {"items": [7]}, {"total": 3},
+    {"items": [{"id": 5, "work_slugs": None}]}, {"items": [{"work_slugs": ["w1"]}]},
+    # a platform older than the light listing, and a page that mixes both
+    {"items": [{"id": 5, "batch_slug": "x", "manifest": {"works": [{"slug": "w1"}]}}]},
+    {"items": [{"id": 5, "batch_slug": "x", "work_slugs": ["w1"]}, {"id": 6, "manifest": {}}]},
+])
 def test_a_listing_in_another_shape_is_an_error_the_caller_warns_about(monkeypatch, page):
     _listing(monkeypatch, page)
     with pytest.raises(ValueError):
         submit.pending_on_its_works(W1, "http://api", "stci_test")
-
-
-def test_a_platform_without_the_light_listing_refuses_nothing(monkeypatch):
-    _listing(monkeypatch, {"items": [{"id": 5, "batch_slug": "x", "manifest": {"works": [{"slug": "w1"}]}}], "total": 900})
-    assert submit.pending_on_its_works(W1, "http://api", "stci_test") == []
 
 
 def _with_slug(path, slug="w1"):

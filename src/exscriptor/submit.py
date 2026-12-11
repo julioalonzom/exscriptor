@@ -117,7 +117,8 @@ def pending_on_its_works(manifest: dict, api: str, token: str, expected: frozens
     """Our pending batches on a work this manifest changes, other than the
     ``expected`` ones (the batch it corrects, the batches it is built on). A
     second batch nobody ordered after the first is built on text the first
-    changes, and the two cannot both land."""
+    changes, and the two cannot both land. Best effort: it reads, then the
+    caller sends, so two submissions at the same moment can still both stage."""
     slugs = {w.get("slug") for w in manifest.get("works") or []} - {None}
     if not slugs:
         return []
@@ -130,10 +131,11 @@ def pending_on_its_works(manifest: dict, api: str, token: str, expected: frozens
         with https.urlopen(req, timeout=timeout) as resp:
             page = json.load(resp)
         items = page.get("items") if isinstance(page, dict) else None
-        if not isinstance(items, list) or not all(isinstance(b, dict) for b in items):
+        if not isinstance(items, list) or not all(
+                isinstance(b, dict) and isinstance(b.get("id"), int) and isinstance(b.get("work_slugs"), list)
+                for b in items):
+            # also a platform older than the light listing, whose items carry manifests instead
             raise ValueError("the pending listing is not in the shape this version reads")
-        if any("work_slugs" not in b for b in items):
-            return []  # a platform older than the light listing: nothing to check against
         pending += items
         if len(items) < _PAGE:  # a full page may have another behind it, whatever `total` says
             break
