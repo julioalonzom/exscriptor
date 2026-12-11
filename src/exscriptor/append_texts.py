@@ -42,7 +42,7 @@ from typing import Any, Optional
 import typer
 from typing_extensions import Annotated
 
-from exscriptor import licence
+from exscriptor import licence, scripture
 from exscriptor.alignment import blocks
 
 app = typer.Typer(add_completion=False)
@@ -281,10 +281,12 @@ def main(
               batch_slug, title, reviews, source_language)
     if update_work:
         m["works"][0]["update_work"] = json.loads(update_work.read_text(encoding="utf-8"))
+    linked = scripture.link_manifest(m, [work])  # only as many as the live source carries
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(m, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     secs = m["works"][0]["sections"]
-    print(f"{out}: {sum(1 for s in secs if s['texts'])} translated sections, {len(secs)} in the manifest")
+    print(f"{out}: {sum(1 for s in secs if s['texts'])} translated sections, {len(secs)} in the manifest, "
+          f"{len(linked)} Scripture citation(s) linked")
     print(f"next: python3 -m exscriptor.alignment screen {out} ... ; python3 -m exscriptor.preflight {out}")
 
 

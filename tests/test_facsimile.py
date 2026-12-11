@@ -245,3 +245,12 @@ def test_leaf_window_drops_the_printed_index_leaves():
     ocr = {"pg-010.jpg": "a", "pg-011.jpg": "b", "pg-252.jpg": "c", "pg-253.jpg": "index"}
     assert sorted(leaf_window(ocr, 11, 252)) == ["pg-011.jpg", "pg-252.jpg"]
     assert leaf_window(ocr, None, None) is ocr
+
+
+def test_a_leaf_opening_on_a_linked_citation_is_found_where_its_display_begins():
+    """The page file prints « Rom. 5, 12 »; the section links it (exscriptor.scripture)."""
+    section = "Primum dictum.\n\nUt [[Rom. 5, 12|epistula-ad-romanos:5:12]] docet, peccatum in mundum intravit per unum hominem."
+    page = "Ut Rom. 5, 12 docet, peccatum in mundum intravit per unum hominem."
+    assert fx.locate(section, page) == section.index("Ut ")
+    words = [w for w, _ in fx._tokenize_with_offsets(section)]
+    assert "epistula" not in words and "romanos" not in words

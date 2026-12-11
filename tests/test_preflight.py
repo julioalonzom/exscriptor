@@ -1921,3 +1921,57 @@ def test_milestones_are_not_text_to_the_gates_but_reach_the_platform(tmp_path, m
     assert "{{16a3}}procedit" in json.dumps(sent[0])
     assert al.without_milestones({"content": la, "title": "{{x}}"}) == {
         "content": "Primum argumentum est hoc.^[1. Arist.]\n\nSecundum sic procedit.", "title": "{{x}}"}
+
+
+def test_scripture_gate_asks_for_a_link_and_names_the_command(tmp_path):
+    from exscriptor import scripture
+    m = manifest(la="Ut dicitur Rom. 5, 12.", en="As is said in Rom. 5:12.")
+    wd, path = make_work(tmp_path, m)
+    rep = pf.run(path, work_dir=wd)
+    g = rep["gates"]["scripture"]
+    assert not g["passed"] and len(g["findings"]) == 2, g
+    assert g["fix"].startswith(f"python3 -m exscriptor.scripture link {path}")
+    r = CliRunner().invoke(scripture.app, ["link", str(path)])
+    assert r.exit_code == 0 and "2 Scripture citation(s) linked" in r.output, r.output
+    rep = pf.run(path, work_dir=wd)
+    assert rep["gates"]["scripture"]["passed"] and rep["gates"]["parity"]["passed"]
+    # a citation the translation does not print is no finding: linking it would break parity
+    wd, path = make_work(tmp_path, manifest(la="Ut dicitur Rom. 5, 12.", en="As is said."))
+    assert pf.run(path, work_dir=wd)["gates"]["scripture"]["passed"]
+
+
+def test_scripture_gate_waives_one_finding_with_a_reason(tmp_path):
+    wd, path = make_work(tmp_path, manifest(la="Gen. 1, 1 et Rom. 5, 12.", en=None))
+    findings = pf.run(path, work_dir=wd)["gates"]["scripture"]["findings"]
+    (wd / "preflight-waivers.json").write_text(json.dumps(
+        [{"gate": "scripture", "finding": findings[0], "reason": "a person's name in this print, not Genesis"}]))
+    g = pf.run(path, work_dir=wd)["gates"]["scripture"]
+    assert [w["finding"] for w in g["waived"]] == findings[:1] and g["findings"] == findings[1:]
+
+
+def test_scripture_gate_leaves_an_edit_the_citations_the_live_text_already_had(tmp_path, monkeypatch):
+    wd = tmp_path / "work"
+    (wd / "manifests").mkdir(parents=True)
+    def edit(content):
+        return {"title": "X", "summary": "Corrections.", "works": [{"slug": "w", "import_mode": "edit",
+                "operations": [{"op": "put_text", "section_id": 12, "language": "la",
+                                "content": content, "expected_text_id": 7}]}]}
+    mp = wd / "manifests" / "fix-v1.json"
+    monkeypatch.setattr(pf, "live_before", lambda m, api=None: {(12, "la"): "Ut Rom. 5, 12 dicit, tacit."})
+    mp.write_text(json.dumps(edit("Ut Rom. 5, 12 dicit, facit.")))
+    g = pf.run(mp, work_dir=wd)["gates"]["scripture"]
+    assert g["passed"] and g["preexisting"]
+    mp.write_text(json.dumps(edit("Ut Rom. 5, 12 dicit, facit; Gen. 1, 1.")))
+    assert pf.run(mp, work_dir=wd)["gates"]["scripture"]["findings"] == ["section-12 [la]: unlinked 'Gen. 1, 1' -> genesis:1:1"]
+
+
+def test_scripture_gate_reads_a_translation_against_its_live_source(tmp_path):
+    live = {"slug": "w", "sections": [{"id": 2, "section_type": "quaestio",
+                                       "texts": {"la": {"content": "Ut [[Rom. 5, 12|epistula-ad-romanos:5:12]]."}}}]}
+    src = tmp_path / "live.json"
+    src.write_text(json.dumps(live))
+    m = {"works": [{"slug": "w", "import_mode": "append_texts", "sections": [
+        {"section_key": "section-2", "texts": [text("en", "As Rom. 5:12.", "translation")]}]}]}
+    assert pf.gate_scripture(m, [live]) == ["section-2 [en]: unlinked 'Rom. 5:12' -> epistula-ad-romanos:5:12"]
+    live["sections"][0]["texts"]["la"]["content"] = "Ut Rom. 5, 12."  # plain live Latin: nothing to match
+    assert pf.gate_scripture(m, [live]) == []

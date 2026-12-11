@@ -182,6 +182,9 @@ exits 0. Draw lessons from approved batches only.
   resolve; plain text for unkeyed or absent works. A citation governed by
   another author's name (`Caietan. in hoc art.`) is that author's
   reference, not a link to the commented work.
+- **Scripture citations are linked by the builders** (`build`, `manifest`,
+  `append_texts`) wherever every language of the section prints them;
+  preflight's `scripture` gate names the command for any other manifest.
 - **Commentary works**: a fully qualified `commented_locus` and a
   `commentary_on` relation in every batch, the commentator's words only
   (`../reference/api.md`, "Commentary works").

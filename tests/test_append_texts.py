@@ -1,6 +1,7 @@
 """A translation of a live work: every missing section, its titles, the Latin's structure."""
 import hashlib
 import json
+import sys
 
 import pytest
 from typer.testing import CliRunner
@@ -237,3 +238,15 @@ def test_our_own_translation_still_needs_the_credit(tmp_path):
                                     "https://veteranovis.org/x", "--batch-slug", "x-en-v1", "--title", "X",
                                     "--out", str(tmp_path / "m2.json")])
     assert r.exit_code != 0 and "--attribution is required" in str(r.exception) + r.output
+
+
+def test_a_translation_takes_the_scripture_links_of_its_live_source(tmp_path, monkeypatch):
+    live = json.loads(json.dumps(WORK))
+    live["sections"][0]["children"][0]["texts"]["la"]["content"] = (
+        "*Primum* [[Rom. 5, 12|epistula-ad-romanos:5:12]] est.\n\nSecundum Gen. 1, 1 ^[nota].")
+    monkeypatch.setattr(sys.modules[__name__], "WORK", live)
+    r, out = run(tmp_path, {2: "*First* Rom. 5:12 is.\n\nSecond Gen. 1:1 ^[note]."})
+    assert r.exit_code == 0, r.output
+    [text] = json.loads(out.read_text())["works"][0]["sections"][1]["texts"]
+    # the live Latin's link is matched; its plain Genesis stays plain in both
+    assert text["content"] == "*First* [[Rom. 5:12|epistula-ad-romanos:5:12]] is.\n\nSecond Gen. 1:1 ^[note]."

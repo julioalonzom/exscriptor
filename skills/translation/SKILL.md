@@ -63,7 +63,9 @@ finished").
      counts match before writing;
    - `^[…]` stays at its exact position, its prose translated, its leading
      number and citation abbreviations kept; `[[display|target]]` is carried
-     verbatim with only the display text translated;
+     verbatim with only the display text translated; every Scripture
+     citation kept with its chapter and verse (« Rom. 5:12 »), since the
+     builder links it only where both languages print it;
    - Greek stays; argument markers are translated (*Prob.*→*Proof*,
      *Resp.*→*I answer*, *nego*→*I deny*) with the source's italics;
    - the glossary's terms; the source's breaks, headings, bold, italics,
