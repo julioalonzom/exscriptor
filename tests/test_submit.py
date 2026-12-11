@@ -14,6 +14,9 @@ OURS = {"source_key": "x-en", "rights_basis": "own_contribution", "license_code"
         "attribution_text": "English translation by Vetera Novis (veteranovis.org)"}
 
 
+PENDING: list[dict] = []  # what the local platform lists as our pending batches
+
+
 @pytest.fixture
 def server(monkeypatch):
     """A local platform: records each request, answers with ``reply``."""
@@ -37,6 +40,8 @@ def server(monkeypatch):
 
         def do_GET(self):
             seen.append((self.path, self.headers["Authorization"], None))
+            if self.path.startswith("/api/corpus-imports?status=pending"):
+                return self._answer({"items": PENDING, "total": len(PENDING)})
             self._answer({"status": "approved", "review_note": "ok"})
 
     srv = HTTPServer(("127.0.0.1", 0), H)
@@ -47,6 +52,7 @@ def server(monkeypatch):
     monkeypatch.setattr(release, "problems", lambda: [])  # a test runs from a branch
     yield seen, reply
     srv.shutdown()
+    PENDING.clear()
 
 
 ONLINE = {"server-validate": {"valid": True, "errors": 0, "warnings": 0}}
@@ -290,11 +296,18 @@ def test_the_batch_it_corrects_its_older_revisions_and_a_retry_are_not_in_the_wa
     assert submit.pending_on_its_works(W1, "http://api", "stci_test") == []
 
 
-def test_the_pending_listing_is_read_to_its_end(monkeypatch):
-    asked = _listing(monkeypatch, {"items": [_pending(1, "a", ["w9"])], "total": 2},
-                     {"items": [_pending(2, "b", ["w1"])], "total": 2})
+def test_the_pending_listing_is_read_past_a_full_page_whatever_total_says(monkeypatch):
+    full = [_pending(n, f"b{n}", ["w9"]) for n in range(100)]
+    asked = _listing(monkeypatch, {"items": full}, {"items": [_pending(200, "b", ["w1"])], "total": 0})
     assert len(submit.pending_on_its_works(W1, "http://api", "stci_test")) == 1
-    assert asked[1].endswith("offset=1")
+    assert asked[1].endswith("offset=100")
+
+
+@pytest.mark.parametrize("page", [[], {"items": "no"}, {"items": [7]}, {"total": 3}])
+def test_a_listing_in_another_shape_is_an_error_the_caller_warns_about(monkeypatch, page):
+    _listing(monkeypatch, page)
+    with pytest.raises(ValueError):
+        submit.pending_on_its_works(W1, "http://api", "stci_test")
 
 
 def test_a_platform_without_the_light_listing_refuses_nothing(monkeypatch):
@@ -302,12 +315,30 @@ def test_a_platform_without_the_light_listing_refuses_nothing(monkeypatch):
     assert submit.pending_on_its_works(W1, "http://api", "stci_test") == []
 
 
+def _with_slug(path, slug="w1"):
+    """Give the staged manifest's work a slug, and a preflight report for the new bytes."""
+    m = json.loads(path.read_text())
+    m["works"][0]["slug"] = slug
+    path.write_text(json.dumps(m))
+    report = json.loads(preflight.report_path(path).read_text())
+    report["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    preflight.report_path(path).write_text(json.dumps(report))
+    return path
+
+
 def test_a_pending_batch_on_the_same_work_stops_the_submission(server, tmp_path, monkeypatch):
     seen, _ = server
-    monkeypatch.setattr(submit, "pending_on_its_works", lambda *a, **k: ["batch 5 (w1-latin) is pending on w1"])
-    r = run(staged_manifest(tmp_path))
-    assert r.exit_code != 0 and "REFUSED" in r.output and "batch 5" in r.output
-    assert seen == []
+    monkeypatch.setattr(submit.work_series, "check_manifest_work_series", lambda *a, **k: ([], []))
+    PENDING.append(_pending(5, "w1-latin", ["w1"]))
+    path = _with_slug(staged_manifest(tmp_path))
+    r = run(path)
+    assert r.exit_code != 0 and "REFUSED" in r.output and "batch 5 (w1-latin) is pending on w1" in r.output
+    assert [sent for sent in seen if sent[2] is not None] == []  # the listing was read, nothing was sent
+
+    # built on it, and saying so: it goes, and the record keeps the order
+    r = run(path, "--after-batch-id", "5")
+    assert r.exit_code == 0, r.output
+    assert json.loads((tmp_path / "w" / "staged.jsonl").read_text())["after_batch_ids"] == [5]
 
 
 def test_a_batch_built_on_a_pending_one_goes_when_it_says_so(server, tmp_path, monkeypatch):

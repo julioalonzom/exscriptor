@@ -76,10 +76,12 @@ def post(api: str, token: str, manifest: dict, timeout: float,
     return data
 
 
-def record_staged(manifest_path: Path, batch: dict) -> None:
+def record_staged(manifest_path: Path, batch: dict, after_batch_ids: list[int] | None = None) -> None:
     line = {"batch_id": batch.get("id"), "status": batch.get("status"), "manifest": manifest_path.name,
             "sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
             "supersedes_batch_id": batch.get("supersedes_batch_id"),
+            # the platform does not hold this order: the record is where it is kept
+            **({"after_batch_ids": after_batch_ids} if after_batch_ids else {}),
             "at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
     with (preflight.default_work_dir(manifest_path) / "staged.jsonl").open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(line) + "\n")
@@ -107,6 +109,9 @@ def refusals(manifest_path: Path, manifest: dict, api: str) -> list[str]:
     return found
 
 
+_PAGE = 100  # the listing's largest page
+
+
 def pending_on_its_works(manifest: dict, api: str, token: str, expected: frozenset[int | None] = frozenset(),
                          timeout: float = 30) -> list[str]:
     """Our pending batches on a work this manifest changes, other than the
@@ -120,22 +125,24 @@ def pending_on_its_works(manifest: dict, api: str, token: str, expected: frozens
     while True:
         req = urllib.request.Request(
             f"{api.rstrip('/')}/api/corpus-imports?status=pending&include_manifest=false"
-            f"&limit=100&offset={len(pending)}",
+            f"&limit={_PAGE}&offset={len(pending)}",
             headers={"Authorization": f"Bearer {token}", "Accept": "application/json"})
         with https.urlopen(req, timeout=timeout) as resp:
             page = json.load(resp)
-        items = page.get("items") or []
-        if items and "work_slugs" not in items[0]:
+        items = page.get("items") if isinstance(page, dict) else None
+        if not isinstance(items, list) or not all(isinstance(b, dict) for b in items):
+            raise ValueError("the pending listing is not in the shape this version reads")
+        if any("work_slugs" not in b for b in items):
             return []  # a platform older than the light listing: nothing to check against
         pending += items
-        if not items or len(pending) >= (page.get("total") or 0):
+        if len(items) < _PAGE:  # a full page may have another behind it, whatever `total` says
             break
     # an older revision of a pending batch is not in the way, nor is a retry of this one
     passed_over = {b.get("supersedes_batch_id") for b in pending} | expected
     return [
         f"batch {b['id']} ({b.get('batch_slug')}) is pending on {', '.join(sorted(shared))}: wait for its "
         f"decision, pass --supersedes-batch-id {b['id']} if this batch corrects it, or "
-        f"--after-batch-id {b['id']} if this batch is built on it and is approved after it"
+        f"--after-batch-id {b['id']} if this batch is built on it and must be approved after it"
         for b in pending
         if (shared := slugs & set(b["work_slugs"])) and b["id"] not in passed_over
         and b.get("batch_slug") != manifest.get("batch_slug")
@@ -148,7 +155,8 @@ def main(
     supersedes_batch_id: Annotated[Optional[int], typer.Option(
         help="The pending batch this one corrects (same works, same owner, still the tip)")] = None,
     after_batch_id: Annotated[Optional[list[int]], typer.Option(
-        help="A pending batch on the same work that this one is built on and is approved after (repeatable)")] = None,
+        help="A pending batch on the same work that this one is built on (repeatable). The platform does not "
+             "enforce the order: say in the batch summary which batch is approved first")] = None,
     timeout: Annotated[float, typer.Option(help="Seconds to wait for the staging report")] = 120,
     dry_run: Annotated[bool, typer.Option("--dry-run", help="Validate via /api/corpus-imports/validate without staging")] = False,
 ) -> None:
@@ -170,7 +178,7 @@ def main(
         sys.exit("REFUSED:\n  " + "\n  ".join(found))
     try:
         found = pending_on_its_works(m, api, token, frozenset([supersedes_batch_id, *(after_batch_id or [])]))
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError) as e:  # unreachable, not JSON, or not the listing's shape
         print(f"warning: could not check for a pending batch on the same works ({e})", file=sys.stderr)
     if found:
         sys.exit("REFUSED:\n  " + "\n  ".join(found))
@@ -194,7 +202,7 @@ def main(
     batch = {k: resp.get(k) for k in ("id", "status", "batch_slug", "title", "content_hash",
                                       "validation_report", "supersedes_batch_id",
                                       "superseded_by_batch_id", "is_current_revision")}
-    record_staged(path, batch)
+    record_staged(path, batch, after_batch_id)
     json.dump({"submitted": summarize(m), "batch": batch}, sys.stdout, ensure_ascii=False, indent=2)
     sys.stdout.write("\n")
     # a page-list refresh that drops no leaf is no defect (validate.refreshes_pages)

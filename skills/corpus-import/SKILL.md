@@ -132,7 +132,7 @@ unless production changes in between.
 6. **Submit:**
 
    ```bash
-   python3 -m exscriptor.submit <work>/manifests/<stem>.json [--supersedes-batch-id <id>]
+   python3 -m exscriptor.submit <work>/manifests/<stem>.json [--supersedes-batch-id <id>] [--after-batch-id <id>]
    ```
 
    It sends only a file with a passing preflight report for its exact
@@ -226,6 +226,8 @@ exits 0. Draw lessons from approved batches only.
   follows the corrected Latin, never a defective live one. Stage the later
   one with `--after-batch-id <the earlier batch>`; without it `submit`
   refuses a second pending batch on a work, since nobody ordered the two.
+  The platform does not hold the order: name the batch to approve first in
+  the later batch's summary, where the approver reads it.
 - **Each screen runs before staging:** a defect found while the batch is
   pending costs a round trip through the approver.
 - **A print artifact or own-line machine note** is removed with its whole
