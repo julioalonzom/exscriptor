@@ -252,6 +252,32 @@ def put_text_key(op: dict) -> str:
     return f"section-{op.get('section_id')}"
 
 
+def text_records(manifest):
+    """Every text object (dict) in the manifest with its section key."""
+    return per_work(manifest, _records)
+
+
+def _records(manifest):
+    def walk(node, key=""):
+        if isinstance(node, dict):
+            if node.get("op") == "put_text":
+                yield put_text_key(node), node
+                return
+            key = node.get("section_key") or node.get("slug") or str(node.get("id") or "") or key
+            texts = node.get("texts")
+            if isinstance(texts, list):
+                for t in texts:
+                    if isinstance(t, dict):
+                        yield key, t
+            for k, v in node.items():
+                if k != "texts":
+                    yield from walk(v, key)
+        elif isinstance(node, list):
+            for v in node:
+                yield from walk(v, key)
+    yield from walk(manifest)
+
+
 def manifest_texts(manifest):
     """(section key, language, content) for every text in a manifest."""
     return per_work(manifest, _texts)

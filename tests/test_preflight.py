@@ -1921,3 +1921,101 @@ def test_milestones_are_not_text_to_the_gates_but_reach_the_platform(tmp_path, m
     assert "{{16a3}}procedit" in json.dumps(sent[0])
     assert al.without_milestones({"content": la, "title": "{{x}}"}) == {
         "content": "Primum argumentum est hoc.^[1. Arist.]\n\nSecundum sic procedit.", "title": "{{x}}"}
+
+
+def test_scripture_gate_asks_for_a_link_and_names_the_command(tmp_path):
+    from exscriptor import scripture
+    m = manifest(la="Ut dicitur Rom. 5, 12.", en="As is said in Rom. 5:12.")
+    wd, path = make_work(tmp_path, m)
+    rep = pf.run(path, work_dir=wd)
+    g = rep["gates"]["scripture"]
+    assert not g["passed"] and len(g["findings"]) == 2, g
+    assert g["fix"].startswith(f"python3 -m exscriptor.scripture link {path}")
+    r = CliRunner().invoke(scripture.app, ["link", str(path)])
+    assert r.exit_code == 0 and "2 Scripture citation(s) linked" in r.output, r.output
+    rep = pf.run(path, work_dir=wd)
+    assert rep["gates"]["scripture"]["passed"] and rep["gates"]["parity"]["passed"]
+    # a citation the translation does not print is no finding: linking it would break parity
+    wd, path = make_work(tmp_path, manifest(la="Ut dicitur Rom. 5, 12.", en="As is said."))
+    assert pf.run(path, work_dir=wd)["gates"]["scripture"]["passed"]
+
+
+def test_scripture_gate_waives_one_finding_with_a_reason(tmp_path):
+    wd, path = make_work(tmp_path, manifest(la="Gen. 1, 1 et Rom. 5, 12.", en=None))
+    findings = pf.run(path, work_dir=wd)["gates"]["scripture"]["findings"]
+    (wd / "preflight-waivers.json").write_text(json.dumps(
+        [{"gate": "scripture", "finding": findings[0], "reason": "a person's name in this print, not Genesis"}]))
+    g = pf.run(path, work_dir=wd)["gates"]["scripture"]
+    assert [w["finding"] for w in g["waived"]] == findings[:1] and g["findings"] == findings[1:]
+
+
+def test_scripture_gate_leaves_an_edit_the_citations_the_live_text_already_had(tmp_path, monkeypatch):
+    wd = tmp_path / "work"
+    (wd / "manifests").mkdir(parents=True)
+    def edit(content):
+        return {"title": "X", "summary": "Corrections.", "works": [{"slug": "w", "import_mode": "edit",
+                "operations": [{"op": "put_text", "section_id": 12, "language": "la",
+                                "content": content, "expected_text_id": 7}]}]}
+    mp = wd / "manifests" / "fix-v1.json"
+    monkeypatch.setattr(pf, "live_before", lambda m, api=None: {(12, "la"): "Ut Rom. 5, 12 dicit, tacit."})
+    mp.write_text(json.dumps(edit("Ut Rom. 5, 12 dicit, facit.")))
+    g = pf.run(mp, work_dir=wd)["gates"]["scripture"]
+    assert g["passed"] and g["preexisting"]
+    mp.write_text(json.dumps(edit("Ut Rom. 5, 12 dicit, facit; Gen. 1, 1.")))
+    assert pf.run(mp, work_dir=wd)["gates"]["scripture"]["findings"] == ["section-12 [la]: unlinked 'Gen. 1, 1' -> genesis:1:1"]
+
+
+def test_scripture_gate_reads_a_translation_against_its_live_source(tmp_path):
+    live = {"slug": "w", "sections": [{"id": 2, "section_type": "quaestio",
+                                       "texts": {"la": {"content": "Ut [[Rom. 5, 12|epistula-ad-romanos:5:12]]."}}}]}
+    src = tmp_path / "live.json"
+    src.write_text(json.dumps(live))
+    m = {"works": [{"slug": "w", "import_mode": "append_texts", "sections": [
+        {"section_key": "section-2", "texts": [text("en", "As Rom. 5:12.", "translation")]}]}]}
+    assert pf.gate_scripture(m, [live]) == ["section-2 [en]: unlinked 'Rom. 5:12' -> epistula-ad-romanos:5:12"]
+    live["sections"][0]["texts"]["la"]["content"] = "Ut Rom. 5, 12."  # plain live Latin: nothing to match
+    assert pf.gate_scripture(m, [live]) == []
+
+
+LINKED = ("[[I Cor. 13, 1-3|epistula-i-ad-corinthios:13:1-13:3]] et [[Rom. 5, 12|epistula-ad-romanos:5:12]] "
+          "et [[Matth. 16, 18|matthaeus:16:18]] docent quod caritas omnium virtutum forma est.")
+
+
+def test_source_order_reads_a_linked_citation_as_its_display():
+    flow = ["DISPUTATIO III", P1, P2, "SECTIO II Utrum ens habeat passiones",
+            scripture_plain(LINKED), P4]
+    assert pf.gate_source_order(two_sections(f"{P1}\n\n{P2}", f"{LINKED}\n\n{P4}"), flow) == []
+
+
+def test_facsimile_start_reads_a_linked_opening_as_its_display():
+    # an apparatus paragraph that is all citations: read with its targets, the leaf looks foreign
+    from exscriptor import scripture
+    cited = "; ".join(f"Gen. {c}, 1" for c in range(1, 21)) + "."
+    linked, found = scripture.link(cited, scripture.index())
+    assert len(found) == 20
+    m = two_sections(f"{P1}\n\n{P2}", f"{linked}\n\n{P4}")
+    m["works"][0]["facsimile"] = [
+        {"filename": "pg-1.jpg", "section_path": "d/s1", "sequence": 0, "page_label": "p. 1", "text_offset": 0},
+        {"filename": "pg-2.jpg", "section_path": "d/s2", "sequence": 0, "page_label": "p. 2", "text_offset": 0}]
+    ocr = {"pg-1.jpg": f"{P1} {P2}", "pg-2.jpg": f"Utrum ens habeat passiones {cited} {P4}"}
+    assert pf.gate_facsimile_start(m, ocr) == []
+
+
+def scripture_plain(text):
+    from exscriptor import scripture
+    return scripture.plain(text)
+
+
+def test_scripture_fix_names_a_command_that_runs(tmp_path):
+    wd, path = make_work(tmp_path, manifest(la="Rom. 5, 12.", en=None))
+    plain = pf.scripture_fix(path, wd, manifest(en=None), [tmp_path / "live.json"])
+    assert plain == f"python3 -m exscriptor.scripture link {path} --source {tmp_path / 'live.json'}, then preflight again"
+    (wd / "BUILD.json").write_text(json.dumps({path.name: {"sha256": "x", "inputs": "y"}}))
+    assert pf.scripture_fix(path, wd, manifest(en=None)) == f"python3 -m exscriptor.build {wd} --languages la --force"
+    assert pf.scripture_fix(path, wd, manifest()) == f"python3 -m exscriptor.build {wd} --languages la,en --force"
+    edit = {"works": [{"slug": "w", "import_mode": "edit", "operations": [
+        {"op": "put_text", "section_id": 1, "language": "la", "content": "Rom. 5, 12.", "expected_text_id": 2},
+        {"op": "set_facsimile", "pages": [{"filename": "p1.jpg", "text_offset": 0}]}]}]}
+    assert pf.scripture_fix(tmp_path / "fix-v1.json", tmp_path, edit) == (
+        "this manifest anchors page scans to its text, so linking in place would move them: "
+        "the builder that wrote it must link before it anchors (exscriptor.scripture.link_manifest)")

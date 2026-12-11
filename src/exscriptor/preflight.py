@@ -33,6 +33,9 @@ Gates:
                (``seams.seam_violations``).
   parity       per section, every language has the same number of blocks,
                footnotes (``^[``) and citation links (``[[``).
+  scripture    every Scripture citation the Vulgate settles is a link, in every
+               language that prints it (``scripture.link_manifest``; the builders
+               link as they write, the report names the command for the rest).
   alignment    a batch carrying any translation (with the live source via
                ``--source`` when the batch has none) has a complete alignment report for its
                current text, one per translated language (``alignment check``; default
@@ -113,7 +116,7 @@ from pathlib import Path
 import typer
 from typing_extensions import Annotated
 
-from exscriptor import alignment, build, cache, facsimile, gloss, greek_screen, house, ledger, lexicon, release, seams, spotcheck, text_screen, validate, work_series
+from exscriptor import alignment, build, cache, facsimile, gloss, greek_screen, house, ledger, lexicon, release, scripture, seams, spotcheck, text_screen, validate, work_series
 from exscriptor.expand import DROP_CAP_SMALL
 from exscriptor.check_markers import NOTE_CUT, note_defects
 from exscriptor.orthography_screen import drop_editorial_notes, failing, manifest_units, read_allow_file, screen_text
@@ -225,30 +228,7 @@ def sections_by_key(manifest) -> dict[str, dict[str, str]]:
     return out
 
 
-def text_records(manifest):
-    """Every text object (dict) in the manifest with its section key."""
-    return ledger.per_work(manifest, _records)
-
-
-def _records(manifest):
-    def walk(node, key=""):
-        if isinstance(node, dict):
-            if node.get("op") == "put_text":
-                yield ledger.put_text_key(node), node
-                return
-            key = node.get("section_key") or node.get("slug") or str(node.get("id") or "") or key
-            texts = node.get("texts")
-            if isinstance(texts, list):
-                for t in texts:
-                    if isinstance(t, dict):
-                        yield key, t
-            for k, v in node.items():
-                if k != "texts":
-                    yield from walk(v, key)
-        elif isinstance(node, list):
-            for v in node:
-                yield from walk(v, key)
-    yield from walk(manifest)
+text_records = ledger.text_records
 
 
 FENCE = re.compile(r"^```.*?^```", re.M | re.S)
@@ -799,6 +779,41 @@ def gate_parity(manifest, sources: list[dict] = (), *, store: cache.Store | None
     return out
 
 
+def gate_scripture(manifest, sources: list[dict] = (), *, store: cache.Store | None = None) -> list[str]:
+    """A citation ``scripture.link_manifest`` would link and the text leaves plain; live texts
+    in ``sources`` are fixed, as ``parity`` reads them."""
+    cached = store is not None and store.enabled
+    out, live = [], set()
+    for key, (records, fixed) in scripture.sections(manifest, sources).items():
+        langs = {lang: r["content"] for lang, r in records.items()} | fixed
+        ck = f"{key}:{cache.hash_obj([[l, cache.hash_str(c), l in fixed] for l, c in sorted(langs.items())])}"
+        hit = store.get("scripture", ck) if cached else None
+        if hit is None:
+            hit = [f"{key} [{lang}]: unlinked {c.display!r} -> {c.target}"
+                   for lang, (_, added) in scripture.pending(langs, frozenset(fixed)).items() for c in added]
+            if cached:
+                store.set("scripture", ck, hit)
+        live.add(ck)
+        out.extend(hit)
+    if cached:
+        store.prune("scripture", live)
+    return out
+
+
+def scripture_fix(manifest_path: Path, work_dir: Path, manifest: dict, sources=()) -> str:
+    """The command that links a manifest: its builder when it has one, else the linker in place."""
+    rec = work_dir / "BUILD.json"
+    if rec.is_file() and manifest_path.name in json.loads(rec.read_text(encoding="utf-8")):
+        # BUILD.json does not record --languages: the manifest's own, source first as the builder wrote them
+        langs = ",".join(dict.fromkeys(t["language"] for _, t in text_records(manifest) if t.get("language")))
+        return f"python3 -m exscriptor.build {work_dir} --languages {langs} --force"
+    if scripture.anchors_pages(manifest):
+        return ("this manifest anchors page scans to its text, so linking in place would move them: "
+                "the builder that wrote it must link before it anchors (exscriptor.scripture.link_manifest)")
+    return (f"python3 -m exscriptor.scripture link {manifest_path}"
+            + "".join(f" --source {p}" for p in sources) + ", then preflight again")
+
+
 def gate_alignment(manifest, reports, sources: list[dict], source_language: str = "la") -> list[str]:
     """One alignment report per translated language (« <stem>.json » or
     « <stem>.<lang>.json »): a batch carrying en and es needs both."""
@@ -904,8 +919,8 @@ def strip_notes(text: str) -> str:
 
 
 def words(text: str) -> list[str]:
-    """Lowercased words of a block, notes and markup ignored."""
-    return re.findall(r"[^\W_]+", strip_notes(text).lower())
+    """Lowercased words of a block, notes, markup and link targets ignored."""
+    return re.findall(r"[^\W_]+", strip_notes(alignment.link_display(text)).lower())
 
 
 DUPLICATE_MIN_WORDS = 12
@@ -2337,7 +2352,8 @@ def gate_facsimile_start(manifest, ocr: dict[str, str] | None, language: str = "
                     store.set("facsimile_start", ck, res)
                 out.extend(res)
                 continue
-        lines = [title] + [ln for ln in strip_notes(content).splitlines() if not ln.startswith("#")]
+        lines = [title] + [ln for ln in strip_notes(alignment.link_display(content)).splitlines()
+                           if not ln.startswith("#")]
         probe = [w for w in (norm(x) for ln in lines for x in ln.split()) if len(w) >= 5][:START_WORDS]
         s0, s1 = score(probe, first), score(probe, nxt)
         if s0 < START_MIN or s1 > s0 + START_GAP:
@@ -2705,7 +2721,7 @@ def _work_spot_check_config(work_dir: Path) -> tuple[bool, float]:
 # gates over it, and a finding the live text already had is pre-existing: reported,
 # counted in the live debt, but not the batch's to carry. Without the live text
 # (offline, a text since replaced) the whole section answers, as before.
-RATCHET = ("residue", "orthography", "breathing", "spelling", "quotes", "seams", "parity", "duplicates", "translation")
+RATCHET = ("residue", "orthography", "breathing", "spelling", "quotes", "seams", "parity", "scripture", "duplicates", "translation")
 
 
 def live_before(manifest: dict, api: str | None = None) -> dict[tuple[int, str], str]:
@@ -2927,6 +2943,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         "quotes": gate_quotes(manifest, store=store),
         "seams": gate_seams(manifest, src_docs, store=store),
         "parity": gate_parity(manifest, src_docs, store=store),
+        "scripture": gate_scripture(manifest, src_docs, store=store),
         "alignment": gate_alignment(manifest, alignment_report, src_docs, source_language),
         "duplicates": gate_duplicates(manifest, store=store),
         "duplicate-pages": [] if edit_only else duplicate_pages(work_dir, store=store),
@@ -2985,6 +3002,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
                  "breathing": gate_breathing(bm),
                  "spelling": gate_spelling(bm, spelling, allow), "quotes": gate_quotes(bm),
                  "seams": gate_seams(bm, src_docs), "parity": gate_parity(bm, src_docs),
+                 "scripture": gate_scripture(bm, src_docs),
                  "duplicates": gate_duplicates(bm), "gloss": gate_gloss(bm, source_language),
                  "translation": gate_translation(bm, source_language),
                  **({"unknown": gate_unknown(bm, vocab, judged, own_verdicts)} if judged else {})}
@@ -3071,6 +3089,8 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
                                          "need 2 in tmp/**/readings.jsonl or qa-reports/blind-readings.jsonl")
             if why_refused:
                 gates[gate].setdefault("waiver_refused", {}).update(why_refused)
+    if gates["scripture"]["findings"]:
+        gates["scripture"]["fix"] = scripture_fix(manifest_path, work_dir, manifest, sources)
     if store.enabled:
         store.prune("ctx_waiver", live_ctx_w)
         store.save()
@@ -3332,6 +3352,8 @@ def main(
             print(f"       site reader read {form!r} as {rendered}: fix the page or note a printer's error")
         if len(g["findings"]) > 12:
             print(f"       … {len(g['findings']) - 12} more in {out.name}")
+        if g.get("fix"):
+            print(f"       fix: {g['fix']}")
         for f, why in g.get("waiver_refused", {}).items():
             print(f"       waiver refused ({why}): {str(f)[:100]}")
     waived = sum(len(g["waived"]) for g in rep["gates"].values())

@@ -62,7 +62,7 @@ import sys
 import urllib.parse
 from pathlib import Path
 
-from exscriptor import facsimile as facsimile_mod, https, licence, upload_scans, work_series
+from exscriptor import facsimile as facsimile_mod, https, licence, scripture, upload_scans, work_series
 from exscriptor.alignment import blocks
 from exscriptor.credentials import credential
 
@@ -526,6 +526,8 @@ def main() -> int:
         if any(w.get("slug") == edit["slug"] for w in manifest["works"]):
             ap.error("--edit-work cannot repeat a work slug in the batch")
         manifest["works"].append(edit)
+    # before the facsimile is anchored to this text (build's next step), and before preflight asks
+    linked = scripture.link_manifest(manifest)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     if (args.work_dir / "work.json").exists():
@@ -534,7 +536,7 @@ def main() -> int:
     secs = manifest["works"][0].get("sections", [])
     pages = manifest["works"][0].get("facsimile") or []
     print(f"{args.out}: {len(secs)} sections, {sum(len(s['texts']) for s in secs)} texts, "
-          f"{len(pages)} facsimile entries")
+          f"{len(pages)} facsimile entries, {len(linked)} Scripture citation(s) linked")
     print(f"next: python3 -m exscriptor.alignment screen {args.out} ... ; python3 -m exscriptor.preflight {args.out}")
     return 0
 

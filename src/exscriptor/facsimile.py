@@ -49,9 +49,17 @@ def _norm(text: str, limit: int | None = None) -> tuple[str, list[int]]:
     """Text without inline notes, emphasis or heading marks, whitespace runs as
     one space; with each kept character's index in the original."""
     out, idx, i, n = [], [], 0, len(text)
+    target = (-1, -1)  # a link's « |target]] »: apparatus, the page file prints only the display
     while i < n:
         if limit is not None and len(out) >= limit:
             break
+        if i == target[0]:
+            i = target[1]
+            continue
+        if text.startswith("[[", i) and (close := text.find("]]", i + 2)) > 0 \
+                and (bar := text.find("|", i + 2, close)) > 0:
+            target, i = (bar, close + 2), i + 2
+            continue
         if text[i] == "^" and i + 1 < n and text[i + 1] == "[":
             depth, i = 1, i + 2
             while i < n and depth:
@@ -269,6 +277,8 @@ def _word_fold(word: str) -> str:
 
 def _tokenize_with_offsets(text: str) -> list[tuple[str, int]]:
     out: list[tuple[str, int]] = []
+    # a link's target is no word of the page: blanked, so every offset stays the text's own
+    text = re.sub(r"\|[^\]|]*\]\]", lambda m: " " * len(m.group(0)), text)
     for m in re.finditer(r"[^\W\d_]+", text):
         w = _word_fold(m.group(0))
         if w:

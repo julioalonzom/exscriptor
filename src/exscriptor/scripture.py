@@ -1,0 +1,694 @@
+"""Scriptural citations as `[[display|target]]` links into the Vulgate works.
+
+The corpus holds the whole Latin Bible as one work per book (`biblia-sacra-
+vulgata`): a section per chapter (`canonical_locus: caput.N`) and a verse
+milestone per verse (`{{N:M}}`, `reference_scheme: "verse"`). So a citation
+in any work can point at the exact verse:
+
+    [[Rom. 5, 12|epistula-ad-romanos:5:12]]
+
+`parse_span_locus` resolves the span to the chapter section and returns the
+verse as `ref`, which the reader scrolls to; a chapter with no verse is a
+canonical locus (`epistula-ad-romanos:caput.5`).
+
+Rules (house style; tested in tests/test_scripture.py):
+
+- **The display never changes.** Only the target is new: `plain(new) ==
+  plain(old)`, as in every cross-work link.
+- **A candidate is linked only when the Vulgate has the address**: the book
+  chapter exists and, when a verse is read, the chapter has that many verses.
+  A reference the corpus cannot settle stays plain text — never a guessed
+  target.
+- **An ambiguous abbreviation never links without a verse.** "Num. II." is
+  "number 2" in this corpus, not Numbers 2; "Pet. III." is not a letter of
+  Peter; "Jud." is Judges or Jude; "Tit." is Titus or a heading. Those books
+  are marked `needs_verse`, so only `Num. 12, 3` links.
+- **Numbered books need their numeral.** "Cor. 13" does not say which letter;
+  "I Cor. 13" does. "Reg." alone is not a book.
+- **The numerals are the print's.** Roman or Arabic, as printed; the Vulgate's
+  own numbering (Psalms included) is what a verse is checked against.
+
+The module is work-agnostic: it knows the 73 books and the shape of a
+citation, never a work or a page. Its address space, `verse-index.json` beside
+it, is {book work key: {chapter: last verse}} read from the live Vulgate
+(`python3 -m exscriptor.scripture index` refreshes it); a verse the file lacks
+is not linked, so stale data leaves a citation plain, never wrongly linked.
+
+Every builder links a manifest's texts before writing it (`link_manifest`),
+and preflight's `scripture` gate fails on a citation that is still plain:
+
+    python3 -m exscriptor.scripture link <manifest> [--source <live.json>]
+"""
+from __future__ import annotations
+
+import functools
+import json
+import re
+import sys
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from pathlib import Path
+
+import typer
+from typing_extensions import Annotated
+
+from exscriptor import alignment, ledger
+
+# --------------------------------------------------------------------------
+# The 73 books, by corpus work key.
+#
+# `tokens` are lowercase, without a trailing dot. A numbered book lists the
+# tokens that carry its numeral separately (`ordinal`); `needs_verse` marks an
+# abbreviation that is also an ordinary word or numeral in these prints, so a
+# chapter-only match would be a false link.
+# --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Book:
+    key: str
+    ordinal: int
+    tokens: tuple[str, ...]
+    needs_verse: bool = False
+    # A chapter written in Arabic only: "Num." is the book when it reads
+    # "Num. 16", and a paragraph reference when it reads "Num. II." (number 2).
+    chapter_arabic: bool = False
+    # Extra tokens that only match with this book's ordinal ("regum" for
+    # "II Regum"); folded into the same (ordinal, token) lookup.
+    extra: tuple[str, ...] = ()
+
+
+BOOKS: tuple[Book, ...] = (
+    Book("genesis", 0, ("gen", "genes", "genesis", "gn")),
+    Book("exodus", 0, ("ex", "exod", "exodus")),
+    Book("leviticus", 0, ("lev", "levit", "leviticus")),
+    # "Num." is "number" in prints that number their paragraphs ("Num. II." = n. 2)
+    # and the book in others ("Num. 16. dicitur: Recedite…"): an Arabic chapter is
+    # the book, a Roman one the print's own numbered paragraph.
+    Book("numeri", 0, ("num", "numeri", "numbers"), chapter_arabic=True),
+    Book("deuteronomium", 0, ("deut", "deuter", "deuteronomium", "dt")),
+    Book("iosue", 0, ("jos", "josue", "iosue", "joshua"), needs_verse=True),
+    Book("iudices", 0, ("judic", "iudic", "judices", "iudices", "judges")),
+    Book("ruth", 0, ("ruth", "rt")),
+    Book("regum-i", 1, ("reg", "regum", "reges", "kings", "samuel", "rg")),
+    Book("regum-ii", 2, ("reg", "regum", "reges", "kings", "samuel", "rg")),
+    Book("regum-iii", 3, ("reg", "regum", "reges", "kings", "rg")),
+    Book("regum-iv", 4, ("reg", "regum", "reges", "kings", "rg")),
+    Book("paralipomenon-i", 1, ("par", "paral", "paralipomenon", "chronicles", "chron")),
+    Book("paralipomenon-ii", 2, ("par", "paral", "paralipomenon", "chronicles", "chron")),
+    Book("esdras", 1, ("esdr", "esdras", "ezra"), needs_verse=True),
+    Book("nehemias", 2, ("esdr", "esdras", "nehemias", "nehemiah"), needs_verse=True),
+    Book("tobias", 0, ("tob", "tobias", "tobit")),
+    Book("iudith", 0, ("jdt", "iudith", "judith")),
+    Book("esther", 0, ("est", "esther"), needs_verse=True),
+    Book("iob", 0, ("job", "iob")),
+    Book("psalmi", 0, ("ps", "psalm", "psal", "psalmi", "psalmus", "psalms", "psalmorum")),
+    Book("proverbia", 0, ("prov", "proverbia", "proverbs", "pr")),
+    Book("ecclesiastes", 0, ("eccl", "eccle", "eccles", "ecclesiastes", "ecclesiastae", "qohelet")),
+    Book("canticum-canticorum", 0, ("cant", "cantic", "canticum", "canticles", "canticorum", "song")),
+    Book("sapientia", 0, ("sap", "sapient", "sapientia", "wisdom")),
+    Book("ecclesiasticus", 0, ("eccli", "ecclus", "ecclesiasticus", "sirach", "sir",
+                              "eccl", "eccle", "eccles")),
+    Book("isaias", 0, ("is", "isa", "isai", "isaias", "isaiah", "esaias", "esa")),
+    Book("ieremias", 0, ("jer", "ier", "jerem", "ierem", "jeremias", "ieremias", "jeremiah")),
+    Book("lamentationes", 0, ("lam", "lament", "lamentationes", "lamentations")),
+    Book("baruch", 0, ("bar", "baruch"), needs_verse=True),
+    Book("ezechiel", 0, ("ez", "ezech", "ezechiel", "ezekiel")),
+    Book("daniel", 0, ("dan", "daniel")),
+    Book("osee", 0, ("os", "osee", "hosea"), needs_verse=True),
+    Book("ioel", 0, ("joel", "ioel")),
+    Book("amos", 0, ("am", "amos"), needs_verse=True),
+    Book("abdias", 0, ("abd", "abdias", "obadiah", "obad")),
+    Book("ionas", 0, ("jon", "jonas", "jonah"), needs_verse=True),
+    Book("michaeas", 0, ("mich", "michaeas", "micah", "mch"), needs_verse=True),
+    Book("nahum", 0, ("nah", "nahum")),
+    Book("habacuc", 0, ("hab", "habacuc", "habakkuk")),
+    Book("sophonias", 0, ("soph", "sophonias", "zephaniah"), needs_verse=True),
+    Book("aggaeus", 0, ("agg", "aggaeus", "haggai")),
+    Book("zacharias", 0, ("zach", "zacharias", "zechariah"), needs_verse=True),
+    Book("malachias", 0, ("mal", "malachias", "malachi"), needs_verse=True),
+    Book("machabaeorum-i", 1, ("mach", "machab", "macc", "machabaeorum", "maccabees")),
+    Book("machabaeorum-ii", 2, ("mach", "machab", "macc", "machabaeorum", "maccabees")),
+    Book("matthaeus", 0, ("mt", "matt", "matth", "matthaeus", "matthew", "mathei")),
+    Book("marcus", 0, ("mc", "marc", "marcus", "mark", "marci")),
+    Book("lucas", 0, ("lc", "luc", "lucas", "luke", "lucae")),
+    # « Io. VIII. 44 », « 1. Io. V. 7 »: a common abbreviation of John in these prints (some 300
+    # citations in ten works' assemblies, 2026-12-11); « Iob » is its own token, so no book is ambiguous.
+    Book("ioannes", 0, ("jo", "jn", "joan", "ioan", "ioannes", "john", "joh", "io")),
+    Book("actus-apostolorum", 0, ("act", "actor", "actus", "acta", "acts", "apostolorum")),
+    Book("epistula-ad-romanos", 0, ("rom", "romanos", "romans"), needs_verse=False),
+    Book("epistula-i-ad-corinthios", 1, ("cor", "corinth", "corinthios", "corinthians")),
+    Book("epistula-ii-ad-corinthios", 2, ("cor", "corinth", "corinthios", "corinthians")),
+    Book("epistula-ad-galatas", 0, ("gal", "galat", "galatae", "galatas", "galatians"), needs_verse=False),
+    Book("epistula-ad-ephesios", 0, ("eph", "ephes", "ephesios", "ephesians"), needs_verse=False),
+    Book("epistula-ad-philippenses", 0, ("phil", "philip", "philipp", "philippenses", "philippians"), needs_verse=True),
+    Book("epistula-ad-colossenses", 0, ("col", "coloss", "colossenses", "colossians"), needs_verse=True),
+    Book("epistula-i-ad-thessalonicenses", 1, ("thess", "thessalonicenses", "thessalonians")),
+    Book("epistula-ii-ad-thessalonicenses", 2, ("thess", "thessalonicenses", "thessalonians")),
+    Book("epistula-i-ad-timotheum", 1, ("tim", "timotheum", "timothy")),
+    Book("epistula-ii-ad-timotheum", 2, ("tim", "timotheum", "timothy")),
+    Book("epistula-ad-titum", 0, ("tit", "titum", "titus"), needs_verse=True),
+    Book("epistula-ad-philemonem", 0, ("phlm", "philem", "philemon", "philemonem")),
+    Book("epistula-ad-hebraeos", 0, ("hebr", "heb", "hebraeos", "hebrews")),
+    Book("epistula-catholica-iacobi", 0, ("jac", "iac", "jacob", "iacon", "james"), needs_verse=True),
+    Book("epistula-i-petri", 1, ("pet", "petr", "pt", "peter", "petri")),
+    Book("epistula-ii-petri", 2, ("pet", "petr", "pt", "peter", "petri")),
+    Book("epistula-i-ioannis", 1, ("jo", "jn", "joan", "ioan", "ioannes", "john", "joh", "io")),
+    Book("epistula-ii-ioannis", 2, ("jo", "jn", "joan", "ioan", "ioannes", "john", "joh", "io")),
+    Book("epistula-iii-ioannis", 3, ("jo", "jn", "joan", "ioan", "ioannes", "john", "joh", "io")),
+    Book("epistula-iudae", 0, ("judae", "iudae", "jude", "iudas"), needs_verse=True),
+    Book("apocalypsis-ioannis", 0, ("apoc", "apc", "apocalypsis", "revelation", "rev", "ap")),
+)
+
+
+def _lookup() -> dict[tuple[int, str], list[Book]]:
+    table: dict[tuple[int, str], list[Book]] = {}
+    for book in BOOKS:
+        for token in book.tokens + book.extra:
+            table.setdefault((book.ordinal, token), []).append(book)
+    return table
+
+
+_LOOKUP = _lookup()
+
+# Forms this module refuses on purpose, so a caller can report them instead of
+# silently treating them as non-scriptural: a bare "Jud." is Judges or Jude,
+# and a bare "Jud." is far more often a person than a book.
+AMBIGUOUS = {
+    "jud": "Iudices or Iudae; write Judic. or Iudae",
+    "iud": "Iudices or Iudae; write Iudic. or Iudae",
+}
+
+_NUM = r"(?:[0-9]{1,3}|[IVXLCivxlc]{1,7})"
+_ORDINAL_WORDS = {"prima": 1, "secunda": 2, "tertia": 3, "quarta": 4}
+
+BOOK_RE = re.compile(
+    r"(?<![\w])"
+    # The numeral of a numbered book: "I Cor.", "1. Cor.", "Prima ad Cor."
+    r"(?:(?P<ord>[1-4]|[IVX]{1,3}|Prima|Secunda|Tertia|Quarta)\.?\s+)?"
+    r"(?:(?P<prep>[Aa]d|[Ii]n|[Ee]x)\s+)?"  # "ad Rom." / "in Ps." / "ex Ps."
+    # The book's own token, then a separator: a dot ("Rom. 5", "Rom.5") or
+    # whitespace ("Rom 5"). Without one there is no citation — "Isai." is not
+    # "Isa" + the numeral "i".
+    r"(?P<book>[A-Z][A-Za-z]{1,14})(?:\.\s*|\s+)"
+    # "Act. Apost." / "Act. Ap.": the book's own second word.
+    r"(?:(?:Apost(?:olorum)?|Ap)\.\s+)?"
+    # "cap."/"caput" may drop the dot; a bare "c" is only "caput" with one,
+    # or "Ps. cxv" would read as "Ps. c. xv" (and Psalm 118 as Psalm 18).
+    r"(?:(?:c\.\s*|(?:cap|caput|capitulum)\.?\s*))?"
+    r"(?P<chap>" + _NUM + r")(?![\w])"
+    # A verse: after ",", ":" or "."; the print usually labels it "v.",
+    # "vers." or "nu." ("Act. II. v. 24" is verse 24, never verse 5).
+    r"(?:"
+    r"(?:\s*[,:.]\s*(?:(?:vers|verse|vv|v|n|nu|num)\.?\s*)?"
+    r"|\s+(?:vers|verse|vv|v|n|nu|num)\.?\s*"
+    # Some apparatus write chapter and verse apart, with no mark
+    # between them: « Deut. XXXII 40 », « I Cor. II 10 ». Only a number that
+    # the Vulgate has as a verse in that chapter is read as one.
+    r"|\s+)"
+    r"(?P<verse>" + _NUM + r")(?![\w])"
+    r"(?:\s*[-–]\s*(?P<verse2>" + _NUM + r")(?![\w]))?"
+    r")?"
+)
+
+
+def roman_value(numeral: str) -> int | None:
+    """A Roman numeral's value, or None if it is not one (strict order: a
+    numeral written IVIIL resolves to nothing rather than to a guess)."""
+    if not numeral or not re.fullmatch(r"[IVXLCivxlc]{1,7}", numeral):
+        return None
+    values = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100}
+    total, previous = 0, 0
+    for character in reversed(numeral.upper()):
+        value = values[character]
+        if value < previous:
+            total -= value
+        else:
+            total += value
+            previous = value
+    if total <= 0:
+        return None
+    # A numeral the strict parser accepts must also spell itself: "IIII" is
+    # four in old prints, but "IC" is nobody's hundred and ninety-nine.
+    canonical = _format_roman(total)
+    if numeral.upper() not in (canonical, *_format_roman_weak(total)):
+        return None
+    return total
+
+
+def _format_roman(value: int) -> str:
+    out = []
+    for letter, amount in (("C", 100), ("XC", 90), ("L", 50), ("XL", 40),
+                           ("X", 10), ("IX", 9), ("V", 5), ("IV", 4), ("I", 1)):
+        while value >= amount:
+            out.append(letter)
+            value -= amount
+    return "".join(out)
+
+
+def _format_roman_weak(value: int) -> tuple[str, str]:
+    """The additive spellings old prints also use: IIII for four, VIIII for
+    nine, XXXX for forty, LXXXX for ninety; and a bare run of I up to twelve."""
+    run = "I" * value if value <= 12 else ""
+    out = []
+    for letter, amount in (("C", 100), ("L", 50), ("X", 10), ("V", 5), ("I", 1)):
+        count, value = divmod(value, amount)
+        out.append(letter * count)
+    return "".join(out), run
+
+
+def to_number(text: str) -> int | None:
+    """A citation numeral, Arabic or Roman, as a number."""
+    if text.isdigit():
+        return int(text)
+    return roman_value(text)
+
+
+def _ordinal_value(text: str | None) -> int:
+    if not text:
+        return 0
+    lowered = text.lower()
+    if lowered in _ORDINAL_WORDS:
+        return _ORDINAL_WORDS[lowered]
+    value = to_number(text)
+    return value if value in (1, 2, 3, 4) else 0
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """One scriptural citation found in a text."""
+
+    start: int
+    end: int
+    display: str
+    book: str
+    chapter: int
+    verse: int | None
+    verse_end: int | None
+    # The address the reader should land on, in the platform's own syntax.
+    target: str
+
+    @property
+    def link(self) -> str:
+        return f"[[{self.display}|{self.target}]]"
+
+
+def find(
+    text: str,
+    chapter_verses: dict[str, dict[int, int]],
+) -> list[Candidate]:
+    """Every scriptural citation in ``text`` the Vulgate can settle.
+
+    ``chapter_verses`` is {work key: {chapter: last verse}} from the live
+    Vulgate outlines (``index()``). A reference to a
+    chapter or verse the corpus does not hold is not returned: it stays text.
+    """
+    candidates: list[Candidate] = []
+    for match in BOOK_RE.finditer(text):
+        candidate = _candidate(match, text, chapter_verses)
+        if candidate is not None:
+            candidates.append(candidate)
+    return _drop_overlaps(candidates)
+
+
+def _candidate(
+    match: re.Match[str], text: str, chapter_verses: dict[str, dict[int, int]]
+) -> Candidate | None:
+    token = match.group("book").lower()
+    ordinal = _ordinal_value(match.group("ord"))
+    if token in AMBIGUOUS:
+        return None
+    books = _LOOKUP.get((ordinal, token)) or _LOOKUP.get((0, token)) or []
+    # "Eccl. 3, 5" is Ecclesiastes or Ecclesiasticus; only the address decides.
+    # A numbered book written without its numeral ("Cor. 13") names none.
+    if not books or any(book.ordinal for book in books) and not ordinal:
+        return None
+    chapter = to_number(match.group("chap"))
+    if chapter is None:
+        return None
+    if any(book.chapter_arabic for book in books) and not match.group("chap").isdigit():
+        # A Roman chapter is the print's own numbered paragraph ("Num. II."),
+        # unless a verse follows after a period: "Num. XXIV. 2" is Scripture.
+        between = text[match.end("chap"):match.start("verse")] if match.group("verse") else ""
+        if not (match.group("verse") and "." in between and "," not in between):
+            return None
+    # "Is. l. III" is Isaiah, book III: a bare « l. » is liber/lectio in these
+    # prints, not the numeral 50. (The same guard as « c. » for caput.)
+    if match.group("chap").lower() == "l" and text[match.end("chap"):match.end("chap") + 1] == ".":
+        return None
+    verse = to_number(match.group("verse")) if match.group("verse") else None
+    verse_end = to_number(match.group("verse2")) if match.group("verse2") else None
+
+    settled, chapter_only = [], []
+    for book in books:
+        chapters = chapter_verses.get(book.key)
+        if not chapters or chapter not in chapters:
+            continue
+        limit = chapters[chapter]
+        if verse is not None and 1 <= verse <= limit and (
+                verse_end is None or verse <= verse_end <= limit):
+            settled.append((book, verse, verse_end))
+        elif not book.needs_verse:
+            chapter_only.append((book, None, None))
+    # A verse the Vulgate does not hold there leaves the chapter; an address
+    # two books can carry is no link at all.
+    candidates = settled or chapter_only
+    if len({book.key for book, _, _ in candidates}) != 1:
+        return None
+    book, verse, verse_end = candidates[0]
+    # The number was read but the chapter has no such verse: it is not a verse
+    # of this citation, so it stays outside the link (« Rom. 5, 99 »).
+    end = match.end() if verse is not None else match.end("chap")
+    # « Act. II. V. 24. »: a small Roman numeral before another number is the
+    # print's verse label (« V. » = « vers. »), not verse 5. Link the chapter.
+    if (verse is not None and not match.group("verse").isdigit() and verse <= 5
+            and re.match(r"[\s.,:;]*\d", text[end:])):
+        verse = verse_end = None
+        end = match.end("chap")
+
+    if verse is not None:
+        span = f"{chapter}:{verse}"
+        if verse_end is not None and verse_end > verse:
+            span = f"{span}-{chapter}:{verse_end}"
+        target = f"{book.key}:{span}"
+    else:
+        target = f"{book.key}:caput.{chapter}"
+    # A numeral before an unnumbered book is the note's own number ("3 Gen.
+    # 2, 17" in a footnote list), never part of the citation.
+    start = match.start()
+    if match.group("ord") and not book.ordinal:
+        start = match.start("prep") if match.group("prep") else match.start("book")
+    display = text[start:end]
+    return Candidate(
+        start=start,
+        end=end,
+        display=display,
+        book=book.key,
+        chapter=chapter,
+        verse=verse,
+        verse_end=verse_end,
+        target=target,
+    )
+
+
+def _drop_overlaps(candidates: list[Candidate]) -> list[Candidate]:
+    """The longest match wins where two overlap ("I Cor. 13" over "Cor. 13")."""
+    out: list[Candidate] = []
+    for candidate in sorted(candidates, key=lambda c: (c.start, -(c.end - c.start))):
+        if out and candidate.start < out[-1].end:
+            continue
+        out.append(candidate)
+    return out
+
+
+_ALREADY = re.compile(r"\[\[[^\]]*\]\]|\{\{[^}]*\}\}|`[^`]*`")
+_LINK = re.compile(r"\[\[[^\]]*\]\]")
+_MILESTONE = re.compile(r"\{\{[^}]*\}\}")
+
+
+# The text as the reader shows it, every link's target dropped (the reader's own rule, a printed
+# bracket kept in the display): one parser for the whole library.
+plain = alignment.link_display
+
+
+def link_count(text: str) -> int:
+    """Links a text already carries: the parity gate's own count."""
+    return len(_LINK.findall(text))
+
+
+def find_links(
+    text: str,
+    chapter_verses: dict[str, dict[int, int]],
+    drop_targets: frozenset[str] = frozenset(),
+) -> list[Candidate]:
+    """The citations that may be linked: not inside a link, milestone or code,
+    and not among the targets the platform refused."""
+    protected = [(m.start(), m.end()) for m in _ALREADY.finditer(text)]
+
+    def inside(position: int) -> bool:
+        return any(start <= position < end for start, end in protected)
+
+    return [
+        c for c in find(text, chapter_verses)
+        if not inside(c.start) and c.target not in drop_targets
+        and not breaks_emphasis(text, c)
+    ]
+
+
+def breaks_emphasis(text: str, candidate: Candidate) -> bool:
+    """Whether linking the citation would leave its italic markers literal.
+
+    These prints set a citation in italics and then a superscript note number:
+    `*Deut. xxx*¹⁵⁻¹⁸`. A link inside the run puts `[` before the closing `*`,
+    and CommonMark then refuses to close the emphasis (`]` + `¹` is neither
+    right-flanking nor followed by punctuation), so the reader would show
+    stray asterisks. The citation stays plain instead.
+    """
+    left = candidate.start
+    while left > 0 and text[left - 1] == "*":
+        left -= 1
+    stars = candidate.start - left
+    if stars == 0 or not text.startswith("*" * stars, candidate.end):
+        return False
+    after = text[candidate.end + stars:candidate.end + stars + 1]
+    return bool(after) and (after.isalnum() or after.isdigit())
+
+
+def link(
+    text: str,
+    chapter_verses: dict[str, dict[int, int]],
+    drop_targets: frozenset[str] = frozenset(),
+) -> tuple[str, list[Candidate]]:
+    """The text with every settled scriptural citation linked, and the links.
+
+    Display text is untouched: `plain(result) == plain(text)`. One text on its
+    own: a translation with another language of the same section goes through
+    `link_section`, which keeps the languages' link counts equal.
+    """
+    found = find_links(text, chapter_verses, drop_targets)
+    return _join(text, found), found
+
+
+def link_section(
+    languages: dict[str, str],
+    chapter_verses: dict[str, dict[int, int]],
+    drop_targets: frozenset[str] = frozenset(),
+    fixed: frozenset[str] = frozenset(),
+) -> dict[str, tuple[str, list[Candidate], list[Candidate]]]:
+    """Link one section's languages so every language carries the same links.
+
+    ``parity`` counts links per section and fails when the languages differ, so
+    a citation is linked only where **every** language of the section prints
+    it, as many times as the scarcest language prints it. The third element of
+    each value is what was left plain: a citation the Latin prints and a
+    translation does not, which is the translation's own gap, never a guess.
+
+    A language in ``fixed`` is live text this batch cannot change (the Latin a
+    new translation pairs with): it gains no link, and the others gain only as
+    many of a target as it already carries. Links a text already has count
+    toward its target, so a translation of linked Latin is linked to match.
+
+    Returns {language: (linked text, links added, citations left plain)}.
+    """
+    texts = {language: text for language, text in languages.items() if text}
+    if not texts:
+        return {}
+    found = {language: [] if language in fixed else find_links(text, chapter_verses, drop_targets)
+             for language, text in texts.items()}
+    kept = found
+    if len(texts) > 1:
+        have = {language: Counter(_linked_targets(text)) for language, text in texts.items()}
+        want = {target: min(have[language][target]
+                             + sum(c.target == target for c in found[language]) for language in texts)
+                for target in {c.target for candidates in found.values() for c in candidates}}
+        kept = {language: _first_each(candidates, Counter(
+                    {target: n - have[language][target] for target, n in want.items()}))
+                for language, candidates in found.items()}
+    out = {}
+    for language, text in texts.items():
+        added = kept[language]
+        skipped = [candidate for candidate in found[language] if candidate not in added]
+        out[language] = (_join(text, added), added, skipped)
+    return out
+
+
+def _linked_targets(text: str) -> list[str]:
+    """The target of every link the text carries, read as ``plain`` reads them
+    (a printed bracket in the display included)."""
+    out, cursor = [], 0
+    while (opening := text.find("[[", cursor)) >= 0 and (closing := text.find("]]", opening + 2)) >= 0:
+        inner = text[opening + 2:closing]
+        if "[[" not in inner and "|" in inner:
+            out.append(inner.split("|", 1)[1].strip())
+        cursor = closing + 2
+    return out
+
+
+def _first_each(
+    candidates: list[Candidate], budget: Counter[str]
+) -> list[Candidate]:
+    """The first ``budget[target]`` candidates of each target, in text order."""
+    left = Counter(budget)
+    out = []
+    for candidate in candidates:
+        if left[candidate.target] > 0:
+            left[candidate.target] -= 1
+            out.append(candidate)
+    return out
+
+
+def _join(text: str, candidates: list[Candidate]) -> str:
+    out, cursor = [], 0
+    for candidate in candidates:
+        start, end = _bracketed(text, candidate)
+        out.append(text[cursor:start])
+        out.append(f"[[{text[start:end]}|{candidate.target}]]")
+        cursor = end
+    out.append(text[cursor:])
+    return "".join(out)
+
+
+def _bracketed(text: str, candidate: Candidate) -> tuple[int, int]:
+    """A citation the print sets in square brackets is linked with them.
+
+    `[Rom. 4]` becomes `[[[Rom. 4]|epistula-ad-romanos:caput.4]]`, not
+    `[[[Rom. 4|…]]]`: the reader's parser starts at the first `[[`, so a link
+    opened right after the printed bracket would swallow it into the display.
+    """
+    # A note opener ("^[") is not a printed bracket: absorbing it would make
+    # the note begin "[[[", not a citation in brackets.
+    if (candidate.start > 0 and text[candidate.start - 1] == "["
+            and not (candidate.start > 1 and text[candidate.start - 2] == "^")):
+        closing = re.match(r"[\s.,;]*\]", text[candidate.end:])
+        if closing:
+            return candidate.start - 1, candidate.end + closing.end()
+    return candidate.start, candidate.end
+
+
+# --------------------------------------------------------------------------
+# The address space, and a manifest's texts.
+# --------------------------------------------------------------------------
+
+INDEX = Path(__file__).with_name("verse-index.json")
+
+
+@functools.lru_cache(maxsize=None)
+def index(path: Path = INDEX) -> dict[str, dict[int, int]]:
+    """{book work key: {chapter: last verse}} as the corpus held it when the file was refreshed."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    return {key: {int(chapter): verses for chapter, verses in chapters.items()}
+            for key, chapters in data.items()}
+
+
+def load(path: Path | None = None) -> dict[str, dict[int, int]]:
+    """``index`` under the name scriptorium's scripts call (``scripture_index.load``)."""
+    return index(Path(path) if path else INDEX)
+
+
+def build(api: str | None = None) -> dict[str, dict[int, int]]:
+    """The index read from the live outlines (``ref_last`` of each chapter section)."""
+    from exscriptor import snapshot  # snapshot imports manifest, which imports this module
+    api = api or snapshot.credential("SCHOLA_API_URL", required=False) or snapshot.API
+    out: dict[str, dict[int, int]] = {}
+    for book in BOOKS:
+        try:
+            outline = snapshot.get(api, f"/api/works/{book.key}/outline")
+        except SystemExit as error:
+            print(f"{book.key}: {error}", file=sys.stderr)
+            continue
+        chapters: dict[int, int] = {}
+        for section in outline.get("sections") or []:
+            last = section.get("ref_last")
+            if not last or ":" not in last:
+                continue
+            chapter, verse = last.split(":", 1)
+            if chapter.isdigit() and verse.isdigit():
+                chapters[int(chapter)] = max(chapters.get(int(chapter), 0), int(verse))
+        if chapters:
+            out[book.key] = dict(sorted(chapters.items()))
+    return out
+
+
+def pending(languages: dict[str, str], fixed: frozenset[str] = frozenset(),
+            chapter_verses: dict[str, dict[int, int]] | None = None) -> dict[str, tuple[str, list[Candidate]]]:
+    """{language: (linked text, links added)} for one section; a language with nothing to add is left out."""
+    if not set(languages) - fixed:
+        return {}
+    done = link_section(languages, chapter_verses or index(), fixed=fixed)
+    return {language: (text, added) for language, (text, added, _) in done.items() if added}
+
+
+def sections(manifest: dict, sources=()) -> dict[str, tuple[dict[str, dict], dict[str, str]]]:
+    """{section key: ({language: text record}, {language: live text the batch does not carry})}.
+
+    ``sources`` are live snapshots (preflight's ``--source``): a language they hold and the
+    batch does not is fixed, as ``parity`` reads it."""
+    records: dict[str, dict[str, dict]] = defaultdict(dict)
+    for key, record in ledger.text_records(manifest):
+        if record.get("language") and isinstance(record.get("content"), str):
+            records[key][record["language"]] = record
+    live: dict[str, dict[str, str]] = defaultdict(dict)
+    for doc in sources:
+        for key, language, content in ledger.manifest_texts(doc):
+            if key in records and language not in records[key]:
+                live[key].setdefault(language, content)
+    return {key: (langs, live[key]) for key, langs in records.items()}
+
+
+def link_manifest(manifest: dict, sources=()) -> list[tuple[str, str, Candidate]]:
+    """Link every settled citation in the manifest's texts, in place; returns (key, language, link)."""
+    out = []
+    for key, (records, live) in sections(manifest, sources).items():
+        texts = {language: record["content"] for language, record in records.items()}
+        for language, (text, added) in pending(texts | live, frozenset(live)).items():
+            records[language]["content"] = text
+            out += [(key, language, candidate) for candidate in added]
+    return out
+
+
+def anchors_pages(manifest: dict) -> bool:
+    return any(w.get("facsimile") or any(o.get("op") == "set_facsimile" for o in w.get("operations") or [])
+               for w in manifest.get("works") or [])
+
+
+app = typer.Typer(add_completion=False, help="Scripture citations linked to the Vulgate works.")
+
+
+@app.command("link")
+def link_command(
+    manifest: Annotated[Path, typer.Argument(help="A manifest no builder recorded (an edit, a translation)")],
+    source: Annotated[list[Path], typer.Option(help="Live snapshot the batch pairs with (as preflight's --source)")] = None,
+) -> None:
+    """Link the manifest's Scripture citations in place, display unchanged."""
+    from exscriptor.preflight import default_work_dir
+    work = default_work_dir(manifest)
+    built = json.loads((work / "BUILD.json").read_text(encoding="utf-8")) if (work / "BUILD.json").is_file() else {}
+    if manifest.name in built:
+        sys.exit(f"REFUSED: exscriptor.build wrote {manifest.name}, and links as it builds: "
+                 f"python3 -m exscriptor.build {work} --force")
+    m = json.loads(manifest.read_text(encoding="utf-8"))
+    added = link_manifest(m, [json.loads(p.read_text(encoding="utf-8")) for p in source or []])
+    if added and anchors_pages(m):
+        sys.exit(f"REFUSED: {manifest.name} anchors page scans to its text, and {len(added)} link(s) would move "
+                 "them: rebuild it with the builder that wrote it")
+    if added:
+        manifest.write_text(json.dumps(m, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"{manifest}: {len(added)} Scripture citation(s) linked")
+
+
+@app.command("index")
+def index_command(
+    out: Annotated[Path, typer.Option(help="Where to write it (default: the packaged file)")] = INDEX,
+    api: Annotated[str | None, typer.Option(help="Platform API (default SCHOLA_API_URL)")] = None,
+) -> None:
+    """Refresh verse-index.json from the live Vulgate outlines."""
+    built = build(api)
+    # a partial index would silently unlink every book it lacks: keep the old file
+    if missing := [book.key for book in BOOKS if book.key not in built]:
+        sys.exit(f"REFUSED: not live or unreadable: {', '.join(missing)}; {out} unchanged")
+    out.write_text(json.dumps(built, ensure_ascii=False, indent=0) + "\n", encoding="utf-8")
+    print(f"{len(built)} book(s), {sum(len(c) for c in built.values())} chapter(s) -> {out}")
+
+
+if __name__ == "__main__":
+    app()

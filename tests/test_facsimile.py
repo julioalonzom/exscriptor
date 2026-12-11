@@ -247,6 +247,15 @@ def test_leaf_window_drops_the_printed_index_leaves():
     assert leaf_window(ocr, None, None) is ocr
 
 
+def test_a_leaf_opening_on_a_linked_citation_is_found_where_its_display_begins():
+    """The page file prints « Rom. 5, 12 »; the section links it (exscriptor.scripture)."""
+    section = "Primum dictum.\n\nUt [[Rom. 5, 12|epistula-ad-romanos:5:12]] docet, peccatum in mundum intravit per unum hominem."
+    page = "Ut Rom. 5, 12 docet, peccatum in mundum intravit per unum hominem."
+    assert fx.locate(section, page) == section.index("Ut ")
+    words = [w for w, _ in fx._tokenize_with_offsets(section)]
+    assert "epistula" not in words and "romanos" not in words
+
+
 def test_a_leaf_opens_at_this_works_first_words_when_the_assembly_drops_the_other_voice(tmp_path):
     """Two works printed on the same pages: the leaf opens with the other work's text,
     which this work's assembly drops, so its offset is where this work's text begins."""

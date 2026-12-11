@@ -1,0 +1,243 @@
+import unittest
+
+from exscriptor import scripture as C
+
+
+def index():
+    return {
+        "genesis": {1: 31, 2: 25, 3: 24},
+        "numeri": {1: 54, 2: 34, 12: 16, 16: 35, 24: 25},
+        "regum-iii": {5: 32, 17: 24},
+        "psalmi": {50: 21, 118: 176},
+        "epistula-ad-romanos": {4: 25, 5: 21, 9: 33, 16: 27},
+        "epistula-i-ad-corinthios": {13: 13},
+        "epistula-ii-ad-corinthios": {12: 21},
+        "ioannes": {3: 36, 6: 72},
+        "epistula-i-ioannis": {4: 21},
+        "epistula-ad-hebraeos": {11: 40},
+        "apocalypsis-ioannis": {13: 18},
+        "iudices": {6: 40},
+        "epistula-iudae": {1: 25},
+        "matthaeus": {16: 28},
+        "actus-apostolorum": {2: 47, 9: 43},
+        "deuteronomium": {30: 20, 32: 52},
+        "epistula-ad-galatas": {3: 29},
+        "sapientia": {11: 26},
+        "ecclesiasticus": {24: 47},
+        "isaias": {7: 25},
+        "iob": {1: 22},
+        "canticum-canticorum": {2: 17},
+        "osee": {6: 11},
+    }
+
+
+def find(text):
+    return C.find(text, index())
+
+
+class ScriptureCitationTests(unittest.TestCase):
+    def test_arabic_latin_citation_links_the_verse(self):
+        [candidate] = find("ut dicit Rom. 5, 12.")
+        self.assertEqual(candidate.display, "Rom. 5, 12")
+        self.assertEqual(candidate.target, "epistula-ad-romanos:5:12")
+
+    def test_roman_chapter_and_verse_are_read(self):
+        for text in ("Rom. v, 12.", "Rom. V. 12.", "Rom. V, xii."):
+            [candidate] = find(text)
+            self.assertEqual(candidate.target, "epistula-ad-romanos:5:12", text)
+
+    def test_english_colon_form(self):
+        [candidate] = find("Matthew 16:18")
+        self.assertEqual(candidate.target, "matthaeus:16:18")
+
+    def test_chapter_only_links_the_chapter_section(self):
+        [candidate] = find("ut patet ex illo [Rom. 4]")
+        self.assertEqual(candidate.display, "Rom. 4")
+        self.assertEqual(candidate.target, "epistula-ad-romanos:caput.4")
+
+    def test_numbered_book_needs_its_numeral(self):
+        self.assertEqual(find("Cor. 13, 1"), [])
+        [candidate] = find("I Cor. 13, 1")
+        self.assertEqual(candidate.target, "epistula-i-ad-corinthios:13:1")
+
+    def test_ambiguous_abbreviation_without_a_verse_is_not_a_citation(self):
+        # "Num. II." is "number 2" in these prints, and 3 Peter does not exist.
+        self.assertEqual(find("Pet. III. non est"), [])
+        self.assertEqual(find("Num. II. dictum est"), [])
+        self.assertEqual(find("Num. III, IV"), [])
+        [candidate] = find("Numeri 12, 3")
+        self.assertEqual(candidate.target, "numeri:12:3")
+
+    def test_a_verse_the_vulgate_lacks_leaves_a_chapter_link(self):
+        # Romans 5 has 21 verses; "22" is not one of them.
+        [candidate] = find("Rom. 5, 22.")
+        self.assertEqual(candidate.target, "epistula-ad-romanos:caput.5")
+
+    def test_a_chapter_the_vulgate_lacks_is_not_a_citation(self):
+        self.assertEqual(find("Rom. 17, 1"), [])
+
+    def test_range_of_verses(self):
+        [candidate] = find("Rom. 5, 12-14")
+        self.assertEqual(candidate.target, "epistula-ad-romanos:5:12-5:14")
+
+    def test_verse_after_numero(self):
+        [candidate] = find("de quo Rom. 9. nu. 11.")
+        self.assertEqual(candidate.target, "epistula-ad-romanos:9:11")
+
+    def test_verse_label_is_not_a_numeral(self):
+        # "v." is the print's "verse", not the Roman five: Act. 2, verse 24.
+        for text in ("Act. II. v. 24.", "Act. II. vers. 24", "Act. II. vv. 24."):
+            [candidate] = find(text)
+            self.assertEqual(candidate.target, "actus-apostolorum:2:24", text)
+
+    def test_a_chapter_written_v_is_still_five(self):
+        [candidate] = find("Rom. v. 12.")
+        self.assertEqual(candidate.target, "epistula-ad-romanos:5:12")
+
+    def test_existing_link_is_not_relinked(self):
+        text = "[[Rom. 5, 12|epistula-ad-romanos:5:12]]"
+        linked, found = C.link(text, index())
+        self.assertEqual(linked, text)
+        self.assertEqual(found, [])
+
+    def test_milestone_is_not_a_citation(self):
+        linked, found = C.link("{{5:12}}In illo tempore", index())
+        self.assertEqual(found, [])
+
+    def test_display_is_byte_identical(self):
+        text = "*Patet Rom. 5, 12-14 et I Cor. 13, 1.*"
+        linked, found = C.link(text, index())
+        self.assertEqual(len(found), 2)
+        self.assertEqual(
+            linked,
+            "*Patet [[Rom. 5, 12-14|epistula-ad-romanos:5:12-5:14]] et "
+            "[[I Cor. 13, 1|epistula-i-ad-corinthios:13:1]].*",
+        )
+
+    def test_ordinary_words_are_not_books(self):
+        for text in ("qui os habet", "amicitia 5, 3", "titulus 3", "est 2, 4"):
+            self.assertEqual(find(text), [], text)
+
+    def test_the_gospel_and_the_epistle_of_john_differ(self):
+        [gospel] = find("Joan. 3, 16")
+        [epistle] = find("I Joan. 4, 8")
+        self.assertEqual(gospel.target, "ioannes:3:16")
+        self.assertEqual(epistle.target, "epistula-i-ioannis:4:8")
+
+    def test_leonine_chapter_and_verse_with_no_mark_between_them(self):
+        [candidate] = find("Hinc est quod dicitur Deut. XXXII 40, ex ore Domini")
+        self.assertEqual(candidate.display, "Deut. XXXII 40")
+        self.assertEqual(candidate.target, "deuteronomium:32:40")
+
+    def test_a_bare_number_the_chapter_does_not_hold_stays_outside_the_link(self):
+        [candidate] = find("Deut. XXXII 60")
+        self.assertEqual(candidate.display, "Deut. XXXII")
+        self.assertEqual(candidate.target, "deuteronomium:caput.32")
+        [candidate] = find("Rom. 5, 99")
+        self.assertEqual(candidate.display, "Rom. 5")
+        self.assertEqual(candidate.target, "epistula-ad-romanos:caput.5")
+
+    def test_abbreviated_genitives(self):
+        [candidate] = find("Galat. III. vers. 13")
+        self.assertEqual(candidate.target, "epistula-ad-galatas:3:13")
+
+    def test_eccles_is_ecclesiastes_or_ecclesiasticus_and_the_address_decides(self):
+        index_local = index() | {"ecclesiastes": {3: 22, 11: 10},
+                                 "ecclesiasticus": {3: 31, 11: 34}}
+        [candidate] = C.find("Eccles. 11, vers. 27", index_local)
+        self.assertEqual(candidate.target, "ecclesiasticus:11:27")
+        self.assertEqual(C.find("Eccl. 3, 5", index_local), [])  # both books hold it
+
+    def test_an_italic_run_closing_into_a_superscript_stays_plain(self):
+        # `*Deut. xxx*¹⁵` : a link before the closing star would leave the
+        # asterisks literal, so the citation is not linked.
+        self.assertEqual(C.find_links("*Deut. xxx*¹⁵⁻¹⁸ dicitur", index()), [])
+        self.assertEqual(len(C.find_links("*Deut. xxx* dicitur", index())), 1)
+
+    def test_num_is_the_book_when_the_chapter_is_arabic(self):
+        [candidate] = find("Num. 16. dicitur: Recedite")
+        self.assertEqual(candidate.target, "numeri:caput.16")
+        # a Roman chapter with a verse after a period is Scripture too
+        [candidate] = find("Num. XXIV. 2")
+        self.assertEqual(candidate.target, "numeri:24:2")
+        # but "Num. II." is Álvarez's numbered paragraph, and a list of them
+        # ("Num. III, IV") is not a citation
+        self.assertEqual(find("Num. II. dictum est"), [])
+        self.assertEqual(find("Num. III, IV"), [])
+
+    def test_a_bare_l_is_a_book_not_the_numeral_fifty(self):
+        # « Cyrill. in Is. l. III » is Cyril on Isaiah, book III — not Isaiah 50:3
+        self.assertEqual(find("Cyrill. Alex. in Is. l. III. T. II. p. 515"), [])
+        self.assertEqual(find("Is. l. III"), [])
+
+    def test_short_interjection(self):
+        [candidate] = find("dicitur Job 1, 21")
+        self.assertEqual(candidate.book, "iob")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+# ---------------------------------------------------------------------------
+# exscriptor: the form « Io. », the parity rule, and a manifest's texts
+# ---------------------------------------------------------------------------
+
+def test_io_is_john_and_its_numeral_the_epistle():
+    [gospel] = find("Io. VI. 44")
+    [epistle] = find("1. Io. IV. 8")
+    assert (gospel.target, epistle.target) == ("ioannes:6:44", "epistula-i-ioannis:4:8")
+    assert find("Cyrill. in Io. l. X") == []  # liber, as for « Is. l. III »
+
+
+def test_a_section_links_only_what_every_language_prints():
+    out = C.link_section({"la": "Ut Rom. 5, 12 et Gen. 1, 1.", "en": "As Rom. 5:12."}, index())
+    assert out["la"][0] == "Ut [[Rom. 5, 12|epistula-ad-romanos:5:12]] et Gen. 1, 1."
+    assert out["en"][0] == "As [[Rom. 5:12|epistula-ad-romanos:5:12]]."
+    assert [c.display for c in out["la"][2]] == ["Gen. 1, 1"]  # the translation's gap stays plain
+
+
+def test_a_translation_of_fixed_live_text_gets_only_the_links_the_source_has():
+    linked = "Ut [[Rom. 5, 12|epistula-ad-romanos:5:12]] dicit."
+    out = C.link_section({"la": linked, "en": "As Rom. 5:12 says."}, index(), fixed=frozenset({"la"}))
+    assert out["la"][0] == linked and out["en"][1][0].target == "epistula-ad-romanos:5:12"
+    out = C.link_section({"la": "Ut Rom. 5, 12 dicit.", "en": "As Rom. 5:12 says."}, index(), fixed=frozenset({"la"}))
+    assert out["en"][1] == []  # the live Latin is plain: linking the English alone breaks parity
+
+
+def manifest(*texts):
+    return {"works": [{"slug": "w", "sections": [{"section_key": "s1", "texts": [
+        {"language": lang, "content": content} for lang, content in texts]}]}]}
+
+
+def test_a_manifest_text_is_linked_and_an_unsettled_citation_is_not():
+    m = manifest(("la", "Ut Rom. 5, 12 et Rom. 17, 1."))
+    [(key, lang, link)] = C.link_manifest(m)
+    assert (key, lang, link.target) == ("s1", "la", "epistula-ad-romanos:5:12")
+    content = m["works"][0]["sections"][0]["texts"][0]["content"]
+    assert content == "Ut [[Rom. 5, 12|epistula-ad-romanos:5:12]] et Rom. 17, 1."
+    assert C.plain(content) == "Ut Rom. 5, 12 et Rom. 17, 1."
+    assert C.link_manifest(m) == []  # linking twice changes nothing
+
+
+def test_the_packaged_index_holds_the_whole_vulgate():
+    held = C.index()
+    assert {book.key for book in C.BOOKS} == set(held) and held["epistula-ad-romanos"][5] == 21
+
+
+def test_a_partial_refresh_keeps_the_old_index(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+    out = tmp_path / "verse-index.json"
+    out.write_text("{}")
+    monkeypatch.setattr(C, "build", lambda api=None: {"genesis": {1: 31}})
+    r = CliRunner().invoke(C.app, ["index", "--out", str(out)])
+    assert r.exit_code == 1 and out.read_text() == "{}"
+
+
+def test_additive_numerals_of_old_prints_are_read():
+    local = index() | {"psalmi": {40: 18, 50: 21}}
+    [candidate] = C.find("Rom. VIIII, 12", local)
+    assert candidate.target == "epistula-ad-romanos:9:12"
+    [candidate] = C.find("Psal. XXXX", local)
+    assert candidate.target == "psalmi:caput.40"
+    assert C.roman_value("IIII") == 4 and C.roman_value("LXXXX") == 90 and C.roman_value("IC") is None

@@ -605,3 +605,15 @@ def test_create_drops_a_facsimile_row_of_a_section_it_does_not_emit(tmp_path):
     (w / "facsimile-manifest.json").write_text(json.dumps(rows))
     pages = bm.build(w, "create", ["la"], None)["works"][0]["facsimile"]
     assert [r["section_path"] for r in pages] == ["pars/q1"]
+
+
+def test_the_builder_links_scripture_in_every_language_that_prints_it(tmp_path):
+    w = work(tmp_path)
+    (w / "assembled/q1.md").write_text("Ut Rom. 5, 12.\n\nEt Gen. 1, 1.\n")
+    (w / "translation-en/q1.md").write_text("As Rom. 5:12.\n\nAnd so on.")
+    out = w / "manifests/x-v1.json"
+    subprocess.run([sys.executable, "-m", "exscriptor.manifest", str(w), "--mode", "create",
+                    "--languages", "la,en", "--out", str(out)], check=True, capture_output=True)
+    la, en = json.loads(out.read_text())["works"][0]["sections"][1]["texts"]
+    assert la["content"] == "Ut [[Rom. 5, 12|epistula-ad-romanos:5:12]].\n\nEt Gen. 1, 1."
+    assert en["content"] == "As [[Rom. 5:12|epistula-ad-romanos:5:12]].\n\nAnd so on."
