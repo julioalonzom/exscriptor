@@ -112,6 +112,9 @@ For a word split across pages without a printed hyphen, use ``"join":
 hyphen joins and is bound to the same page hashes and evidence as other
 decisions.
 
+A ``space`` decision also reaches a paragraph that runs over the page turn under a
+zone's markers (one work of two on the page, the other dropped with ``--drop-layer``).
+
 Use the page hashes reported by ``ASSEMBLY.json``; changed input pages require
 fresh adjudication. The decision must match the corrected ``joins-next``
 declaration, and its evidence is saved in the new assembly record.
@@ -424,7 +427,11 @@ def join_pages(pages: list[Page], *, duplets: bool = False,
             # A page that opens on, or follows, a layer-marker line (an omitted
             # plate, a dropped zone): never glue text onto the marker, or the
             # marker stops matching ^...$ and the zone survives the drop.
-            if chosen and chosen != "para":
+            if chosen == "space":
+                # The paragraph runs on under the markers (one work of two on the page): the decision
+                # waits as its own block and is applied where the zone boundaries are joined.
+                out_blocks.append(_JOIN)
+            elif chosen and chosen != "para":
                 errors.append(f"{boundary}: join decision cannot glue a layer marker")
             kind = "para"
         if blocks:
@@ -498,6 +505,7 @@ def join_pages(pages: list[Page], *, duplets: bool = False,
 
 
 _GAP = "\x00GAP\x00"  # placeholder for one dropped zone span
+_JOIN = "\x00JOIN\x00"  # an adjudicated 'space' join waiting at a zone boundary
 
 
 def _gap_zones(text: str, zones: tuple[str, ...]) -> tuple[str, list[str], int]:
@@ -549,8 +557,13 @@ def _join_gaps(text: str, gaps: list[str]) -> tuple[str, list[str]]:
     parts = text.split(_GAP)
     out = parts[0]
     report: list[str] = []
+    forced = False
     for name, following in zip(gaps, parts[1:]):
-        kind = join_kind(out, following)
+        if following.strip() == _JOIN:
+            forced = True
+            continue
+        kind = "space" if forced else join_kind(out, following)
+        forced = False
         tail, head = out.rstrip(), following.lstrip()
         if kind == "hyphen":
             m = re.search(r"-([*_]*)$", tail)
@@ -572,7 +585,7 @@ def drop_layers(text: str, zones: tuple[str, ...], keep: tuple[str, ...] = ()) -
     """Drop marked zones; lines matching a ``keep`` pattern inside a zone are
     hoisted out in place. Returns (text, report, errors)."""
     if not zones:
-        return text, [], []
+        return text, [], (["a join decision at a layer marker needs the layers dropped"] if _JOIN in text else [])
     keep_res = [re.compile(k) for k in keep]
     hoisted: list[str] = []
     if keep_res:
@@ -613,6 +626,8 @@ def drop_layers(text: str, zones: tuple[str, ...], keep: tuple[str, ...] = ()) -
     kept = re.sub(r"\n{3,}", "\n\n", res["kept"])
     kept, joins = _join_gaps(kept, gaps)
     report += joins
+    if _JOIN in kept:
+        errors.append("a join decision at a layer marker met no zone boundary to join across")
     return kept, report, errors
 
 

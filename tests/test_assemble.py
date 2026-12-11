@@ -1173,3 +1173,17 @@ def test_a_margin_note_keeps_its_leading_numeral(tmp_path):
                                      str(tmp_path / "s.json"), "--out-dir", str(tmp_path / "out"), "--range", "1-1"])
     assert r.exit_code == 0, r.output
     assert "liii^[12. Cf. infra.] dicitur^[1. Nota.]" in (tmp_path / "out/q1.md").read_text()
+
+
+def test_join_decision_reaches_a_paragraph_under_the_kept_zones_markers():
+    """One work of two on the page: its paragraph runs over the page turn after a full stop."""
+    left = asm.Page('p001', 1, None, '<<<A>>>\nPrima pars finita est.\n<<<END A>>>', sha256='left')
+    right = asm.Page('p002', 2, None, '<<<A>>>\nSecunda sequitur.\n<<<END A>>>\n\n<<<B>>>\nAliena.\n<<<END B>>>', sha256='right')
+    decision = {'join': 'space', 'left_sha256': 'left', 'right_sha256': 'right', 'evidence': 'Flush left on the scan.'}
+    text, _, errors = asm.join_pages([left, right])
+    assert asm.drop_layers(text, ('B',))[0].strip() == 'Prima pars finita est.\n\nSecunda sequitur.'
+    text, _, errors = asm.join_pages([left, right], join_decisions={'p001->p002': decision})
+    assert errors == []
+    kept, _, errors = asm.drop_layers(text, ('B',))
+    assert errors == [] and kept.strip() == 'Prima pars finita est. Secunda sequitur.'
+    assert asm.drop_layers(text, ())[2]  # with no layer dropped the decision cannot land: refused, not lost
