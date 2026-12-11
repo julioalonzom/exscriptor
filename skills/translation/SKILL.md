@@ -28,6 +28,29 @@ finished").
   route runs only when the person paying authorized it for this job; never
   hard-code a model name.
 
+## A scholar's published translation
+
+When the editor attaches a scholar's own published translation to a work (its
+rights settled in `reconnaissance`), the translation keeps its paragraphs and
+the Latin is set in them: the translator's paragraph breaks, paragraph numbers
+and subheadings. Do not re-cut it to the print's paragraphs, and do not
+publish it as a separate work.
+
+- The page files stay as printed. The translator's structure is applied at
+  assembly by the work's `edition_rules.py` (`"edition_rules"` in
+  `work.json`), from a file listing, per section, each paragraph's opening
+  words and each subheading in the source language.
+- Subheadings are `### ` blocks in both languages, paragraph numbers lead the
+  block in both. An editor's note on the first numbered paragraph says they
+  are the translator's and not in the print; the translation mirrors it.
+- Parse the translation from its published file by script, and keep its
+  wording. A slip of the pen (an unpaired quotation mark, a word split at a
+  line end) is corrected in a list the script carries.
+- Where the translator breaks a paragraph inside a Latin sentence, break the
+  Latin there and waive the two `seams` findings with that reason.
+- `paragraph-alignment` and preflight then run as for any translation. A
+  reference the translator added (« text 18 », a year) is waived as his.
+
 ## Which Latin
 
 - **From scratch** (nothing live): the verified local assembly in
