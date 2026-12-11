@@ -1123,9 +1123,11 @@ def test_durable_blind_readings_require_traceable_scan_evidence(tmp_path):
 def test_site_reading_needs_word_on_recorded_line_and_not_low_confidence(tmp_path):
     p = tmp_path / 'readings.jsonl'
     rows = [
-        {'found': True, 'edition': 'abdunt', 'word': 'abdunt', 'printed_line': 'alia verba sine eo', 'confidence': 'high'},
-        {'found': True, 'edition': 'abeatis', 'word': 'abeatis', 'printed_line': 'ne longe abeatis', 'confidence': 'low'},
-        {'found': True, 'edition': 'adducite', 'word': 'adducite', 'printed_line': 'ſoluite et adducite mihi', 'confidence': 'high'},
+        {'found': True, 'edition': 'abdunt', 'word': 'abdunt', 'printed_line': 'alia verba sine eo', 'confidence': 'high', 'model': 'm'},
+        {'found': True, 'edition': 'abeatis', 'word': 'abeatis', 'printed_line': 'ne longe abeatis', 'confidence': 'low', 'model': 'm'},
+        {'found': True, 'edition': 'adducite', 'word': 'adducite', 'printed_line': 'ſoluite et adducite mihi', 'confidence': 'high', 'model': 'm'},
+        # Correctorium (2026-12-11): rows the agent typed itself, in the shape the gate read
+        {'found': True, 'edition': 'virtusiorem', 'word': 'virtusiorem', 'printed_line': 'virtusiorem esse', 'confidence': 'high'},
     ]
     p.write_text(''.join(json.dumps(r) + '\n' for r in rows))
     assert pf.site_readings(p) == {'adducite': [(str(p), 'adducite')]}
@@ -1446,7 +1448,7 @@ def test_cli_reports_blind_reader_pairs_without_crashing(tmp_path):
     run.mkdir(parents=True)
     (run / "jobs.json").write_text("[]")
     (run / "readings.jsonl").write_text(json.dumps({"id": "s1", "unit": "pg-001", "edition": "persicere",
-        "found": True, "word": "perficere", "printed_line": "Intellectum perficere dicunt", "confidence": "high"}) + "\n")
+        "found": True, "word": "perficere", "printed_line": "Intellectum perficere dicunt", "confidence": "high", "model": "m"}) + "\n")
     result = CliRunner().invoke(pf.app, [str(path), "--lexicon", str(lex)])
     assert result.exit_code == 1, result.exception
     assert "site reader read 'persicere'" in result.output
@@ -1696,6 +1698,47 @@ def test_scripts_a_work_dir_does_not_name_are_findings(tmp_path):
     assert [f.split(":")[0] for f in gate_scripts(tmp_path)] == ["fix_pages.py"]
 
 
+def test_a_named_script_may_not_be_the_reader(tmp_path):
+    # Correctorium (2026-12-10): read_pages.py, named in work.json, read 432 pages past every page gate
+    from exscriptor.preflight import gate_scripts
+    (tmp_path / "read_pages.py").write_text("import urllib.request\nURL = 'https://generativelanguage.googleapis.com/v1beta'\n")
+    (tmp_path / "fix_pages.py").write_text("p = here / 'diplomatic' / name\np.write_text(text)\n(here / 'diplomatic' / n).write_text(t)\n")
+    (tmp_path / "edition_rules.py").write_text("def rules(text):\n    return text  # reads diplomatic, writes nothing; openrouter_transcribe.py made the drafts\n")
+    (tmp_path / "work.json").write_text(json.dumps({"scripts": {n: "what it does" for n in ("read_pages.py", "fix_pages.py", "edition_rules.py")}}))
+    found = gate_scripts(tmp_path)
+    assert [f.split(":")[0] for f in found] == ["fix_pages.py", "read_pages.py"]
+    assert "writes page files" in found[0] and "calls a model API" in found[1]
+
+
+def test_a_work_that_drops_a_layer_declares_its_voices_and_keeps_to_them(tmp_path):
+    from exscriptor.preflight import gate_voices
+    pages = {"pg-001": "<<<A>>>\nARTICULUS I.\n\nThomas dicit.\n<<<END A>>>\n<<<B>>>\nHaec sunt verba eorum.\n<<<END B>>>",
+             "pg-002": "<<<A>>>\nARTICULUS II.\n\nItem dicit. Ad hoc corruptor nihil dicit.\n<<<END A>>>"}
+    (tmp_path / "work.json").write_text(json.dumps({"page_files": {"dir": "diplomatic"}}))
+    assert gate_voices(tmp_path, pages) == []                      # one voice: nothing to declare
+    (tmp_path / "work.json").write_text(json.dumps({"page_files": {}, "drop_layers": ["B"]}))
+    assert gate_voices(tmp_path, pages) == []                      # a legacy work is not asked
+    cfg = {"page_files": {"dir": "diplomatic"}, "drop_layers": ["B"]}
+    (tmp_path / "work.json").write_text(json.dumps(cfg))
+    assert "declares no voice rules" in gate_voices(tmp_path, pages)[0]
+    assert gate_voices(tmp_path, {"pg-001": "Textus.\n<<<B>>>\nErrata.\n<<<END B>>>"}) == []   # matter kept out, not a voice
+    cfg["voices"] = {"never": {"A": [r"\bcorruptor"]}, "unit": r"^ARTICULUS\b", "order": ["A", "B"]}
+    (tmp_path / "work.json").write_text(json.dumps(cfg))
+    found = gate_voices(tmp_path, pages)
+    assert len(found) == 2 and "pg-002 [A]: « corruptor »" in found[0] and "its zones run A" in found[1]
+
+
+def test_a_new_work_read_from_scans_answers_to_the_spot_check(tmp_path, monkeypatch):
+    # Correctorium (2026-12-10): staged with no spot-check, and the gate said « not run » and passed
+    monkeypatch.setattr(pf.validate, "gate_server_validate", lambda m, **k: ([], {"valid": True, "errors": 0, "warnings": 0, "screen_findings": 0}))
+    wd, path = make_work(tmp_path, manifest(en=None))
+    assert pf.run(path, work_dir=wd)["gates"]["spot-check"]["passed"]          # no scans: not asked
+    (wd / "work.json").write_text(json.dumps({"page_files": {"dir": "diplomatic"}}))
+    (wd / "pages").mkdir()
+    (wd / "pages" / "pg-001.jpg").write_bytes(b"scan")
+    assert not pf.run(path, work_dir=wd)["gates"]["spot-check"]["passed"]
+
+
 def test_an_edit_batch_answers_only_for_the_defects_it_adds(tmp_path, monkeypatch):
     """Scotus Academicus V and VII (2026-12-04): fixing a misread in a section that
     still held a ⟦…⟧ or a seam failed preflight, so 66 good fixes were held back."""
@@ -1809,6 +1852,12 @@ def test_every_unknown_word_needs_a_verdict_and_a_misread_one_fails(tmp_path):
     (wd / "lexicon-verdicts.tsv").write_text(
         "lindanus\tname\t\t\nagrotare\tgenuine\t\tscan: pg-12 prints agrotare, a printer's form\n"
         "coaretatur\tgenuine\t\tscan: pg-14 reads so\n")
+    # The note is the judge's word (Correctorium, 2026-12-11: 1,573 « scan: » notes and no read):
+    # a recorded read gives the form, or the leaf OCR has it.
+    found = {f.split(":")[0]: f for f in pf.run(path, work_dir=wd, lexicon_path=lex)["gates"]["unknown"]["findings"]}
+    assert set(found) == {"agrotare", "coaretatur"} and "no recorded read gives it" in found["agrotare"]
+    (wd / "tmp").mkdir(exist_ok=True)
+    (wd / "tmp" / "facsimile-ocr.json").write_text(json.dumps({"pg-012.jpg": "Infirmus agro-\ntare dicitur", "pg-014.jpg": "coaretatur"}))
     assert pf.run(path, work_dir=wd, lexicon_path=lex)["gates"]["unknown"]["passed"]
 
 
@@ -2019,3 +2068,12 @@ def test_scripture_fix_names_a_command_that_runs(tmp_path):
     assert pf.scripture_fix(tmp_path / "fix-v1.json", tmp_path, edit) == (
         "this manifest anchors page scans to its text, so linking in place would move them: "
         "the builder that wrote it must link before it anchors (exscriptor.scripture.link_manifest)")
+
+
+def test_a_relation_at_the_top_of_work_json_is_refused_because_no_builder_reads_it(tmp_path):
+    # Knapwell (2026-12-11): "relations" beside "manifest", not inside manifest.work; the work went live unrelated
+    from exscriptor.preflight import misplaced_work_fields
+    (tmp_path / "work.json").write_text(json.dumps({"manifest": {"work": {"relations": [{"relation_type": "commentary_on"}]}}}))
+    assert misplaced_work_fields(tmp_path) == []
+    (tmp_path / "work.json").write_text(json.dumps({"relations": [{"relation_type": "commentary_on"}], "manifest": {"work": {}}}))
+    assert "manifest.work.relations" in misplaced_work_fields(tmp_path)[0]

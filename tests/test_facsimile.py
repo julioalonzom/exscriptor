@@ -277,3 +277,12 @@ def test_a_leaf_opening_on_a_short_paragraph_is_found_past_a_heading_the_edition
     page = "Haec Thomas. Haec positio derogat omnipotentiae divinae quia licet accidens dependeat a subiecto.\n"
     assert fx.locate(section, page) == section.index("Haec Thomas.")  # the edition parted the leaf's first paragraph
     assert fx.locate(section, "Haec Thomas.\n\nAliud prorsus sequitur in hac pagina quod sectio non habet.\n") is None
+
+
+def test_a_section_opens_on_its_leaf_past_a_subheading_and_number_the_edition_set():
+    # Correctorium (2026-12-11): the Latin follows the translator's paragraphs, so a section opens
+    # « ### Opinio fratris Thomae / 1. Item, quaestione 89… » where the leaf has « Item quaestione 89… »
+    section = "### Opinio fratris Thomae\n\n1. Item, quaestione 89, articulo 2 in responsione quaestionis, dicit quod anima separata"
+    page = "ARTICULUS XXXVII.\n\nQuod anima separata seipsam intelligit.\n\nItem, quaestione 89, articulo 2 in responsione quae-"
+    assert fx.opens_on(section, page)
+    assert not fx.opens_on(section, "Alia pagina de alia re omnino, quae nihil habet commune cum hoc articulo.")

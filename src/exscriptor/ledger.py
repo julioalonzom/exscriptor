@@ -106,6 +106,7 @@ NOTE_NUMBER = re.compile(r"\^\[\d+\.\s*")
 
 
 NOTE = re.compile(r"\^\[[^\]]*\]")
+LINK = re.compile(r"\[\[([^\]|]*)\|[^\]]*\]\]")   # [[words|target]]: the words are the text
 # "so the print; probably Y": the printed reading is kept on purpose, so the old reading stays.
 SO_THE_PRINT = re.compile(r"\^\[[^\]]*so the print", re.I)
 
@@ -423,7 +424,9 @@ def check(rows: list[dict], layers: dict[str, dict[str, str]]) -> list[str]:
             raw = COMMENT.sub("", text)  # the page's notes to itself are not the text
             text = _nfc(raw)
             fin = _unnumbered(final)
-            haystacks = [_unnumbered(text), _without_notes(_unnumbered(text)), _unnumbered(_nfc(_seam_words(r, layer)))]
+            # a citation linked since the row was closed still reads as its words (Correctorium, 2026-12-11)
+            haystacks = [_unnumbered(text), _without_notes(_unnumbered(text)), _unnumbered(_nfc(_seam_words(r, layer))),
+                         _unnumbered(_nfc(LINK.sub(r"\1", raw)))]
             if not any(fin in hay for hay in haystacks):
                 problems.append(f"{tag}: final reading not in {name}: {r['final'][:60]!r}")
             elif quoted not in final and not SO_THE_PRINT.search(final) and not any(

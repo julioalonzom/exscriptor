@@ -186,8 +186,14 @@ def main(work: Annotated[Path, typer.Argument(help="The work dir")],
                                          ("allow_file", work / "orthography-allow.txt"), ("lexicon", lexicon))
                  if v and Path(v).exists()}
         flags = {k: str(Path(v).resolve()) for k, v in flags.items()}
-    elif lexicon:
-        flags["lexicon"] = str(Path(lexicon).resolve())  # an explicit --lexicon is never dropped
+    else:
+        # a table or decisions file written after the first build is an input too (Correctorium,
+        # 2026-12-11: abbreviations.tsv added in QA, and « etc. » went on expanding)
+        for k, name in (("table", "abbreviations.tsv"), ("decisions", "decisions.tsv"), ("allow_file", "orthography-allow.txt")):
+            if k not in flags and (work / name).exists():
+                flags[k] = name
+        if lexicon:
+            flags["lexicon"] = str(Path(lexicon).resolve())  # an explicit --lexicon is never dropped
     for k, v in flags.items():
         cmd += [f"--{k.replace('_', '-')}"] if v is True else [f"--{k.replace('_', '-')}", str((work / v).resolve())]
 

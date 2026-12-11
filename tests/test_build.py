@@ -91,3 +91,19 @@ def test_join_decisions_file_reaches_assemble(tmp_path, monkeypatch):
     assert CliRunner().invoke(build.app, [str(tmp_path)]).exit_code == 0
     a = cmds["assemble"]
     assert a[a.index("--join-decisions") + 1] == str(tmp_path / "joins.json")
+
+
+def test_a_table_added_after_the_first_build_reaches_expand(tmp_path, monkeypatch):
+    # Correctorium (2026-12-11): abbreviations.tsv written in QA; EXPAND.json recorded none, so
+    # build went on expanding « etc. » without it
+    (tmp_path / "work.json").write_text(json.dumps({"pages": {"first": 1, "last": 1}, "facsimile": False,
+                                                    "manifest": {"batch_slug": "w-v1"}}))
+    (tmp_path / "structure.json").write_text(json.dumps({"sections": []}))
+    (tmp_path / "edition").mkdir()
+    (tmp_path / "edition" / "EXPAND.json").write_text(json.dumps({"keep_uv": True}))
+    (tmp_path / "abbreviations.tsv").write_text("mark\texpansion\n")
+    cmds = {}
+    monkeypatch.setattr(build, "_run", lambda step, cmd: cmds.setdefault(step, cmd))
+    r = CliRunner().invoke(build.app, [str(tmp_path)])
+    assert r.exit_code == 0, r.output
+    assert str((tmp_path / "abbreviations.tsv").resolve()) in cmds["expand"]

@@ -48,7 +48,10 @@ Rules:
 
   When the hint says `'x' is a word`, the form stands only if the scan prints
   it so. The note then starts `scan:` (`scan: pg-212 prints agrotare`). The
-  gate refuses an accepting verdict without that note.
+  gate refuses an accepting verdict without that note, and the note alone is
+  not enough: a recorded blind read must give the form (`hard-sites.md`,
+  `qa-reports/blind-readings.jsonl`), or the leaf OCR
+  (`tmp/facsimile-ocr.json`) must have it.
 - **Unsure** rows are read on the scan, one adjudication each
   (`hard-sites.md`). The verdict becomes the reading, with
   `scan:` in the note.

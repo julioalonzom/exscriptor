@@ -1,6 +1,6 @@
 import unittest
 
-from exscriptor.layer_zones import filter_layers, zone_names
+from exscriptor.layer_zones import filter_layers, voice_findings, zone_names
 
 
 OPEN = "<<<THOMAS>>>"
@@ -103,3 +103,15 @@ class PublishedVoiceCaughtInDroppedZoneTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+def test_a_unit_whose_zones_run_out_of_order_and_a_word_a_voice_cannot_say_are_found():
+    # The Correctorium (2026-12-11): the reply of art. 3 under William, art. 98 under Knapwell.
+    rules = {"never": {"W": [r"verba eorum"], "": [r"\bARTICULUS"]}, "unit": r"^ARTICULUS\b", "order": ["W", "K"]}
+    good = {"pg-1": "<<<W>>>\nARTICULUS I.\nThomas dicit.\n<<<END W>>>\n<<<K>>>\nHaec sunt verba eorum.\n<<<END K>>>",
+            "pg-2": "<<<K>>>\nRespondemus.\n<<<END K>>>\n<<<W>>>\nARTICULUS II.\nItem.\n<<<END W>>>\n<<<K>>>\nSolutio.\n<<<END K>>>"}
+    assert voice_findings(good, rules) == []
+    bad = dict(good, **{"pg-2": "<<<K>>>\nRespondemus.\n<<<END K>>>\n<<<K>>>\nARTICULUS II.\nItem.\n<<<END K>>>\n<<<W>>>\nHaec sunt verba eorum.\n<<<END W>>>"})
+    found = voice_findings(bad, rules)
+    assert len(found) == 2 and "« verba eorum » is not this voice's" in found[0] and "its zones run K, W" in found[1]
+    assert "pg-1" in voice_findings({"pg-1": "ARTICULUS I.\n<<<W>>>\nThomas.\n<<<END W>>>\n<<<K>>>\nR.\n<<<END K>>>"}, rules)[0]

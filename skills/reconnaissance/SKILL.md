@@ -192,7 +192,20 @@ On each, identify what the print uses and what each device means.
   - Greek and Hebrew.
   - Quotation marks.
   - Any layer you will not publish (a commented text above an anchor heading, a
-    facing translation), and where each begins and ends.
+    facing translation), and where each begins and ends. Where the page
+    files hold two voices and the work drops one (`work.json` `drop_layers`),
+    it also declares what tells the voices apart, and preflight's `voices` gate holds the page files to it:
+
+    ```json
+    "voices": {"never": {"CORRECTORIUM": ["\\bcorruptor", "verba eorum"]},
+               "unit": "^ARTICULUS\\b", "order": ["CORRECTORIUM", "QUARE"]}
+    ```
+
+    `never` lists, per zone (`""` is the text outside every zone), words that
+    voice cannot say: the formula by which the other author quotes him, the
+    name the other calls him. `unit` matches the line that opens each unit and
+    `order` the zones every unit runs through, once each. A unit the print
+    really runs otherwise is waived with what its page shows.
 - **Running heads, folios, catchwords, signatures.** Dropped from the body;
   recorded in the page's trailing comment.
 
