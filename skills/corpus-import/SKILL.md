@@ -177,14 +177,28 @@ exits 0. Draw lessons from approved batches only.
 - **The hierarchy is the printed contents'**, as a flat section list with
   `parent_key` (inside the manifest) or `parent_path` (a live parent).
   Sections follow list order after the existing ones.
-- **Cross-work citations are links**: `[[display|canonical-key:locus]]`
-  after reading the target's `canonical_key` and outline, for loci that
-  resolve; plain text for unkeyed or absent works. A citation governed by
-  another author's name (`Caietan. in hoc art.`) is that author's
-  reference, not a link to the commented work.
+- **A reference to any work in the library is a link**, in every batch,
+  unasked: `[[display|canonical-key:locus]]`. Before building, list the
+  works the text cites, look each up in the library's catalogue, read the
+  target's `canonical_key` and outline, and link every citation whose locus
+  resolves, in the original and in each translation (`parity` counts links
+  per section). This covers the commented or answered text, the author's
+  other works, the authorities (Aristotle, Augustine, Thomas) and the work's
+  own cross-references. Plain text only for a work the library lacks or a
+  locus its outline lacks: never a guessed target.
+  - The display is the print's words; the target is the passage meant. Where
+    a medieval reference and the outline number differently (book II of *De
+    anima* against the modern III), link what a scholar's translation
+    identifies, or the book alone, or nothing.
+  - A citation governed by another author's name (`Caietan. in hoc art.`,
+    `Commentator super III de Anima`) is that author's reference, not a
+    link to the text he comments on.
+  - Keep the table of citations in the work dir (rows of words, occurrence
+    and target, applied by the edition rule), so a rebuild links again.
 - **Scripture citations are linked by the builders** (`build`, `manifest`,
-  `append_texts`) wherever every language of the section prints them;
-  preflight's `scripture` gate names the command for any other manifest.
+  `append_texts`) wherever every language of the section prints them, the
+  chapter in one and the verse in another included; preflight's `scripture`
+  gate names the command for any other manifest.
 - **Commentary works**: a fully qualified `commented_locus` and a
   `commentary_on` relation in every batch, the commentator's words only
   (`../reference/api.md`, "Commentary works").

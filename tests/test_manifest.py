@@ -617,3 +617,16 @@ def test_the_builder_links_scripture_in_every_language_that_prints_it(tmp_path):
     la, en = json.loads(out.read_text())["works"][0]["sections"][1]["texts"]
     assert la["content"] == "Ut [[Rom. 5, 12|epistula-ad-romanos:5:12]].\n\nEt Gen. 1, 1."
     assert en["content"] == "As [[Rom. 5:12|epistula-ad-romanos:5:12]].\n\nAnd so on."
+
+
+def test_a_leaf_is_measured_against_the_text_with_its_scripture_links(tmp_path):
+    # William de la Mare art. 104 (2026-12-11): the last leaf began 172 characters before the end of the
+    # unlinked text, and the links before it carried its offset past that end
+    w = work(tmp_path)
+    (w / "assembled/q1.md").write_text("Ut dicitur Rom. 5, 12 et Gen. 1, 1.\n\nFinis.\n")
+    linked = "Ut dicitur [[Rom. 5, 12|epistula-ad-romanos:5:12]] et [[Gen. 1, 1|genesis:1:1]].\n\nFinis."
+    rows = FACSIMILE + [dict(FACSIMILE[0], filename="pg-004.jpg", sequence=1, page_label="p. 4", text_offset=linked.index("Finis"))]
+    (w / "facsimile-manifest.json").write_text(json.dumps(rows))
+    m = bm.build(w, "create", ["la"], None)
+    assert m["works"][0]["sections"][1]["texts"][0]["content"] == linked
+    assert m["works"][0]["facsimile"][1]["text_offset"] == linked.index("Finis")
