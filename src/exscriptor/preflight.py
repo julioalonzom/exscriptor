@@ -2285,7 +2285,7 @@ def gate_facsimile_start(manifest, ocr: dict[str, str] | None, language: str = "
             return None, "none"
         hit = page_cache.get(p)
         if hit is None:
-            txt = p.read_text(encoding="utf-8")
+            txt = facsimile.leaf_text(p.parent.parent, p)
             hit = page_cache[p] = (txt, cache.hash_str(txt))
         return hit
 
