@@ -81,12 +81,12 @@ class Book:
 BOOKS: tuple[Book, ...] = (
     Book("genesis", 0, ("gen", "genes", "genesis", "gn")),
     Book("exodus", 0, ("ex", "exod", "exodus")),
-    Book("leviticus", 0, ("lev", "levit", "leviticus")),
+    Book("leviticus", 0, ("lev", "levit", "leviticus", "levitici")),
     # "Num." is "number" in prints that number their paragraphs ("Num. II." = n. 2)
     # and the book in others ("Num. 16. dicitur: Recedite…"): an Arabic chapter is
     # the book, a Roman one the print's own numbered paragraph.
     Book("numeri", 0, ("num", "numeri", "numbers"), chapter_arabic=True),
-    Book("deuteronomium", 0, ("deut", "deuter", "deuteronomium", "dt")),
+    Book("deuteronomium", 0, ("deut", "deuter", "deuteron", "deuteronomium", "deuteronomii", "dt")),
     Book("iosue", 0, ("jos", "josue", "iosue", "joshua"), needs_verse=True),
     Book("iudices", 0, ("judic", "iudic", "judices", "iudices", "judges")),
     Book("ruth", 0, ("ruth", "rt")),
@@ -103,10 +103,10 @@ BOOKS: tuple[Book, ...] = (
     Book("esther", 0, ("est", "esther"), needs_verse=True),
     Book("iob", 0, ("job", "iob")),
     Book("psalmi", 0, ("ps", "psalm", "psal", "psalmi", "psalmus", "psalms", "psalmorum")),
-    Book("proverbia", 0, ("prov", "proverbia", "proverbs", "pr")),
+    Book("proverbia", 0, ("prov", "proverb", "proverbia", "proverbiorum", "proverbs", "pr")),
     Book("ecclesiastes", 0, ("eccl", "eccle", "eccles", "ecclesiastes", "ecclesiastae", "qohelet")),
     Book("canticum-canticorum", 0, ("cant", "cantic", "canticum", "canticles", "canticorum", "song")),
-    Book("sapientia", 0, ("sap", "sapient", "sapientia", "wisdom")),
+    Book("sapientia", 0, ("sap", "sapient", "sapientia", "sapientiae", "wisdom")),
     Book("ecclesiasticus", 0, ("eccli", "ecclus", "ecclesiasticus", "sirach", "sir",
                               "eccl", "eccle", "eccles")),
     Book("isaias", 0, ("is", "isa", "isai", "isaias", "isaiah", "esaias", "esa")),
@@ -114,7 +114,7 @@ BOOKS: tuple[Book, ...] = (
     Book("lamentationes", 0, ("lam", "lament", "lamentationes", "lamentations")),
     Book("baruch", 0, ("bar", "baruch"), needs_verse=True),
     Book("ezechiel", 0, ("ez", "ezech", "ezechiel", "ezekiel")),
-    Book("daniel", 0, ("dan", "daniel")),
+    Book("daniel", 0, ("dan", "daniel", "danielis")),
     Book("osee", 0, ("os", "osee", "hosea"), needs_verse=True),
     Book("ioel", 0, ("joel", "ioel")),
     Book("amos", 0, ("am", "amos"), needs_verse=True),
@@ -129,12 +129,14 @@ BOOKS: tuple[Book, ...] = (
     Book("malachias", 0, ("mal", "malachias", "malachi"), needs_verse=True),
     Book("machabaeorum-i", 1, ("mach", "machab", "macc", "machabaeorum", "maccabees")),
     Book("machabaeorum-ii", 2, ("mach", "machab", "macc", "machabaeorum", "maccabees")),
-    Book("matthaeus", 0, ("mt", "matt", "matth", "matthaeus", "matthew", "mathei")),
+    Book("matthaeus", 0, ("mt", "matt", "matth", "matthaeus", "matthew", "mathei", "matthaei")),
     Book("marcus", 0, ("mc", "marc", "marcus", "mark", "marci")),
     Book("lucas", 0, ("lc", "luc", "lucas", "luke", "lucae")),
     # « Io. VIII. 44 », « 1. Io. V. 7 »: a common abbreviation of John in these prints (some 300
     # citations in ten works' assemblies, 2026-12-11); « Iob » is its own token, so no book is ambiguous.
-    Book("ioannes", 0, ("jo", "jn", "joan", "ioan", "ioannes", "john", "joh", "io")),
+    # « Ioann. XVII » (Glorieux 1927). The genitive « Ioannis » is only an epistle's, with its numeral:
+    # « Ioannis XXII » is a pope.
+    Book("ioannes", 0, ("jo", "jn", "joan", "ioan", "joann", "ioann", "ioannes", "john", "joh", "io")),
     Book("actus-apostolorum", 0, ("act", "actor", "actus", "acta", "acts", "apostolorum")),
     Book("epistula-ad-romanos", 0, ("rom", "romanos", "romans"), needs_verse=False),
     Book("epistula-i-ad-corinthios", 1, ("cor", "corinth", "corinthios", "corinthians")),
@@ -153,9 +155,9 @@ BOOKS: tuple[Book, ...] = (
     Book("epistula-catholica-iacobi", 0, ("jac", "iac", "jacob", "iacon", "james"), needs_verse=True),
     Book("epistula-i-petri", 1, ("pet", "petr", "pt", "peter", "petri")),
     Book("epistula-ii-petri", 2, ("pet", "petr", "pt", "peter", "petri")),
-    Book("epistula-i-ioannis", 1, ("jo", "jn", "joan", "ioan", "ioannes", "john", "joh", "io")),
-    Book("epistula-ii-ioannis", 2, ("jo", "jn", "joan", "ioan", "ioannes", "john", "joh", "io")),
-    Book("epistula-iii-ioannis", 3, ("jo", "jn", "joan", "ioan", "ioannes", "john", "joh", "io")),
+    Book("epistula-i-ioannis", 1, ("jo", "jn", "joan", "ioan", "joann", "ioann", "ioannis", "joannis", "ioannes", "john", "joh", "io")),
+    Book("epistula-ii-ioannis", 2, ("jo", "jn", "joan", "ioan", "joann", "ioann", "ioannis", "joannis", "ioannes", "john", "joh", "io")),
+    Book("epistula-iii-ioannis", 3, ("jo", "jn", "joan", "ioan", "joann", "ioann", "ioannis", "joannis", "ioannes", "john", "joh", "io")),
     Book("epistula-iudae", 0, ("judae", "iudae", "jude", "iudas"), needs_verse=True),
     Book("apocalypsis-ioannis", 0, ("apoc", "apc", "apocalypsis", "revelation", "rev", "ap")),
 )
@@ -365,6 +367,14 @@ def _candidate(
             and re.match(r"[\s.,:;]*\d", text[end:])):
         verse = verse_end = None
         end = match.end("chap")
+    # « Matt. 16: I will give », « Gal. II: I live »: a capital I before a lower-case word
+    # opens the English quotation; it is not verse 1.
+    # « … Rom. XI.⏎⏎8. Praeterea »: a number past a line break numbers the next paragraph.
+    if verse is not None and (
+            "\n" in text[match.end("chap"):match.start("verse")]
+            or match.group("verse") == "I" and re.match(r"\s+[a-z]", text[match.end("verse"):])):
+        verse = verse_end = None
+        end = match.end("chap")
 
     if verse is not None:
         span = f"{chapter}:{verse}"
@@ -483,6 +493,12 @@ def link_section(
     each value is what was left plain: a citation the Latin prints and a
     translation does not, which is the translation's own gap, never a guess.
 
+    Two languages print the same citation when the address is the same, or,
+    failing that, the book and chapter: a medieval text cites « Hebr. XI » and
+    its translator "Hebrews 11.6". Each then links to the address it prints
+    (William de la Mare with Simpson's English: 68 citations left plain by
+    the exact rule, 2026-12-11).
+
     A language in ``fixed`` is live text this batch cannot change (the Latin a
     new translation pairs with): it gains no link, and the others gain only as
     many of a target as it already carries. Links a text already has count
@@ -504,6 +520,20 @@ def link_section(
         kept = {language: _first_each(candidates, Counter(
                     {target: n - have[language][target] for target, n in want.items()}))
                 for language, candidates in found.items()}
+        # second pass, by book and chapter, over what the exact pass left on both sides
+        rest = {language: [c for c in found[language] if c not in kept[language]] for language in texts}
+        spare = {language: Counter(_chapter(t) for t in (have[language] - Counter(want)).elements())
+                 for language in texts}
+        chapters = {language: Counter(_chapter(c.target) for c in rest[language]) for language in texts}
+        budget = {chapter: min(spare[language][chapter] + chapters[language][chapter] for language in texts)
+                  for chapter in set().union(*chapters.values())}
+        for language in texts:
+            left = Counter({chapter: n - spare[language][chapter] for chapter, n in budget.items()})
+            for candidate in rest[language]:
+                if left[_chapter(candidate.target)] > 0:
+                    left[_chapter(candidate.target)] -= 1
+                    kept[language].append(candidate)
+            kept[language].sort(key=lambda c: c.start)
     out = {}
     for language, text in texts.items():
         added = kept[language]
@@ -522,6 +552,12 @@ def _linked_targets(text: str) -> list[str]:
             out.append(inner.split("|", 1)[1].strip())
         cursor = closing + 2
     return out
+
+
+def _chapter(target: str) -> str:
+    """A target's book and chapter: ``epistula-ad-hebraeos:11`` for both ``…:caput.11`` and ``…:11:6``."""
+    key, _, locus = target.partition(":")
+    return f"{key}:{locus.removeprefix('caput.').split(':')[0]}"
 
 
 def _first_each(

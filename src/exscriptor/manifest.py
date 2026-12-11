@@ -258,6 +258,10 @@ def build(work_dir: Path, mode: str, languages: list[str] | None, keys: list[str
         if len(kept) < len(pages):
             print(f"facsimile: {len(pages) - len(kept)} row(s) for sections the batch does not emit dropped")
         works[0]["facsimile"] = pages = kept
+        # The leaves are anchored to the text as staged, Scripture links included (build's facsimile
+        # step reads the written manifest): link before measuring an offset against it. Unlinked,
+        # a last leaf near a section's end read as past it (William de la Mare art. 104, 2026-12-11).
+        scripture.link_manifest({"works": works})
         if fac_errors := facsimile_mod.validate_rows(works[0]):
             print(f"REFUSED: {len(fac_errors)} facsimile problem(s)")
             for e in fac_errors:
@@ -278,6 +282,10 @@ def build(work_dir: Path, mode: str, languages: list[str] | None, keys: list[str
                   f"missing {missing[:5]}")
             sys.exit(1)
         works[0]["facsimile"] = pages
+        # The leaves are anchored to the text as staged, Scripture links included (build's facsimile
+        # step reads the written manifest): link before measuring an offset against it. Unlinked,
+        # a last leaf near a section's end read as past it (William de la Mare art. 104, 2026-12-11).
+        scripture.link_manifest({"works": works})
         if fac_errors := facsimile_mod.validate_rows(works[0]):
             print(f"REFUSED: {len(fac_errors)} facsimile problem(s)")
             for e in fac_errors:

@@ -197,6 +197,25 @@ def test_a_section_links_only_what_every_language_prints():
     assert [c.display for c in out["la"][2]] == ["Gen. 1, 1"]  # the translation's gap stays plain
 
 
+def test_a_chapter_the_latin_cites_pairs_with_the_verse_its_translation_gives():
+    # William de la Mare (Glorieux 1927) with Simpson's English: 68 such citations stayed plain
+    out = C.link_section({"la": "Dicente Apostolo, Hebr. XI; et Ioann. VI: Haec est; item Rom. 5, 12 et Rom. V.",
+                          "en": "As the Apostle says in Hebrews 11.6; and John 6.40; again Romans 5.12."}, index())
+    assert out["la"][0] == ("Dicente Apostolo, [[Hebr. XI|epistula-ad-hebraeos:caput.11]]; et [[Ioann. VI|ioannes:caput.6]]: "
+                            "Haec est; item [[Rom. 5, 12|epistula-ad-romanos:5:12]] et Rom. V.")
+    assert out["en"][0] == ("As the Apostle says [[in Hebrews 11.6|epistula-ad-hebraeos:11:6]]; and [[John 6.40|ioannes:6:40]]; "
+                            "again [[Romans 5.12|epistula-ad-romanos:5:12]].")
+    # live Latin already linked to the chapter: a new translation's verse pairs with it
+    live = {"la": "Dicente Apostolo, [[Hebr. XI|epistula-ad-hebraeos:caput.11]].", "en": "The Apostle, Hebrews 11.6."}
+    assert C.link_section(live, index(), fixed=frozenset({"la"}))["en"][0] == "The Apostle, [[Hebrews 11.6|epistula-ad-hebraeos:11:6]]."
+    assert not C.find("Ioannis XXII papa", index())  # a pope, not the Gospel
+    # a paragraph number after a break is not a verse
+    assert [c.display for c in C.find("non est gratia. Rom. V.\n\n8. Praeterea", index())] == ["Rom. V"]
+    # the English pronoun opening a quotation is not verse 1
+    assert [c.target for c in C.find("as in Rom. 5: I say that, and Rom. 5, 1 says", index())] == [
+        "epistula-ad-romanos:caput.5", "epistula-ad-romanos:5:1"]
+
+
 def test_a_translation_of_fixed_live_text_gets_only_the_links_the_source_has():
     linked = "Ut [[Rom. 5, 12|epistula-ad-romanos:5:12]] dicit."
     out = C.link_section({"la": linked, "en": "As Rom. 5:12 says."}, index(), fixed=frozenset({"la"}))
