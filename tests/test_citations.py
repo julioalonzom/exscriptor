@@ -126,3 +126,12 @@ def test_every_work_of_the_table_is_in_the_packaged_index():
     assert set(C.slugs()) <= set(C.index())
     assert C._numbers("pars.i-ii/quaestio.3/articulus.2") == (3, 2) and C._numbers("liber.iii/caput.4") == (3, 4)
     assert C._numbers("pars.I/prologus.1") is None
+
+
+def test_a_link_after_a_note_that_opens_on_a_bracket_keeps_the_display():
+    text = "proprietas entis]^[[haec autem... entis], 1605 *add*.] et D. Thom., I, q. 11, a. 2 ad 4, sentit"
+    linked, added, _ = scripture.link_section({"la": text}, scripture.index())["la"]
+    assert [c.target for c in added] == ["summa-theologiae:pars.I/quaestio.11/articulus.2"]
+    assert scripture.plain(linked) == text
+    assert scripture._linked_targets(linked) == ["summa-theologiae:pars.I/quaestio.11/articulus.2"]
+    assert not scripture.pending({"la": linked})  # the gate sees it linked, and asks for nothing

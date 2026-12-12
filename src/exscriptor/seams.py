@@ -53,17 +53,8 @@ _FN = re.compile(r"\^\[[^\]]*\]\s*$")
 # not text: the reader shows the display only, and every seam rule must read the
 # block as the reader does.
 def _link_display(text: str) -> str:
-    out, cursor = [], 0
-    while True:
-        opening = text.find("[[", cursor)
-        closing = text.find("]]", opening + 2) if opening >= 0 else -1
-        if opening < 0 or closing < 0:
-            out.append(text[cursor:])
-            return "".join(out)
-        inner = text[opening + 2:closing]
-        out.append(text[cursor:opening])
-        out.append(inner.split("|", 1)[0] if "[[" not in inner else text[opening:closing + 2])
-        cursor = closing + 2
+    from exscriptor.alignment import link_display  # one parser; alignment imports nothing of this module's
+    return link_display(text)
 
 
 def _strip_trailing_note(text: str) -> str:

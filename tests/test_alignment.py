@@ -252,6 +252,9 @@ def test_link_markup_is_not_a_text_change():
     assert al.pair_hash(la_linked, en) == al.pair_hash(plain_la, en)
     # a printed bracket around a citation stays in the display
     assert al.link_display("[[[Rom. 4]|epistula-ad-romanos:caput.4]]") == "[Rom. 4]"
+    # a note that opens on a printed bracket is no link, and the link after it still is (Suárez, DM III)
+    note = "entis]^[[haec autem... entis], 1605 *add*.] et D. Thom., "
+    assert al.link_display(note + "[[I, q. 11, a. 2|summa-theologiae:pars.I/quaestio.11/articulus.2]] ad 4") == note + "I, q. 11, a. 2 ad 4"
 
 
 def test_a_link_only_edit_keeps_the_reading_of_a_pair():
