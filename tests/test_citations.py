@@ -71,6 +71,10 @@ def test_another_authors_reference_is_not_a_link_to_the_text_he_comments_on():
         "as Walter Burley seems to hold, *Ethics* II, c. 1; and some Thomists",
         "Buridan., q. 12, qui hanc sententiam insinuat in q. ult. eiusdem lib. VI Ethicorum.",
         "et est receptissima sententia inter recentiores, cum III Phys., tum V et IX",
+        "Ita sentiunt Caiet. et multi Thomistae, 1 p., q. 16, art. 2; et Ferrar.",  # the Thomists are not Thomas
+        "So think Cajetan and many Thomists, I p., q. 16, a. 2;",
+        "contra 2 conclus.; Conradus expresse ac late, I-II, q. 79, a. 2, et Soto",  # Koellin on the Prima Secundae
+        "Conrad, however, I-II, q. 1, a. 1, says that the end",
         "VI. Physical motion is sometimes",  # a heading's numeral and an English word
         "Aug. Lib. 1. de anima, et eius origine c. 1",  # Augustine's De anima et eius origine
         "for the Philosopher On the Soul 2[3].11 gives",  # the translator corrects the numeral: which book is not settled
@@ -136,6 +140,13 @@ def test_every_work_of_the_table_is_in_the_packaged_index():
     assert set(C.slugs()) <= set(C.index())
     assert C._numbers("pars.i-ii/quaestio.3/articulus.2") == (3, 2) and C._numbers("liber.iii/caput.4") == (3, 4)
     assert C._numbers("pars.I/prologus.1") is None
+
+
+def test_thomas_named_after_his_commentators_is_still_his_text():
+    assert [t for _, t in found("quae ibi notat Caietan.; item ex eodem D. Thoma, I part., quaest. 93, art. 1, ad ult.")] == [
+        "summa-theologiae:pars.I/quaestio.93/articulus.1"]
+    assert [t for _, t in found("ut Thomistae docent cum D. Thoma, I, q. 3, a. 4, dicente")] == [
+        "summa-theologiae:pars.I/quaestio.3/articulus.4"]
 
 
 def test_aristotle_named_after_the_schools_is_still_his_text():

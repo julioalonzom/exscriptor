@@ -56,7 +56,8 @@ _RIVALS = (r"Ca[ij]et|Ba[nñ]+e[sz]|Ferrar|Capreol|Averro|Commentator|Scot|Suare
            r"|Themist|Philopon|Alexand|Tolet|Rubi[ou]|Conimbr|Javell|Soncin|Durand|Aureol|Oc[ck]h?am|Gabriel|Gregor"
            r"|Henric|Aegid|Herv|Sylvest|Medina|Zumel|Molina|Lessi|Valentia|Aragon|Ledesm|Alvare[sz]|Nazari|Gonet"
            r"|Godoy|Salmant|Poinsot|Magist|Buridan|Burl|Vicomercat|[IJ]avel|Marsil|Niph|Zimar|[IJ]andun|Fonsec"
-           r"|Perer|Avicen|Alens|Bonavent|Richard|Argentin|Palud|Eustrat|Ammon|Porphyr|Eugubin|Venet")
+           r"|Perer|Avicen|Alens|Bonavent|Richard|Argentin|Palud|Eustrat|Ammon|Porphyr|Eugubin|Venet|Conrad|Koell?in"
+           r"|Thomist")
 # Thomas lectured on Aristotle, and so did the schools: « tractari solet a philosophis in I Phys. » and
 # "the expositors of Aristotle, on Physics I" are their commentaries at that book, not his text
 _THOMAS_TOO = (_RIVALS + r"|Thom|Th\.|Tho\.|Angelic|Doctor"
@@ -84,7 +85,7 @@ TITLES = (
     Title(("summa-contra-gentiles-liber-primus", "summa-contra-gentiles-liber-secundus",
            "summa-contra-gentiles-liber-tertius", "summa-contra-gentiles-liber-quartus"),
           r"(?:Summa\s+)?[Cc]ont(?:ra|\.)\s+[Gg]ent(?:iles|es|il\.|\.)|C\.\s?G\.|SCG|(?:Summa\s+)?[Aa]gainst\s+the\s+Gentiles",
-          r"Thom|Th\.|Tho\.|Angelic|Aquin", probe=r"Gent|gent|C\. ?G\.|SCG"),
+          r"Thom(?!ist)|Th\.|Tho\.|Angelic|Aquin", probe=r"Gent|gent|C\. ?G\.|SCG"),
     Title(("city-of-god",), r"(?:[Dd]e\s+)?[Cc]ivit(?:ate|\.)\s*Dei|(?:The\s+)?City\s+of\s+God|Ciudad\s+de\s+Dios",
           r"Aug"),
     Title(("confessions",), r"Confess(?:ionum|ionibus|iones|ions|\.)|Confesiones", r"Aug"),
@@ -125,7 +126,8 @@ SUMMA = {"I": "summa-theologiae-prima-pars", "I-II": "summa-theologiae-prima-sec
          "II-II": "summa-theologiae-secunda-secundae", "III": "summa-theologiae-tertia-pars",
          "S": "supplementum-tertiae-partis"}
 # « S. Doctor » is Thomas in a Thomist and Bonaventure in a Franciscan: the title names nobody
-_THOMAS = re.compile(r"Thom|Th\.|Tho\.|Angelic|Aquin")
+# and « Thomistae » are his commentators, not he
+_THOMAS = re.compile(r"Thom(?!ist)|Th\.|Tho\.|Angelic|Aquin")
 _NUM = r"(?:[0-9]{1,3}|[IVXLC]{1,7}|[ivxlc]{1,7})"
 _PARTS = {
     # written out or marked « p. »: a part of the Summa by itself
