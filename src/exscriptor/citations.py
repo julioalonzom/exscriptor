@@ -224,9 +224,19 @@ def _target(slug: str, numbers: tuple[int | None, ...], loci) -> str | None:
     return f"{key}:{locus}" if locus else None
 
 
+# « Morand. tract. unico in 2. 2. quaest. 1 », « Vasquez disp. 3 in 1. p. q. 4 »: a treatise on the question
+# is its author's. « disputatur in », « tractatur in » name the place itself and are not this.
+_TREATISE = re.compile(r"(?i)(?:tract(?:\.|atu\w*)|disp(?:\.|utation\w*)|comment(?:\.|ar\w*)|annot(?:\.|ation\w*))\s+"
+                       r"(?:\S+\s+){0,3}(?:in|super)\s+[*_]?$")
+# « 1 *Confessiones*, I, c. 12 » in an apparatus: the numeral before the title is the note's, the book follows
+_BOOK_FOLLOWS = re.compile(r"[*_]?\s*,?\s*(?:lib(?:ro|\.)?\s*|[Bb]ook\s+|bk\.\s*)?(?:[IVXLC]+|\d+)[.,]?\s+(?:c\.|cap|ch)")
+
+
 def _summa(matches: list[re.Match[str]], text: str, context: str, loci) -> list[Candidate]:
     out = []
     for match in matches:
+        if _TREATISE.search(text, max(0, match.start() - 60), match.start()):
+            continue
         part, bare = _part(match)
         governed = _governed(context, match.start(), _THOMAS)
         if governed is None and bare and not match["title"]:
@@ -303,6 +313,8 @@ def _titled(title: Title, matches: list[re.Match[str]], text: str, context: str,
         if match.start("tt") > match.start() and _taken(text, match.start()):
             continue
         if title.stop and re.compile(rf"[\s.,*_]*(?:{title.stop})").match(text, match.end()):
+            continue
+        if title.books and match.start("b") < match.start("t") and _BOOK_FOLLOWS.match(text, match.end()):
             continue
         governed = _governed(context, match.start(), author, title.rivals)
         if governed is None and title.named:

@@ -42,6 +42,7 @@ def test_the_rest_of_one_citation_keeps_its_part():
 def test_another_authors_reference_is_not_a_link_to_the_text_he_comments_on():
     for text in (
         "Ita Caietanus 1. p. q. 14. a. 13. et 1. 2. q. 10. a. 2.",  # his commentary, on both articles
+        "D. Thomae, Valentia disp. 1. quaest. 1. Caspens. tract. 15. sect. 1. Morand. tract. unico in 2. 2. quaest. 1. Scotus 3.",
         "Mag. Bañez in 1. p. q. 76. art. 4. dub. 2.",
         "cf. Phil. nat. 1. p. q. 3. art. 2.",  # another work's first part
         "S. Bonaventura in 1. dist. 40. q. 1. art. 2. ait",  # the Sentences
@@ -140,6 +141,19 @@ def test_every_work_of_the_table_is_in_the_packaged_index():
     assert set(C.slugs()) <= set(C.index())
     assert C._numbers("pars.i-ii/quaestio.3/articulus.2") == (3, 2) and C._numbers("liber.iii/caput.4") == (3, 4)
     assert C._numbers("pars.I/prologus.1") is None
+
+
+def test_a_question_disputed_in_an_article_is_that_article():
+    assert [t for _, t in found("as St. Thomas holds; and it is also commonly disputed in 3. p. q. 19. art. 4. and elsewhere")] == [
+        "summa-theologiae-tertia-pars:pars.iii/quaestio.19/articulus.4"]
+
+
+def test_a_note_number_before_a_title_is_not_its_book():
+    # an apparatus: « 25 *recte posse* trp. LMRTV.  1 *Confessiones*, I, c. 12, n. 19 (PL 32, 669) »
+    assert found("1 *Confessiones*, I, c. 12, n. 19 (PL 32, 669)") == [
+        ("*Confessiones*, I, c. 12", "confessiones:liber.1/caput.12")]
+    assert found("3 August., 2 *De Trinitate*, XV, c. 1 (PL 42, 1057)") == [("*De Trinitate*, XV, c. 1", "de-trinitate:liber.15")]
+    assert found("ut Aristoteles docet 3 *de Anima*, text. 18") == [("3 *de Anima*", "aristotle-de-anima:liber.iii")]
 
 
 def test_thomas_named_after_his_commentators_is_still_his_text():
