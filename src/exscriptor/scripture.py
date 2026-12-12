@@ -551,7 +551,10 @@ def _linked_targets(text: str) -> list[str]:
     out, cursor = [], 0
     while (opening := text.find("[[", cursor)) >= 0 and (closing := text.find("]]", opening + 2)) >= 0:
         inner = text[opening + 2:closing]
-        if "[[" not in inner and "|" in inner:
+        if "[[" in inner:  # no link opens here (``alignment.link_display``): try the next « [[ »
+            cursor = opening + 2
+            continue
+        if "|" in inner:
             out.append(inner.split("|", 1)[1].strip())
         cursor = closing + 2
     return out

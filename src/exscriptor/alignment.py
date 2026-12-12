@@ -153,7 +153,10 @@ def blocks(content: str) -> list[str]:
 def link_display(text: str) -> str:
     """The text as the reader shows it: a citation's target (« [[Rom. 5,
     12|epistula-ad-romanos:5:12]] ») is apparatus, not words. A printed
-    bracket around a citation stays in the display."""
+    bracket around a citation stays in the display. A « [[ » with another
+    before its « ]] » opens no link, as on the platform: a note that opens on
+    a printed bracket (« ^[[haec autem... entis], 1605 add.] ») is text, and
+    the link after it is still a link."""
     out, cursor = [], 0
     while True:
         opening = text.find("[[", cursor)
@@ -164,9 +167,10 @@ def link_display(text: str) -> str:
         inner = text[opening + 2:closing]
         out.append(text[cursor:opening])
         if "[[" in inner:
-            out.append(text[opening:closing + 2])
-        else:
-            out.append(inner.split("|", 1)[0])
+            out.append("[[")
+            cursor = opening + 2
+            continue
+        out.append(inner.split("|", 1)[0])
         cursor = closing + 2
 
 
