@@ -200,16 +200,16 @@ def _nterm(b: str) -> bool:
     strip = re.sub(r"\s*[—–]\s*$", "", strip)
     # Latin abbreviations are not sentence terminals (e. g. / i. e. / v. g.
     # / sc. / scil. / etc.) — a block ending in one is mid-sentence. The
-    # corpus spells 'e. g.' with a space between the letters, and 'etc.' as the
-    # edition's expansion 'et cetera' (expand, BUILTIN_ABBREVIATIONS).
+    # corpus spells 'e. g.' with a space between the letters, and a work may
+    # spell the print's 'etc.' out as 'et cetera' (its abbreviations.tsv).
     strip = re.sub(r"\b(?:e\. ?g\.|i\. ?e\.|v\. ?g\.|sc\.|scil\.|etc\.|et ca?etera)\s*$", "", strip)
     if _COLON.search(strip):
         return True          # colonic lead-in is a legitimate non-terminal end
     return bool(_TERMINAL.search(strip))
 
 
-# 'et cetera' is expand's built-in expansion of the print's 'etc.' (BUILTIN_ABBREVIATIONS):
-# a block ending there ends where 'etc.' ends.
+# 'et cetera' is a work's expansion of the print's 'etc.' (abbreviations.tsv): a block
+# ending there ends where 'etc.' ends.
 _ETC_END = re.compile(r"\b(?:etc\.|et ca?etera)\s*$")
 
 

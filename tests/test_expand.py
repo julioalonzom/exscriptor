@@ -24,8 +24,7 @@ def run(text, **kw):
 
 def test_builtin_and_lexicon_decisions():
     r = run("Nõ uel prauorum & æternus, tamẽ obiectũ ſed &c. QVOD")
-    # &c. is etc., and etc. is the house's et cetera (BUILTIN_ABBREVIATIONS)
-    assert r.text == "Non vel pravorum et aeternus, tamen obiectum sed et cetera QUOD"
+    assert r.text == "Non vel pravorum et aeternus, tamen obiectum sed etc. QUOD"
     methods = Counter(m for _, _, m, _ in r.changes)
     assert methods["lexicon"] >= 5 and methods["rule"] >= 3
     assert r.pending == []
@@ -381,24 +380,3 @@ def test_the_u_v_choice_comes_from_work_json(tmp_path):
     assert work_uv(wj, False) is False
     with pytest.raises(typer.BadParameter):
         work_uv(wj, True)
-
-
-def test_unambiguous_abbreviations_are_expanded():
-    """sc./scil. are scilicet and etc. is et cetera: one expansion in every context, so
-    no edition has to decide them (Julio, 2026-12-09)."""
-    r = run("Dicitur sc. quod etc. et sequitur, scil. quod")
-    assert r.text == "Dicitur scilicet quod et cetera et sequitur, scilicet quod"
-    assert [c[3] for c in r.changes if c[2] == "rule"] == ["builtin:abbreviation"] * 3
-
-
-def test_an_ambiguous_abbreviation_stays_as_printed():
-    """cap. (caput? capite?) and lib. (liber? libro?) depend on their case: not expanded."""
-    assert run("ut patet cap. IV lib. II").text == "ut patet cap. IV lib. II"
-
-
-def test_the_edition_table_overrides_a_builtin_abbreviation(tmp_path):
-    table = tmp_path / "abbreviations.tsv"
-    table.write_text("pattern\texpansion\tkind\tnote\tglyph\n"
-                     r"\betc\." + "\tetc.\ttext-regex\tthe edition keeps it\t\n")
-    r = run("et cetera dicit etc. et", rules=ex.read_table(table))
-    assert r.text == "et cetera dicit etc. et"

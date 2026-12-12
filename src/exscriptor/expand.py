@@ -23,11 +23,6 @@ the character the reader must emit, needed only for regex rows):
    ``æ œ ę`` -> ae oe ae (case-aware), long s -> s
    (the diplomatic layer writes ``ſ`` only where the print has it), ``⁊`` and
    ``&`` -> et, ``&c.`` -> etc., typographic ligatures, consonantal j -> i.
-   An abbreviation with one expansion in every context is expanded:
-   ``sc.``/``scil.`` -> scilicet, ``etc.`` -> et cetera (``BUILTIN_ABBREVIATIONS``).
-   One whose case decides its form (``cap.`` caput/capite, ``lib.``
-   liber/libro, ``D. Tho.`` Thomas/Thomae) stays as printed, and an edition's
-   own table row for the same pattern wins.
 4. **Lexicon decisions** for the nasal bar (a tilde/macron over a vowel = an
    omitted m OR n) and for u/v: every m/n and u/v reading of the token is
    generated and the corpus lexicon picks (``unique`` / ``frequency`` at
@@ -163,29 +158,12 @@ class Rule:
     note: str = ""
     glyph: str = ""
 
-
     def apply(self, token: str) -> str:
         if self.kind == "literal":
             return token.replace(self.pattern, self.expansion)
         if self.kind == "token":
             return recase(token, self.expansion) if token.lower() == self.pattern.lower() else token
         return self.rx.sub(self.expansion, token)
-
-
-# Latin abbreviations with exactly one expansion in every context, so no edition has to
-# decide them: "sc." and "scil." are scilicet (indeclinable), and "etc." is et cetera.
-# An abbreviation whose case decides its form ("cap." = caput? capite?, "lib." = liber?
-# libro?, "D. Tho." = Thomas? Thomae?) is NOT here: those stay as printed.
-# An edition's own abbreviations.tsv row for the same pattern wins (a work may keep them).
-BUILTIN_ABBREVIATIONS = (
-    Rule(r"\bscil\.", "scilicet", "text-regex", re.compile(r"\bscil\."),
-         "the print's scilicet, abbreviated"),
-    Rule(r"\bsc\.", "scilicet", "text-regex", re.compile(r"\bsc\."),
-         "the print's scilicet, abbreviated"),
-    Rule(r"\betc\.", "et cetera", "text-regex", re.compile(r"\betc\."),
-         "the print's et cetera, abbreviated"),
-)
-
 
 
 def read_table(path: Path) -> list[Rule]:
@@ -501,17 +479,13 @@ def expand_text(text: str, page: str, *, rules: list[Rule], decisions: list[Deci
             body[i] = (k, QUE_MARK.sub(lambda m: res.changes.append((m[0], "que", "rule", "builtin:q;")) or "que", part))
     # Context-dependent punctuation belongs to an edition's explicit text
     # rules, before word tokenization (which intentionally excludes stops).
-    # The unambiguous abbreviations no edition has to decide are applied here too,
-    # unless the edition's table carries its own row for the same pattern.
-    overridden = {r.pattern for r in rules if r.kind == "text-regex"}
-    for rule in [r for r in BUILTIN_ABBREVIATIONS if r.pattern not in overridden] + rules:
+    for rule in rules:
         if rule.kind != "text-regex":
             continue
-        detail = "builtin:abbreviation" if rule in BUILTIN_ABBREVIATIONS else f"table:{rule.pattern}"
         def text_repl(match):
             replacement = match.expand(rule.expansion)
             if replacement != match[0]:
-                res.changes.append((match[0], replacement, "rule", detail))
+                res.changes.append((match[0], replacement, "rule", f"table:{rule.pattern}"))
             return replacement
         body = [(k, part if k else rule.rx.sub(text_repl, part)) for k, part in body]
     for i, (k, part) in enumerate(body):
