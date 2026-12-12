@@ -61,6 +61,9 @@ def test_another_authors_reference_is_not_a_link_to_the_text_he_comments_on():
         "ut inquit Bannez explicans, 1 de Generat., cap. 5, quaest. 3",  # Aristotle's text has no questions
         "Averroes, in the book *de Sensu*^[*III de Anima*, comment. XV.]",
         "Anselm. in Proslog. 1, c. 20, ubi",  # not chapter 1
+        "Haec quaestio tractari solet a philosophis in I Phys., ubi generatim disputant",  # the schools' commentaries
+        "Marsilio, In I, q. 7, a. 7; et aliis philosophis, In II de Anima, cum quibus ibi agendum est",
+        "The expositors of Aristotle more frequently hold this, on *Physics* I, in the place cited",
         "VI. Physical motion is sometimes",  # a heading's numeral and an English word
         "Aug. Lib. 1. de anima, et eius origine c. 1",  # Augustine's De anima et eius origine
         "for the Philosopher On the Soul 2[3].11 gives",  # the translator corrects the numeral: which book is not settled
@@ -126,6 +129,10 @@ def test_every_work_of_the_table_is_in_the_packaged_index():
     assert set(C.slugs()) <= set(C.index())
     assert C._numbers("pars.i-ii/quaestio.3/articulus.2") == (3, 2) and C._numbers("liber.iii/caput.4") == (3, 4)
     assert C._numbers("pars.I/prologus.1") is None
+
+
+def test_aristotle_named_after_the_schools_is_still_his_text():
+    assert found("ut philosophis placet cum Aristotele, II Phys., c. 3, dicente") == [("II Phys., c. 3", "aristotelis-physica:liber.2")]
 
 
 def test_a_title_set_alone_in_italics_is_linked_with_its_asterisks():
