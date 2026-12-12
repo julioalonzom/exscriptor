@@ -1026,15 +1026,15 @@ def gate_duplicates(manifest, *, store: cache.Store | None = None) -> list[str]:
         if store is not None and store.enabled:
             ck = cache.hash_str(content)
             live.add(ck)
-            entries = store.get("dup_blocks", ck)
+            entries = store.get("dup_display", ck)
             if entries is None:
                 entries = []
                 for i, block in enumerate(alignment.blocks(content)):
-                    w = words(block)
+                    w = words(alignment.link_display(block))  # a link's target is no word of the text
                     if len(w) < DUPLICATE_MIN_WORDS or PRINTED_REPEAT.match(block):
                         continue
                     entries.append([i, cache.hash_str(" ".join(w)), block[:80]])
-                store.set("dup_blocks", ck, entries)
+                store.set("dup_display", ck, entries)
             for i, whash, preview in entries:
                 k = (lang, whash)
                 if k in seen:
@@ -1043,7 +1043,7 @@ def gate_duplicates(manifest, *, store: cache.Store | None = None) -> list[str]:
                     seen[k] = f"{key} block {i + 1}"
         else:
             for i, block in enumerate(alignment.blocks(content)):
-                w = words(block)
+                w = words(alignment.link_display(block))
                 if len(w) < DUPLICATE_MIN_WORDS or PRINTED_REPEAT.match(block):
                     continue
                 k = (lang, " ".join(w))
@@ -1052,7 +1052,7 @@ def gate_duplicates(manifest, *, store: cache.Store | None = None) -> list[str]:
                 else:
                     seen[k] = f"{key} block {i + 1}"
     if store is not None and store.enabled:
-        store.prune("dup_blocks", live)
+        store.prune("dup_display", live)
     return out
 
 

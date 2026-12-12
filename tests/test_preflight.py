@@ -434,6 +434,14 @@ def test_duplicates_catch_a_section_that_carries_its_neighbour():
     assert len(found) == 2 and "repeats s1 block 1" in found[0]
 
 
+def test_duplicates_count_the_words_a_reader_sees_not_a_links_target():
+    # a short list of sources heads two sections of a manual: linked, it is the same five words
+    heads = "[[S. Th. I-II, q. 64, a. 1|summa-theologiae-prima-secundae:pars.i-ii/quaestio.64/articulus.1]]; De Virt., q. 1."
+    assert pf.gate_duplicates(two_sections(f"{heads}\n\n{P1}", f"{heads}\n\n{P2}")) == []
+    linked = P1.replace(" ", " [[Rom. 5, 12|epistula-ad-romanos:5:12]] ", 1)
+    assert len(pf.gate_duplicates(two_sections(f"{linked}\n\n{P2}", f"{linked}\n\n{P3}"))) == 1  # a real repeat, linked or not
+
+
 def test_source_order_passes_the_source_and_fails_each_defect():
     flow = ["DISPUTATIO III", P1, P2, "SECTIO II Utrum ens habeat passiones", "Solvuntur argumenta", P3, P4]
     assert pf.gate_source_order(two_sections(f"{P1}\n\n{P2}", f"### Solvuntur argumenta\n\n{P3}\n\n{P4}"), flow) == []
