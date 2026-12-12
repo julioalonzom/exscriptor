@@ -56,7 +56,10 @@ _RIVALS = (r"Ca[ij]et|Ba[nñ]+e[sz]|Ferrar|Capreol|Averro|Commentator|Scot|Suare
            r"|Themist|Philopon|Alexand|Tolet|Rubi[ou]|Conimbr|Javell|Soncin|Durand|Aureol|Oc[ck]h?am|Gabriel|Gregor"
            r"|Henric|Aegid|Herv|Sylvest|Medina|Zumel|Molina|Lessi|Valentia|Aragon|Ledesm|Alvare[sz]|Nazari|Gonet"
            r"|Godoy|Salmant|Poinsot|Magist")
-_THOMAS_TOO = _RIVALS + r"|Thom|Th\.|Tho\.|Angelic|Doctor"  # Thomas lectured on Aristotle
+# Thomas lectured on Aristotle, and so did the schools: « tractari solet a philosophis in I Phys. » and
+# "the expositors of Aristotle, on Physics I" are their commentaries at that book, not his text
+_THOMAS_TOO = (_RIVALS + r"|Thom|Th\.|Tho\.|Angelic|Doctor"
+               r"|(?:expositor|interpret|commentator)\w*(?:\s+(?:of\s+)?Aristot\w*)?|philosoph(?:is|os|orum|ers)(?![\w])")
 
 @dataclass(frozen=True)
 class Title:
