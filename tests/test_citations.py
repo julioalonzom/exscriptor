@@ -64,6 +64,13 @@ def test_another_authors_reference_is_not_a_link_to_the_text_he_comments_on():
         "Haec quaestio tractari solet a philosophis in I Phys., ubi generatim disputant",  # the schools' commentaries
         "Marsilio, In I, q. 7, a. 7; et aliis philosophis, In II de Anima, cum quibus ibi agendum est",
         "The expositors of Aristotle more frequently hold this, on *Physics* I, in the place cited",
+        "Ita sentiunt multi expositores Arist., in I Phys., text. 16, ubi",
+        "So think many expositors of Aristotle, on *Physics* I, text 16, where",
+        "afferunt expositores, tam in hunc locum quam in illum, et super I lib. Poster., c. 2, et",
+        "Vicomercatus, in fine VIII Phys., et ibidem Toletus",
+        "as Walter Burley seems to hold, *Ethics* II, c. 1; and some Thomists",
+        "Buridan., q. 12, qui hanc sententiam insinuat in q. ult. eiusdem lib. VI Ethicorum.",
+        "et est receptissima sententia inter recentiores, cum III Phys., tum V et IX",
         "VI. Physical motion is sometimes",  # a heading's numeral and an English word
         "Aug. Lib. 1. de anima, et eius origine c. 1",  # Augustine's De anima et eius origine
         "for the Philosopher On the Soul 2[3].11 gives",  # the translator corrects the numeral: which book is not settled
