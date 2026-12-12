@@ -277,9 +277,8 @@ def test_a_margin_label_or_a_citation_ends_a_note_but_a_comma_does_not():
 
 
 def test_et_cetera_ends_a_quotation_without_a_full_stop():
-    """The edition prints 'etc.' and expand writes 'et cetera' (its unambiguous
-    expansion); a block ending there is mid-quotation, not mid-sentence, exactly as
-    with 'etc.' — else every expanded quotation raised a TAIL-TERMINAL finding."""
+    """A work may spell the print's 'etc.' out as 'et cetera' (its abbreviations.tsv):
+    a block ending there is mid-quotation, not mid-sentence, exactly as with 'etc.'."""
     v = seams.seam_violations
     assert not [x for x in v("Sacrificium Deo spiritus, et cetera") if x[1] == "TAIL-TERMINAL"]
     assert not [x for x in v("*Sacrificium Deo spiritus, et caetera*") if x[1] == "TAIL-TERMINAL"]
