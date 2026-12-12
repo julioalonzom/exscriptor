@@ -2895,8 +2895,8 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
               for p in companions]
     allow_path = work_dir / "orthography-allow.txt"
     allow = read_allow_file(allow_path) if allow_path.exists() else set()
-    src_docs = [alignment.without_milestones(json.loads(Path(p).read_text(encoding="utf-8")))
-                for p in sources]
+    src_docs = ledger.for_batch(manifest, [
+        alignment.without_milestones(json.loads(Path(p).read_text(encoding="utf-8"))) for p in sources])
     if not alignment_report:
         adir = work_dir / "alignment"
         alignment_report = [adir / f"{manifest_path.stem}.json",
