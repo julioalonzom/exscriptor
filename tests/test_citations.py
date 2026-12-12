@@ -128,6 +128,28 @@ def test_every_work_of_the_table_is_in_the_packaged_index():
     assert C._numbers("pars.I/prologus.1") is None
 
 
+def test_a_title_set_alone_in_italics_is_linked_with_its_asterisks():
+    assert found("as Aristotle taught in *Physics* V, c. 4, that") == [("*Physics* V, c. 4", "aristotelis-physica:liber.5")]
+    assert found("St. Thomas, *Summa theologiae* I, q. 14, a. 4, says") == [
+        ("*Summa theologiae* I, q. 14, a. 4", "summa-theologiae:pars.I/quaestio.14/articulus.4")]
+    assert found("Anselm, *Monologion* c. 57, holds") == [("*Monologion* c. 57", "monologion:caput.57")]
+    assert found("Aristotle, *Physics II, c. 3*, says") == [("Physics II, c. 3", "aristotelis-physica:liber.2")]  # one run
+    assert not found("For Toletus, *Physics* VIII, q. 3, concl. 2, thinks")  # his questions on the Physics
+    # the forms a translation writes where the Latin has « a. 1 et 2 », « I p. », « II cont. Gent. »
+    assert found("the doctrine of St. Thomas, I-II, q. 52, aa. 1 and 2, and") == [
+        ("I-II, q. 52, aa. 1", "summa-theologiae-prima-secundae:pars.i-ii/quaestio.52/articulus.1")]
+    assert found("the opinion of St. Thomas, Part I, q. 13, a. 7, and *Contra Gentiles* II, c. 12; and") == [
+        ("Part I, q. 13, a. 7", "summa-theologiae:pars.I/quaestio.13/articulus.7"),
+        ("*Contra Gentiles* II, c. 12", "summa-contra-gentiles-liber-secundus:liber.2/capitulum.12")]
+    assert [t for _, t in found("D. Thomae, I p., q. 13, art. 7, et II cont. Gent., cap. 12; et idem")] == [
+        "summa-theologiae:pars.I/quaestio.13/articulus.7", "summa-contra-gentiles-liber-secundus:liber.2/capitulum.12"]
+    assert not found("Scotus, Part I, q. 2, holds")
+    # so a translation that italicizes the title no longer leaves the Latin plain
+    done = scripture.link_section({"la": "dixit Aristoteles, V Phys., c. 4, ad unitatem motus",
+                                   "en": "Aristotle said, *Physics* V, c. 4, that for the unity of motion"}, scripture.index())
+    assert [len(added) for _, added, _ in done.values()] == [1, 1]
+
+
 def test_a_link_after_a_note_that_opens_on_a_bracket_keeps_the_display():
     text = "proprietas entis]^[[haec autem... entis], 1605 *add*.] et D. Thom., I, q. 11, a. 2 ad 4, sentit"
     linked, added, _ = scripture.link_section({"la": text}, scripture.index())["la"]

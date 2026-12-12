@@ -76,7 +76,7 @@ class Title:
 TITLES = (
     Title(("summa-contra-gentiles-liber-primus", "summa-contra-gentiles-liber-secundus",
            "summa-contra-gentiles-liber-tertius", "summa-contra-gentiles-liber-quartus"),
-          r"(?:Summa\s+)?[Cc]ontra\s+[Gg]ent(?:iles|es|il\.|\.)|C\.\s?G\.|SCG|(?:Summa\s+)?[Aa]gainst\s+the\s+Gentiles",
+          r"(?:Summa\s+)?[Cc]ont(?:ra|\.)\s+[Gg]ent(?:iles|es|il\.|\.)|C\.\s?G\.|SCG|(?:Summa\s+)?[Aa]gainst\s+the\s+Gentiles",
           r"Thom|Th\.|Tho\.|Angelic|Aquin", probe=r"Gent|gent|C\. ?G\.|SCG"),
     Title(("city-of-god",), r"(?:[Dd]e\s+)?[Cc]ivit(?:ate|\.)\s*Dei|(?:The\s+)?City\s+of\s+God|Ciudad\s+de\s+Dios",
           r"Aug"),
@@ -129,11 +129,13 @@ _PARTS = {
     "S": r"Suppl(?:em(?:ent(?:o|um|i)?)?)?\.?",
 }
 # a bare numeral is a part only after the Summa's title or Thomas's name, or later in the same citation
-_BARE = {"I-II": r"1,\s?2", "II-II": r"2,\s?2", "I": r"I[aª]?|1|Prima", "III": r"III[aª]?|3|Tertia"}
+_BARE = {"I-II": r"1,\s?2", "II-II": r"2,\s?2", "I": r"I[aª]?|1|Prima|Part\s+(?:I|1)",
+         "III": r"III[aª]?|3|Tertia|Part\s+(?:III|3)"}
 _TITLE = r"(?:S(?:umm?a|um)?\.?\s*[Tt]h(?:eol(?:og(?:iae|iæ|ica))?)?\.?|ST|S\.\s?T\.|Suma\s+[Tt]eol[oó]gica)"
 # « q. », « qu. », « quaest. », « quaestione »: never the « qu » of « qui »
 _Q = r"[Qq](?:u(?:a?e|æ)st(?:ion(?:e|is|em))?\.?|uestion|u\.|\.)"
-_A = r"(?:[Aa]r?\.|[Aa]rt(?:ic(?:ul(?:o|us|um|i)|le)?)?\.?)"
+# « aa. 1 and 2 », "arts. 1 and 2": the first article, as « a. 1 et 2 »
+_A = r"(?:[Aa][ar]?\.|[Aa]rts\.|[Aa]rt(?:ic(?:ul(?:o|us|um|i)|les?)?)?\.?)"
 _REF = rf"{_Q}\s*(?P<q>{_NUM})(?P<qo>[º°ª]?)(?![\w])(?:[.,]?\s*{_A}\s*(?P<a>{_NUM})(?P<ao>[º°ª]?)(?![\w]))?"
 
 
@@ -142,7 +144,8 @@ def _parts(forms: dict[str, str], prefix: str) -> str:
 
 
 _SUMMA_RE = re.compile(
-    rf"(?<![\w])(?P<title>{_TITLE}[\s,]*)?(?:{_parts(_PARTS, 'p')}|{_parts(_BARE, 'b')})[\s.,(]*{_REF}")
+    rf"(?<![\w])(?P<title>(?P<tem>\*{{1,2}})?{_TITLE}(?(tem)(?P=tem))[\s,]*)?"  # « *Summa theologiae* I, q. 14 »
+    rf"(?:{_parts(_PARTS, 'p')}|{_parts(_BARE, 'b')})[\s.,(]*{_REF}")
 _ASKS = re.compile(_Q + r"\s*[0-9IVXLCivxlc]")
 _NEXT_RE = re.compile(
 rf"(?:[\s.,]*(?:ad\s+{_NUM}|in\s+corp(?:ore|\.)?|corp\.|c\.))*[\s.;,]*(?:(?:et|and|&|item)\s+)?"
@@ -266,7 +269,9 @@ def _value(numeral: str | None) -> int | None:
 
 @functools.lru_cache(maxsize=None)
 def _patterns(title: Title) -> tuple[re.Pattern[str], ...]:
-    t = rf"(?P<t>{title.title})(?![\w])"  # « VI. Physical motion » is no book of the Physics
+    # « VI. Physical motion » is no book of the Physics; a translation sets the title alone in italics
+    # (« *Physics* V, c. 4 »), and the link takes both asterisks so the display keeps its emphasis whole
+    t = rf"(?P<tt>(?P<em>\*{{1,2}})?(?P<t>{title.title})(?![\w])(?(em)(?P=em)))"
     if not title.books:
         return (re.compile(title.probe or title.title), # « Monolog. c. 57 », "Monologion 54"; never « Proslog. 1, c. 20 »
                 re.compile(rf"(?<![\w]){t}(?:[,.]?\s*{_CAP}\s*|(?<![.,])\s+)(?P<c>{_N})[º°ª]?(?![\w\[])(?![,.]\s*c\.)"),
@@ -283,7 +288,7 @@ def _titled(title: Title, matches: list[re.Match[str]], text: str, context: str,
     author = re.compile(title.author)
     out = []
     for match in matches:
-        if match.start("t") > match.start() and _taken(text, match.start()):
+        if match.start("tt") > match.start() and _taken(text, match.start()):
             continue
         if title.stop and re.compile(rf"[\s.,*_]*(?:{title.stop})").match(text, match.end()):
             continue
@@ -298,7 +303,7 @@ def _titled(title: Title, matches: list[re.Match[str]], text: str, context: str,
         numbers = tuple(n for n in (book, chapter) if n)
         target, end = _target(slug, numbers, loci), match.end()
         if not target and book and chapter:  # the outline lacks the chapter: the book, to its numeral
-            target, end = _target(slug, (book,), loci), match.end("t" if match.start("b") < match.start("t") else "bo")
+            target, end = _target(slug, (book,), loci), match.end("tt" if match.start("b") < match.start("t") else "bo")
         if target:
             out.append(Candidate(match.start(), end, text[match.start():end], target))
     return out

@@ -92,6 +92,25 @@ def test_a_gloss_trim_of_the_live_translation_needs_no_new_reading():
     assert al.pairs_by_section(edit(trimmed.replace("number 3", "no. 3")), "la", "en", [live])
 
 
+def test_a_pair_that_is_only_linked_keeps_the_live_reading():
+    # A link batch gives citations their targets and changes no word: the pair is the published one.
+    live = {"id": 3, "slug": "w", "sections": [{"id": 7, "parent_id": None, "slug": "q1", "section_type": "quaestio",
+                                               "texts": {"la": {"content": LA + " Rom. 5, 12."},
+                                                         "en": {"content": EN + " Rom. 5:12."}}, "children": []}]}
+
+    def edit(la, en):
+        return {"works": [{"slug": "w", "import_mode": "edit", "operations": [
+            {"op": "put_text", "section_id": 7, "language": lang, "content": content, "expected_text_id": i}
+            for i, (lang, content) in enumerate((("la", la), ("en", en)), 1)]}]}
+
+    la = LA + " [[Rom. 5, 12|epistula-ad-romanos:5:12]]."
+    en = EN + " [[Rom. 5:12|epistula-ad-romanos:5:12]]."
+    assert al.pairs_by_section(edit(la, en), "la", "en", [live]) == {}
+    assert al.pairs_by_section(edit(la, en.replace("number 3", "no. 3")), "la", "en", [live])  # a word of the English
+    assert al.pairs_by_section(edit(la.replace("Rom. 5, 12", "Rom. 5, 13"), en), "la", "en", [live])  # of the Latin
+    assert al.pairs_by_section(edit(la, en), "la", "en")  # without the live text there is nothing to compare
+
+
 def test_two_works_sharing_section_keys_are_paired_within_their_work():
     from exscriptor.alignment import pairs_by_section
     manifest = {"works": [
