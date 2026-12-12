@@ -30,8 +30,9 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           ACTION: ${{ github.event.action }}
           MAINTAINER: ${{ github.repository_owner }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
-          args=(--maintainer "$MAINTAINER")
+          args=(--maintainer "$MAINTAINER" --head-repo "$HEAD_REPO" --base-repo "$GITHUB_REPOSITORY")
           if [ "$ACTION" != "synchronize" ]; then
             gh api "repos/$GITHUB_REPOSITORY/issues/$PR/events" --paginate --jq '.[]' > events.jsonl
             args+=(--events events.jsonl)
