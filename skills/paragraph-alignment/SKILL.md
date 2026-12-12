@@ -20,7 +20,9 @@ unless the alignment report covers its current text.
    batch, save a fresh snapshot of the live source and pass it with
    `--source`: imports may have changed paragraph boundaries since the
    translation was made. Done when the manifest and source are the bytes
-   that will be staged.
+   that will be staged. A pair the batch only links (citations given their
+   targets, no word changed) is the published pair and is not read again:
+   with the live snapshot passed, `screen` and preflight leave it out.
 2. **Screen.**
 
    ```bash

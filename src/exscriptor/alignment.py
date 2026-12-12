@@ -190,17 +190,28 @@ def pairs_by_section(manifest: dict, source: str, target: str,
             if lang == source and key not in src:
                 src[key] = content
     live = already_live(manifest)
-    # A target that is the live one less its needless glosses keeps the live pairing:
-    # only bracketed Latin left it (exscriptor.gloss.trim).
-    live_target = {}
+    was: dict[tuple[str, str], str] = {}
     for doc in sources:
         for key, lang, content in manifest_texts(doc):
-            if lang == target:
-                live_target.setdefault(key, content)
+            was.setdefault((key, lang), content)
+
+    def linked_only(key: str, lang: str, content: str) -> bool:
+        """The live text with link targets added: the words a reader sees are the live ones."""
+        return (key, lang) in was and link_display(content) == link_display(was[key, lang])
+
+    own_source = {key: content for key, lang, content in manifest_texts(manifest) if lang == source}
     for key, lang, content in manifest_texts(manifest):
-        if lang == target and key not in live and not (
-                key in live_target and content == gloss.trim(live_target[key])):
-            tgt[key] = content
+        if lang != target or key in live:
+            continue
+        # A target that is the live one less its needless glosses keeps the live pairing:
+        # only bracketed Latin left it (exscriptor.gloss.trim).
+        if (key, target) in was and content == gloss.trim(was[key, target]):
+            continue
+        # So does a pair this batch only links (a citation given its target, in both texts or
+        # one): it is the published pair, word for word.
+        if linked_only(key, target, content) and (key not in own_source or linked_only(key, source, own_source[key])):
+            continue
+        tgt[key] = content
     return {k: (src.get(k), v) for k, v in tgt.items()}
 
 
