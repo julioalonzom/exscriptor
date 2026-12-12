@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Rebuild a work forward from its page files, in one command:
 
-    python3 -m exscriptor.build <work> [--lexicon .cache/latin-lexicon.json] [--languages la]
+    python3 -m exscriptor.build <work> [--lexicon .cache/latin-lexicon.json] [--languages la,en]
         [--screen "<command that takes the manifest path>"]
 
 expand -> [structure builder] -> assemble -> manifest -> facsimile (aligned the first time, and again
@@ -158,12 +158,18 @@ def _stale_facsimile(work: Path, fm: Path) -> str:
 
 def main(work: Annotated[Path, typer.Argument(help="The work dir")],
          lexicon: Annotated[Path | None, typer.Option(help="Corpus lexicon (default: the one EXPAND.json recorded)")] = None,
-         languages: Annotated[str, typer.Option(help="Languages to stage")] = "la",
+         languages: Annotated[str, typer.Option(help="Languages to stage (default: la, and every language "
+                                                "of work.json that has a translation-<lang>/ folder)")] = "",
          screen: Annotated[str, typer.Option(help="A command run with the manifest path appended (the platform screen)")] = "",
          force: Annotated[bool, typer.Option("--force", help="Re-run every stage even when inputs are unchanged")] = False):
     py = sys.executable
     cfg = json.loads((work / "work.json").read_text(encoding="utf-8"))
     pf = cfg.get("page_files") or {}
+    if not languages:
+        # A translation the folder holds is part of the batch: a bare rebuild after a fix dropped it, and a
+        # Latin-only batch passes preflight (ablation eval 2026-12-12: 3 of 6 agents ran « build . »).
+        languages = ",".join(["la"] + [l for l in cfg.get("languages") or [] if l != "la"
+                                       and any((work / f"translation-{l}").glob("*.md"))])
     pages, first, last = work / (pf.get("dir") or "diplomatic"), cfg["pages"]["first"], cfg["pages"]["last"]
     edition = work / "edition"
     # The edition's options are the ones EXPAND.json recorded (paths relative to the work dir):

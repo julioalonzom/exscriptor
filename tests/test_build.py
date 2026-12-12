@@ -107,3 +107,18 @@ def test_a_table_added_after_the_first_build_reaches_expand(tmp_path, monkeypatc
     r = CliRunner().invoke(build.app, [str(tmp_path)])
     assert r.exit_code == 0, r.output
     assert str((tmp_path / "abbreviations.tsv").resolve()) in cmds["expand"]
+
+
+def test_a_translation_in_the_folder_is_built_into_the_batch(tmp_path, monkeypatch):
+    # A rebuild after a fix ran « build <work> » and staged a Latin-only batch that passed preflight.
+    (tmp_path / "work.json").write_text(json.dumps({"pages": {"first": 1, "last": 1}, "facsimile": False,
+                                                    "languages": ["la", "en", "es"], "manifest": {"batch_slug": "w-v1"}}))
+    (tmp_path / "structure.json").write_text(json.dumps({"sections": []}))
+    (tmp_path / "translation-en").mkdir()
+    (tmp_path / "translation-en" / "q1.md").write_text("Text.")
+    cmds = {}
+    monkeypatch.setattr(build, "_run", lambda step, cmd: cmds.__setitem__(step, cmd))
+    assert CliRunner().invoke(build.app, [str(tmp_path)]).exit_code == 0
+    assert cmds["manifest"][cmds["manifest"].index("--languages") + 1] == "la,en"  # es: declared, not translated yet
+    assert CliRunner().invoke(build.app, [str(tmp_path), "--languages", "la", "--force"]).exit_code == 0
+    assert cmds["manifest"][cmds["manifest"].index("--languages") + 1] == "la"  # an explicit choice stands
