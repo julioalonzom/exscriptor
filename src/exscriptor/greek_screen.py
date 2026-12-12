@@ -137,9 +137,9 @@ def screen_text(text: str) -> Counter:
 
 def main(argv: list[str] | None = None) -> int:
     patterns = sys.argv[1:] if argv is None else argv
-    if not patterns:
+    if not patterns or patterns[0] in ("-h", "--help"):
         print(__doc__.split("Usage:")[1].strip())
-        return 2
+        return 0 if patterns else 2
     paths = [Path(p) for pat in patterns for p in sorted(globmod.glob(pat, recursive=True)) or [pat]]
     flagged = 0
     for path in paths:

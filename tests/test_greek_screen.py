@@ -40,3 +40,9 @@ def test_preflight_gate_reads_greek_texts_and_put_text_edits():
     assert found[0].startswith("w/s1 (grc): 1 × τοίνυνἰδεῖν: ")
     assert "1 × ἐστινἄπειρον" in found[1]
     assert pf._ratchet_key("breathing", found[0])[1] == 1
+
+
+def test_help_is_the_usage_not_a_file_named_help(capsys):
+    # every command in the skills answers --help; this one read « --help » as a path and crashed
+    from exscriptor import greek_screen
+    assert greek_screen.main(["--help"]) == 0 and "greek_screen" in capsys.readouterr().out
