@@ -61,7 +61,7 @@ import typer
 from typing_extensions import Annotated
 
 from exscriptor import gloss
-from exscriptor.ledger import manifest_texts, per_work
+from exscriptor.ledger import for_batch, manifest_texts, per_work
 
 LOW, HIGH = 0.5, 2.0
 
@@ -375,8 +375,9 @@ app = typer.Typer(add_completion=False, help="Paragraph alignment: screen, show,
 
 
 def _load(manifest: Path, source_files: list[Path] | None):
-    return (without_milestones(json.loads(manifest.read_text(encoding="utf-8"))),
-            [without_milestones(json.loads(p.read_text(encoding="utf-8"))) for p in source_files or []])
+    doc = without_milestones(json.loads(manifest.read_text(encoding="utf-8")))
+    return doc, for_batch(
+        doc, [without_milestones(json.loads(p.read_text(encoding="utf-8"))) for p in source_files or []])
 
 
 def default_report_path(manifest: Path, target: str = "en") -> Path:

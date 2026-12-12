@@ -111,6 +111,31 @@ def test_a_pair_that_is_only_linked_keeps_the_live_reading():
     assert al.pairs_by_section(edit(la, en), "la", "en")  # without the live text there is nothing to compare
 
 
+def test_a_wave_of_several_works_finds_each_works_live_text():
+    # One batch links two live works: its keys carry the work's slug, a snapshot's do not.
+    def live(slug, section):
+        return {"id": section, "slug": slug, "sections": [{
+            "id": section, "parent_id": None, "slug": "q1", "section_type": "quaestio", "children": [],
+            "texts": {"la": {"content": LA + " Rom. 5, 12."}, "en": {"content": EN + " Rom. 5:12."}}}]}
+
+    def work(slug, section, en):
+        return {"slug": slug, "import_mode": "edit", "operations": [
+            {"op": "put_text", "section_id": section, "language": "en", "content": en, "expected_text_id": section}]}
+
+    linked = EN + " [[Rom. 5:12|epistula-ad-romanos:5:12]]."
+    from exscriptor import ledger
+    wave = {"works": [work("a", 7, linked), work("b", 8, linked)]}
+    snapshots = ledger.for_batch(wave, [live("a", 7), live("b", 8)])
+    assert al.pairs_by_section(wave, "la", "en", snapshots) == {}
+    assert al.pairs_by_section(wave, "la", "en", ledger.for_batch(wave, [live("b", 8)])) == {
+        "a/section-7": (None, linked)}  # one snapshot of the two: its work is still found, the other is not
+    changed = al.pairs_by_section({"works": [work("a", 7, linked), work("b", 8, linked.replace("number 3", "no. 3"))]},
+                                  "la", "en", snapshots)
+    assert list(changed) == ["b/section-8"] and changed["b/section-8"][0] == LA + " Rom. 5, 12."  # the live Latin is found
+    one = {"works": [work("a", 7, linked)]}
+    assert ledger.for_batch(one, [live("a", 7)]) == [live("a", 7)]  # one work: bare keys, as before
+
+
 def test_two_works_sharing_section_keys_are_paired_within_their_work():
     from exscriptor.alignment import pairs_by_section
     manifest = {"works": [

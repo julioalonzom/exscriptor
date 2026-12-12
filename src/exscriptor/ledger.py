@@ -238,13 +238,26 @@ def per_work(manifest, walk):
     a single-work manifest keeps its bare keys.
     """
     works = manifest.get("works") if isinstance(manifest, dict) else None
-    if isinstance(works, list) and len(works) > 1:
+    if isinstance(works, list) and (len(works) > 1 or manifest.get("keys_by_work")):
         for w in works:
             slug = w.get("slug") if isinstance(w, dict) else None
             for key, *rest in walk(w):
                 yield (f"{slug}/{key}", *rest)
     else:
         yield from walk(manifest)
+
+
+def for_batch(manifest, snapshots) -> list:
+    """Live snapshots (``--source``) under the section keys ``manifest`` gives
+    its sections. A snapshot is one work, with bare keys; a batch of several
+    works qualifies its keys, so its snapshots are gathered as the works of one
+    document, which ``per_work`` keys the same way."""
+    if not (isinstance(manifest, dict) and len(manifest.get("works") or []) > 1):
+        return list(snapshots)
+    one = [isinstance(s, dict) and bool(s.get("slug")) and "works" not in s for s in snapshots]
+    works = [s for s, single in zip(snapshots, one) if single]
+    return ([s for s, single in zip(snapshots, one) if not single]
+            + ([{"works": works, "keys_by_work": True}] if works else []))
 
 
 def put_text_key(op: dict) -> str:
