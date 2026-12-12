@@ -1030,10 +1030,12 @@ def gate_duplicates(manifest, *, store: cache.Store | None = None) -> list[str]:
             if entries is None:
                 entries = []
                 for i, block in enumerate(alignment.blocks(content)):
-                    w = words(alignment.link_display(block))  # a link's target is no word of the text
+                    w = words(block)
                     if len(w) < DUPLICATE_MIN_WORDS or PRINTED_REPEAT.match(block):
                         continue
-                    entries.append([i, cache.hash_str(" ".join(w)), block[:80]])
+                    # quoted as a reader sees it, so the finding reads the same before and after its
+                    # citations are linked, and a link batch's ratchet knows it for the live text's own
+                    entries.append([i, cache.hash_str(" ".join(w)), alignment.link_display(block)[:80]])
                 store.set("dup_display", ck, entries)
             for i, whash, preview in entries:
                 k = (lang, whash)
@@ -1043,12 +1045,12 @@ def gate_duplicates(manifest, *, store: cache.Store | None = None) -> list[str]:
                     seen[k] = f"{key} block {i + 1}"
         else:
             for i, block in enumerate(alignment.blocks(content)):
-                w = words(alignment.link_display(block))
+                w = words(block)
                 if len(w) < DUPLICATE_MIN_WORDS or PRINTED_REPEAT.match(block):
                     continue
                 k = (lang, " ".join(w))
                 if k in seen:
-                    out.append(f"{key} [{lang}] block {i + 1} repeats {seen[k]}: {block[:80]!r}")
+                    out.append(f"{key} [{lang}] block {i + 1} repeats {seen[k]}: {alignment.link_display(block)[:80]!r}")
                 else:
                     seen[k] = f"{key} block {i + 1}"
     if store is not None and store.enabled:

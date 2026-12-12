@@ -434,12 +434,12 @@ def test_duplicates_catch_a_section_that_carries_its_neighbour():
     assert len(found) == 2 and "repeats s1 block 1" in found[0]
 
 
-def test_duplicates_count_the_words_a_reader_sees_not_a_links_target():
-    # a short list of sources heads two sections of a manual: linked, it is the same five words
-    heads = "[[S. Th. I-II, q. 64, a. 1|summa-theologiae-prima-secundae:pars.i-ii/quaestio.64/articulus.1]]; De Virt., q. 1."
-    assert pf.gate_duplicates(two_sections(f"{heads}\n\n{P1}", f"{heads}\n\n{P2}")) == []
-    linked = P1.replace(" ", " [[Rom. 5, 12|epistula-ad-romanos:5:12]] ", 1)
-    assert len(pf.gate_duplicates(two_sections(f"{linked}\n\n{P2}", f"{linked}\n\n{P3}"))) == 1  # a real repeat, linked or not
+def test_a_duplicate_reads_the_same_before_and_after_its_citations_are_linked():
+    # A link batch is passed for what its live text already had only if the finding is worded the same.
+    plain = "S. Th. I-II, q. 64, a. 1, 2, 3; De Virt. q. 1, a. 13; Quodl. VI, a. 10; In Eth. II, lect. 6."
+    linked = plain.replace("S. Th. I-II, q. 64, a. 1", "[[S. Th. I-II, q. 64, a. 1|summa-theologiae-prima-secundae:pars.i-ii/quaestio.64/articulus.1]]")
+    before = pf.gate_duplicates(two_sections(f"{plain}\n\n{P1}", f"{plain}\n\n{P2}"))
+    assert len(before) == 1 and before == pf.gate_duplicates(two_sections(f"{linked}\n\n{P1}", f"{linked}\n\n{P2}"))
 
 
 def test_source_order_passes_the_source_and_fails_each_defect():
