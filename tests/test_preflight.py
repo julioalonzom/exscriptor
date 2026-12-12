@@ -434,6 +434,14 @@ def test_duplicates_catch_a_section_that_carries_its_neighbour():
     assert len(found) == 2 and "repeats s1 block 1" in found[0]
 
 
+def test_a_duplicate_reads_the_same_before_and_after_its_citations_are_linked():
+    # A link batch is passed for what its live text already had only if the finding is worded the same.
+    plain = "S. Th. I-II, q. 64, a. 1, 2, 3; De Virt. q. 1, a. 13; Quodl. VI, a. 10; In Eth. II, lect. 6."
+    linked = plain.replace("S. Th. I-II, q. 64, a. 1", "[[S. Th. I-II, q. 64, a. 1|summa-theologiae-prima-secundae:pars.i-ii/quaestio.64/articulus.1]]")
+    before = pf.gate_duplicates(two_sections(f"{plain}\n\n{P1}", f"{plain}\n\n{P2}"))
+    assert len(before) == 1 and before == pf.gate_duplicates(two_sections(f"{linked}\n\n{P1}", f"{linked}\n\n{P2}"))
+
+
 def test_source_order_passes_the_source_and_fails_each_defect():
     flow = ["DISPUTATIO III", P1, P2, "SECTIO II Utrum ens habeat passiones", "Solvuntur argumenta", P3, P4]
     assert pf.gate_source_order(two_sections(f"{P1}\n\n{P2}", f"### Solvuntur argumenta\n\n{P3}\n\n{P4}"), flow) == []
