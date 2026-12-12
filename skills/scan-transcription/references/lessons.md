@@ -11,21 +11,10 @@ section you need; the contract is `../SKILL.md`.
    source URL for provenance.
 2. **Extract the structure map from the TOC FIRST (mandatory)** — pull the
    work's index out of the scan's front matter (`pdftotext -layout` the TOC
-   pages) BEFORE any rendering or cleanup, and write down the nested
-   hierarchy exactly as the TOC nests it (every level, printed headings
-   verbatim, printed page numbers). Map each level to a corpus section type
-   from the platform's vocabulary (volume, tractatus,
-   dissertatio, articulus, quaestio, caput, pars, sectio, plus
-   introductio/prologus etc.), with per-parent sequence order. The structure
-   map is a first-class artifact (keep it in the work dir, e.g.
-   `structure.md` / `structure.json`, and encode it in the manifest builder);
-   passes 2 AND 3 must both contemplate it — pass 2 keeps headings consistent
-   with it, pass 3 splits the assembled text into these exact nested
-   sections. Never flatten a hierarchy the TOC nests (measured mistake:
-   an introduction was first staged as one flat section; the TOC
-   nests § 1/§ 2 with I–IV under each).
-3. **Render pages**: `pdftoppm -jpeg -r 300 -f <a> -l <b>` (300 dpi; 200
-   works but 300 is safer for footnotes).
+   pages) BEFORE any rendering or cleanup, and write `structure.json` as
+   `reconnaissance` §3 says.
+3. **Render pages**: `pdftoppm -jpeg -r 200 -f <a> -l <b>` (`../SKILL.md`,
+   step 2).
 4. **OCR pass** — any engine that writes `{filename: text}` JSON:
    `python3 -m exscriptor.shared ocr <pages> --out ocr.json --engine tesseract`,
    or macOS Vision (`pip install 'exscriptor[vision]'`).
@@ -38,99 +27,43 @@ section you need; the contract is `../SKILL.md`.
    reader and OCR errors to the PRINT and never normalizes: the output is a
    diplomatic page file, and `expand` normalizes it later. Must contain,
    at minimum: the edition/provenance block and the exact structure map from
-   step 2; the OCR-artifact catalog below; the footnote rules (mapping,
-   inlining, per-page keys, asterisk keys → digit sequence, three-stage
-   numbering), and that inline citations and `N)` points stay inline
-   (below); the work's `FORMATTING.md` mapping; a word-count quality bar computed
+   step 2; the footnote rules (mapping, inlining, per-page keys), and that
+   inline citations and `N)` points stay inline (below); the work's `FORMATTING.md` mapping; a word-count quality bar computed
    from the ACTUAL OCR output; the required end-of-run report.
 6. **LLM cleanup pass** — delegate to a subagent (or do it yourself); it
    reads the instructions + raw OCR text files ONLY. Its responsibilities,
-   in priority order: **(a) section nesting** — every heading present, in
-   order, correctly nested, bolded; **(b) footnotes** — extract page-end
+   in priority order: **(a) section nesting**; **(b) footnotes** — extract page-end
    blocks, map mangled markers to body references, inline as `^[N. text]` at
-   the reference, number them PER-PAGE as printed (copy the print's keys; the
-   print restarts every page — do NOT keep a running counter), fold asterisk
-   keys into the per-page digit sequence; **(c) text cleanup** — strip
-   running heads/folios/signature feet, join line-break hyphens, reflow
-   paragraphs, fix the artifact catalog. Also apply the paragraph-seam checks
-   (lowercase start / no terminal period = alarm) as its own per-page
-   checklist — the same checks pass 3 re-runs mechanically.
+   the reference; **(c) text cleanup**.
    **The pass is page-by-page by design** — per-page files, per-page
    numbering — so cross-page problems are NOT its job: it flags them.
    The pass-2/pass-3 contract:
    - a note block at the page's bottom whose reference marker is NOT on this
      page (reference on the next page), or a body marker with no note block
      on this page → do NOT guess; leave the note where the print set it and
-     end the page file's notes comment with `<!-- dangling: … -->` describing
-     it (pass 3 fuses these while assembling);
+     describe it in the page file's notes comment;
    - a note CONTINUING across a page break (first half ends without a
-     terminal period) → flag the first half as dangling, transcribe the
-     continuation normally in the next page's file, pass 3 fuses;
+     terminal period) → `diplomatic-transcription` §2;
    - within its page: unkeyed bottom block starting with a capital that reads
      as a complete citation = dropped-key note (keep it, attach trailing
      citation lines); key line with no text = phantom, drop; unkeyed block
-     starting lowercase = continuation — flag as dangling, never emit as body
-     text or a fresh note.
-   **Output is per-page files, written immediately** (mandatory): write
-   `p0NN.md` for each page the moment that page is done, skip any file that
-   already exists (resume-friendly, parallel-safe), and never attempt one big
-   write (a single whole-section generation truncates — measured twice, no
-   output). Each page file ends with a `<!-- notes: … -->` comment recording
-   Greek restorations, ambiguous footnote resolutions, uncertain readings,
-   and any dangling flags — nothing about a page may exist only in the
-   model's reply.
+     starting lowercase = continuation (`diplomatic-transcription` §2), never
+     emit as body text or a fresh note.
+   **Output is per-page files, written immediately** (`../SKILL.md`, step
+   3): never attempt one big write (a single whole-section generation
+   truncates — measured twice, no output). Each page file ends with a `<!-- notes: … -->` comment recording
+   Greek restorations, ambiguous footnote resolutions and uncertain readings
+   — nothing about a page may exist only in the model's reply.
 7. **Assemble + review (third pass, the orchestrator)** — bounded work
    regardless of book length; do NOT read whole pages:
-   - run the shared assembler (`python3 -m exscriptor.assemble`):
-     concatenates p0NN in order, joins seams (hyphenated word across the
-     break → join without space; mid-sentence → space; terminal + uppercase
-     → paragraph), strips seam/notes comments (`p\d{3}` regex — a `p0\d\d`
-     pattern silently misses p100+ page files, measured bug), renumbers
-     footnotes CONTINUOUSLY 1..N by order of appearance in ONE pass
-     (mechanical; numbers both author notes and editor's notes), runs the
-     Marin-Sola paragraph-seam gate, prints seam lines and dangling flags.
-   - READ ONLY THE SEAMS: printed last-2/first-2 lines at each boundary, the
-     seam-gate violations, and the dangling flags. Fix by hand what the seam
-     view shows. The seam checks run in BOTH pass 2 and here — the
-     double-check is the point: pass 2's slips show up as pass-3 violations,
-     and the gate refuses to stage with any remaining.
-   - **Split-note fusion**: a note crossing a page break may come out as a
-     truncated inline note plus an unkeyed or `(cont.)`-marked block on the
-     next page: append the continuation into the note at its marker, delete
-     the stray block; watch for pass-2 DUPLICATION at such seams (a repeated
-     sentence at both seam sides). Check a fused note's opening against BOTH
-     witnesses for proper names.
-   - **Dangling flags in notes are CLAIMS, not files**: a pass-2 page may
-     write in its notes comment that a continuation block existed but never
-     write the block — the text is silently lost. When pass 3 reads a
-     dangling flag, confirm the continuation TEXT is actually present in the
-     next page file (mechanically); a flag without the text means pass 2
-     dropped it and it must be restored from the raw OCR witness.
-   - two-witness diff: words in the assembled text appearing in NEITHER the
-     raw OCR nor the embedded text layer → hallucination candidates; witness
-     words missing from the assembled text → drop candidates. Triage the
-     list; OCR-fix variants are expected noise. Greek is excluded from the
-     diff by design — both engines mangle it differently; the report +
-     review cover it.
-   - footnote checks: numbering sequential with no gaps/duplicates; each
-     note's text present in the raw OCR as a page-bottom note (no invented
+   - run the shared assembler (`python3 -m exscriptor.assemble`).
+   - two-witness diff: `exscriptor.omission`, `exscriptor.coverage`
+     (`transcription-qa`, "The screens").
+   - footnote checks: each note's text present in the raw OCR as a page-bottom note (no invented
      notes, and no bare citation or `N)` body point hoisted into one); **split-note
      scan**: any page whose last footnote lacks a terminal period must have
      its continuation fused on the next page; conversely every unkeyed bottom
      block must be explainable as a dropped-key note or a fused continuation.
-   - heading presence: every heading from the structure map, in order.
-   - **manifest split (structure-map-driven)**: split the assembled text at
-     the structure map's headings into the nested sections (`parent_key`
-     chains, per-parent `sequence`), strip each printed heading from its
-     body, set `source_locator` to the printed page span (span from the
-     heading's page to the NEXT heading's page minus one — NOT the heading's
-     own page; the last subarticle runs to the region's last page). Verify
-     the split round-trips byte-for-byte and footnotes stay 1..N in order —
-     then renumber per caput 1..N (third numbering stage).
-   - **section texts must come from the SEAM-JOINED assembled text, never
-     from raw `\n\n` concatenation of page bodies, and every section text
-     must pass `seam_violations` in the builder itself, failing closed**
-     (measured: two preface pages staged as mid-sentence paragraphs).
    - read the pages the diff cannot settle (Greek sites, ambiguous footnote
      keys) against the raw OCR / embedded layer, not from plausibility.
    **Production shape: pass 3 is also delegated.** The
@@ -187,17 +120,6 @@ section you need; the contract is `../SKILL.md`.
 
 ## Provider-route transferable lessons
 
-What benchmarking buys is *levers*, not a ranking. Durable examples:
-image resolution was the quality knob while extra reasoning budget bought
-~nothing at many times the price and wall time (set reasoning low, spend
-on resolution; note which knobs your transport even exposes — a shim may
-hide some, which alone can justify a native endpoint). Transport quirk
-(sandbox-specific, may decay): SDK/stdlib HTTP hung indefinitely under the
-agent sandbox while the identical request through `curl` returned in
-seconds — do not re-debug; it is the sandbox, not the code. Stating the
-text's provenance in the prompt (author, death date, archive identifier,
-"produce the text — never a summary") measurably reduces refusals.
-
 - **Copyright refusal reads as fluent success.** A modern typesetting of a
   public-domain text occasionally returns an English summary in place of
   the transcription — locally fluent prose where text should be, which no
@@ -227,61 +149,15 @@ text's provenance in the prompt (author, death date, archive identifier,
   a directory under your home and point tesseract at that. `lat` traineddata is
   installed; tesseract is the THIRD witness, after our transcription and the
   scan's embedded OCR (`pdftotext`).
-
-
-- **Screen the assembled text for wrapper residue before staging.** VLM output
-  can leave `<content>` / `</content>` lines (and soft hyphens, U+00AD) in a page
-  file; the stitcher treats them as text and drops them *inside words* at page
-  seams, where they reach production and are invisible to every count-based
-  screen (`grep -c '</content>'` over `transcription/` is the two-second check).
-  Fix the page file, then weld the word in the assembled text.
-
-
-- **A print line-break hyphen is never a paragraph break.** Join the word
-  (measured: 24 false breaks in one edition — *scili-cet*, *sa-pientia*,
-  *Antichris-tus* — where agents ended a paragraph at a line-break hyphen
-  inside the page; the assembler only welds across pages, so these sailed
-  into the edition as mid-word block splits). The seam gate catches
-  cross-page breaks; within the page, `word-` + break + lowercase-continue
-  is always a join.
 - **After the last Thomas block on a page, expect the commentator — never
   assume Thomas runs to the foot.** The measured failure: a page ending
   ARTICULUS + question + ST, where the print's bottom column holds the
-  commentator's opening lines (Banez q26 a4: *Et haec dicta sufficiant… /
-  Circa totam hanc quaestionem… / Ex quo sequitur, non esse de ratione*),
-  mis-zoned as Thomas and omitted — leaving the next page opening
-  lowercase mid-sentence. Rule: a page whose file ends in ST OMITTED and
+  commentator's opening lines, mis-zoned as Thomas and omitted — leaving
+  the next page opening lowercase mid-sentence. Rule: a page whose file ends in a dropped zone and
   whose next page opens lowercase is a ZONE suspect, not a seam join —
   re-examine the previous page's tail for a voice flip before joining.
   Corollary: the work's LAST page has no next page to raise the alarm, so
   its tail is always verified against the scan by hand.
-- **Two-witness screens: count candidates, but DECIDE on blocks.** Per-word
-  candidate counts are noise on a hard print — the witnesses are OCR engines and
-  garble ordinary Latin, so a healthy page reports a handful of "unwitnessed"
-  tokens that are pure variants. The signal that catches a bad read is a LONG
-  RUN of the transcription matching no run of the witness (12+ words): that is
-  text which was not on the page, and it is how a paraphrase-class read hides
-  (it passes every count-based screen because it is fluent Latin of the right
-  length). Two traps when you build this: (a) a witness carrying interleaved
-  MARGINAL labels shifts a global alignment and produces phantom blocks — verify
-  each block's own head/tail before sending anyone to the scan; (b) that
-  verification must be FUZZY (skeleton membership), because an exact-substring
-  test calls plainly-present text "absent" whenever the witness garbles a
-  letter. Matching on a consonant skeleton rather than a prefix stem is what
-  keeps either list readable.
-- **An assembled range's text BEFORE its first heading belongs to a section, not
-  to the bin.** A splitter that only emits sections at matched headings silently
-  drops it, and in a commentary edition that leading stretch is usually the
-  commentator's own inserted material running up to the next display heading
-  (a *Notationes* / *Animadversio* block opening the quaestio, a tractatus tail).
-  Assign it to the owning section and REPORT its size; never let it vanish, and
-  never treat the section as textless because its heading sits on a later page.
-- **A display heading that is not part of the skeleton needs ONE canonical form
-  in the brief.** Commentators insert their own titled blocks (`Notationes circa
-  omnes articulos…`, `Animadversio notatu digna`) outside the
-  liber/quaestio/disputatio ladder; with no stated form, agents render them
-  bold-italic (`***…***`), which no downstream pattern recognises. One bold line,
-  the printed wording, no emphasis wrapper.
 - **In a commentary edition, the edition's own verdicts on the commented text
   belong to the commentator.** Lines like `Conclusio est affirmativa.` /
   `negativa.` that close an article — and any summary remark the edition attaches
@@ -289,14 +165,6 @@ text's provenance in the prompt (author, death date, archive identifier,
   author's article text inside it is not. State this in the brief explicitly:
   an agent that infers it is right by luck, and one that guesses the other way
   silently deletes the commentator or republishes the commented work.
-- **Citation links need an attribution guard, not just a locus check.** A cited
-  locus in the commented work is ours only when no other author's name governs
-  the citation: `Caietan. in hoc art.`, `Bannez 1. p. q. 3 art. 2` are that
-  author's references, and linking them to the commented work puts words in the
-  wrong mouth. Scan back to the sentence boundary for a proper name before
-  linking, require an explicit work marker (a bare `q. 3 art. 2` is ambiguous —
-  it also points at the commentator's own earlier disputations), and keep the
-  pass idempotent by refusing to re-link inside an existing `[[…]]` span.
 - **A vision reader on a two-column print: two full-width bands per page, not a crop
   per column.** Vision subagents asked for accuracy will invent a
   band-crop-per-column workflow on their own; it reads correctly and makes each
@@ -320,45 +188,10 @@ text's provenance in the prompt (author, death date, archive identifier,
 - **A vision reader's page file can end mid-column with a clean-looking report.**
   The first/last-words reply describes what the agent wrote, not what the
   page holds — one agent dropped an entire right column and reported a
-  hyphen join into text it never transcribed. Gate promotion on per-page
-  word-count ratio vs the OCR layer (applied per page, not per wave), and never patch a page file before its delegation unit
+  hyphen join into text it never transcribed (the word-count band:
+  `../SKILL.md`, step 3). Never patch a page file before its delegation unit
   reports complete — a still-writing subagent silently reverts or
   interleaves adjudication edits.
-- **`seam_join` must join on mid-sentence, not on the next page's first
-  letter.** The shared assembler documented "join with a space when the previous
-  page ends mid-sentence OR the next opens lowercase" but implemented only the
-  lowercase half, so a page ending `… et modo tetigimus,` followed by
-  `Proprium est materiae …` became a paragraph break. A capitalised Latin word
-  is not evidence of a new paragraph; require sentence-terminal punctuation on
-  the previous page before breaking. Whatever the join rule, the gate is what
-  catches it — classify every remaining violation before staging.
-
-- **Adversarial spot-check pass before QA acceptance.** For large works, don't
-  review the whole transcription — dispatch 2-3 vision subagents that each
-  compare a slice of the transcription against the scan: (a) the START of
-  each chapter (first page of the chapter vs its transcription), (b) the END
-  of each chapter (last page — the chapter-boundary cut-off failure class
-  above concentrates here), (c) a few random pages. They report
-  systematic issues (formatting, footnote anchoring, lost/lowercase-lead-in
-  paragraphs); findings go to the work's defects ledger and get fixed before
-  QA. This is cheap insurance for a 700-page work where full-work review is
-  too expensive — and translation will later serve as the text-wide second pass.
-
-- **Table of contents comes FIRST.** Extract the ToC as step 1 of any
-  digitization, map its nesting (it matters for the platform reader), and at
-  assembly time assert the digitized section tree matches it.
-- **A page that simultaneously ends chapter N and begins chapter N+1 is
-  BOTH.** Orchestrators treating it as only the first page of the new
-  chapter silently lose the tail of the previous chapter. Check every
-  chapter-start page for prior-chapter tail content, and vice versa at
-  chapter ends.
-- **A footnote continued onto the next page has no marker number there** —
-  models misread the continuation as body text. Detect: a page whose body
-  starts mid-sentence without a footnote-continuation handling; footnote
-  blocks must end with a period.
-- **Paragraphs generally do not start lowercase and generally end with a
-  period**; any exception must be individually verified against the scan,
-  not waved through.
 
 ## Pipeline rules (learned by breaking them, 2026-08)
 
@@ -366,15 +199,6 @@ About the code around the reading, where a batch dies quietly:
 
 - **Read one variable from a credentials file, never source it**, and
   never print a value.
-- **Classify terminal errors before writing the retry loop** — match on
-  the response *body*, not the status: one status covers both "slow down"
-  (retry) and "credits gone" (stop), and status-keyed retries cost ~75 s
-  per page relearning depletion. Abort the whole run on credit-death.
-- **Append usage rows only on FIRST sight of a batch name** (persist a
-  `usage_harvested.json` keyed by batch). A poll-loop harvester that
-  appends on every cycle multiplies each batch's usage rows ~70× — the
-  ledger then reports ~70× the real spend, and every downstream estimate
-  (including abort decisions) is read off the inflated number.
 - **Probe the thinking knob in both spellings, per model, before a paid
   batch.** A `thinkingLevel: "low"` setting on one dense-17th-c.
   transcription job still billed 12–28K thought tokens/page at output
@@ -396,7 +220,6 @@ About the code around the reading, where a batch dies quietly:
   the JPX image layer (`pdfimages -png`) and polarity-invert over the
   COLOR layer (the smask is the wrong witness) — restores ~2500×4100
   legibility. Pre-check rendered page width before submitting a batch.
-- **Persist per page, and skip what exists** (it has paid out repeatedly).
 - **Price a route by the scarce resource, not the invoice** — the reader
   spending session budget also starves the orchestrator; cheap API calls
   beat dead subagents. Cost dimension is per-job (credits vs session
@@ -427,15 +250,8 @@ About the code around the reading, where a batch dies quietly:
   prompt change armed the dormant copy in a sibling file).
 - **A prompt change is a change to every route that imports the prompt**
   — re-read one known page per route afterwards and diff.
-- **Normalize at promotion, not in the transport** — attach cleanup to
-  the step every page passes through, guarded by assertions (word stream
-  unchanged up to case/ligature; zone sequence identical). **A run
-  directory must hold what the reader said** — transports that keep
-  normalizing make the guard compare a thing with itself (passed 163
-  pages because it could not fail) and hide normalization defects from
-  the vote. Ask of any never-fired guard what its firing would look like.
 - **Deterministic cleanup must be a fixed point on everything already
-  promoted** (one-line whole-corpus run; it revealed the gap above).
+  promoted** (one-line whole-corpus run).
 - **Diff production against a fresh assembly, every round** (same screen
   as the fifth screen — stated once there). **Where a pipeline writes to
   two places, check their difference** — back-port corrections as a
@@ -461,10 +277,6 @@ About the code around the reading, where a batch dies quietly:
 
 - The scan corrects the corpus: adjudication finds errors in hand-checked
   production text — report them; don't silently edit prod.
-- Prompt-stated normalizations are applied inconsistently — mechanical
-  rules belong in the deterministic pass, never the prompt (emphasizing
-  j→i made accuracy *worse*; "copy what is there" beats both plain and
-  emphatic versions).
 - Anti-classicizing instructions overshoot into **hyper-archaizing**
   (invented archaic forms) — state "copy what is there"; inventing
   archaic forms is the same error mirrored.
@@ -478,8 +290,6 @@ About the code around the reading, where a batch dies quietly:
   plausible prose full of holes rather than failing outright.
 - Glob-check before paid runs; zero-pad chunk numbers; spread-splitter
   drift (`../SKILL.md`, step 2, "Renders").
-- **`tesseract` on macOS cannot open files under `/tmp`** (leptonica "failed to open locally with tail"; `file` confirms the PNG is valid). Workarounds: stdin route (`pdftoppm -png … | tesseract stdin stdout -l lat --psm 3`) or a directory under your home. `tesseract` is the third witness (after our transcription + the scan's embedded `pdftotext` OCR) — never make it the only witness.
-- **A subagent's background jobs (tesseract, bulk render batches) die with its session** — only a parent-side background process survives. A parent must take over any bulk, page-bound, or long-running mechanical work rather than delegating it to a child whose session will kill it.
 
 #### Pitfall — an edition can alternate a device per occurrence
 
@@ -520,48 +330,24 @@ device — quoted lemmas, Greek, letterspaced runs, bold.
   reconstruction as final; one cheap-vision-adjudicator call on a tight crop
   (or standard-text restoration with an explicit flag) is the gate. Hebrew
   and Syriac: the adjudicator is unreliable there too (below). Measured: four confidently-wrong restorations in one pilot.
-- **Vision-adjudication crops must stay small**: > ~8k px wide 413s;
-  the service DOWNSCALES ≥ ~3200 px crops to ~1280 px — footnote print
-  becomes illegible. Use half-width crops ≤ ~1608 px at 2× (or split a band
-  into halves), JPEG quality 85, per-line crops for multi-line footnotes.
-  Locate the target line's y-position FIRST by ink-row analysis, not page
-  fractions. One-word-per-line output makes extraction reliable; extract the
-  transcription from the tail past any chain-of-thought preamble.
-- **Adjudicator crops on a re-rendered page: locate the line on the raster**
-  (or send a full-width band the adjudicator searches). Text-layer boxes
-  carried to a different render drift; the worked method's boxes are exact
-  because it scales them to the render it crops.
 - **The cheap vision adjudicator is unreliable for Hebrew, Syriac, and
   schema-words in scaling systems** — it hallucinated Psalm verses on scan
   crops; restore from the standard text of the quoted passage, confirm only
   the distinct words; where a word stays unsettled, take the editorial
   fallback (best reading + editor's note, ledgered) rather than looping
   adjudication calls.
-- **Manifest split boundaries: body of heading A runs to the START of the
-  next heading, never its `.end()`** — slicing at `.end()` swallows the next
-  heading into the previous body; keep `_end` positions and slice
-  `[end(A):start(B)]`; the round-trip check catches it.
 - **ABBYY-first reconnaissance before rendering** — the embedded text layer
   (`pdftotext`, all pages, even undigitized ones) is the cheapest way to
   scope a region: pin heading pages, find the region's end, and DETECT
   structure the map lacks. Verify structure against the BODY headings, not
   the index (an index can flatten grouping levels).
-- **Heading form must be uniform across subagents, or the builder dies with
-  "heading not found"**: the brief states each heading level's exact form,
-  as for display headings above (one bold line, printed wording; in one
-  pilot, block titles as two adjacent bold lines); pass 3 spot-checks it.
-- **A footnote glued to a heading line breaks the split round-trip** —
-  normalize so a heading-attached footnote occupies its own paragraph; pass-2
-  briefs say a footnote marker on a heading line still emits `^[N. …]` right
-  after the bold.
 - **An articulus can be a textless grouping node**: the builder allows
   `texts`-less articuli.
 - **Fused continuation text can be TRUNCATED in the page file — verify
   against the raw OCR before fusing** (measured: a page file carried a
   710-char continuation; raw OCR had ~1,300). Re-read the RAW OCR page when
   fusing a flagged continuation.
-- **Seam-gate LOWER-START/PAIR-SEAM: classify before fixing** (lowercase
-  openings and the indent test are above): duplicate tail,
+- **Seam-gate LOWER-START/PAIR-SEAM: classify before fixing** (the indent test is above): duplicate tail,
   same-page split the print runs continuously, abbreviation/Roman-numeral
   terminal, flush-left vs indented continuation, genuine print anomaly →
   keep it, with a seam disposition (`transcription-qa`); zero unclassified
@@ -591,8 +377,6 @@ RULES:
 - A reference may be made a link only as `corpus-import` says (citation links).
 - A hoist (step 7's footnote check) goes back inline. If the print has NO
   page-bottom notes in a caput, the caput has no footnote but editor's notes.
-- Watch for unclosed `^[N.` markers: a missing `]` makes note content
-  swallow following body text (measured: one note swallowed two paragraphs).
 
 ### Cleanup-brief notes from one modern-print pilot
 
@@ -613,22 +397,10 @@ Learned extending a one-division pilot to three. **Every
 failure below produced text that read perfectly and was wrong**, none
 could occur in a single-division run, each fixed structurally:
 
-- **Page seams swallow structural boundaries** — a join-unless-heading
-  heuristic welds a division that opens in prose onto its predecessor
-  (12 of 14 articles vanished). Teach the seam rule the edition's *own*
-  opening formulae and block numerals.
-- **Display lines run together** — explode whole-line headings into own
-  paragraphs before splitting, keyed on line shape.
 - **An invented sentinel is the one the reader drops** (`PARALLELA:`-shaped
   lines go missing ~1 division in 4 — nothing on the page to copy; the
   line reads fine and silently never becomes a link). **Anchor inventions
   by POSITION**, never by the droppable sentinel.
-- **A commentator's divider has variants** — the split must assert its
-  expected section count and refuse to emit otherwise.
-- **The reader invents notes** — sweep for the uncertainty-flag character
-  before assembling; a high-resolution crop refutes instantly.
 - **A second pass invents at least as often as the first drops** — on
   count disagreements check the *direction* before promoting (here every
   count difference was the second pass hallucinating).
-- **Word-count ratio vs OCR finds dropped spans cheaply** (0.57 vs 0.85
-  neighbours) — same sweep as step 4.

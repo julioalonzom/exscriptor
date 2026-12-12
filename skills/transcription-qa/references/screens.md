@@ -12,9 +12,7 @@ commentator's words as the author's. Demonstrated twice (2026-08-06) at
 healthy word ratios with whole blocks misattributed — invisible to every
 accuracy number. So structure is a **separate, pass/fail gate that runs
 first**, checked by asking whether independent readers saw the same page
-shape (zone-sequence comparison across runs, flagging disagreements,
-orphan markers, and voice blocks with no body; exits non-zero so it can
-gate). **A majority is a hint, never a verdict** — two agreeing readers
+shape. **A majority is a hint, never a verdict** — two agreeing readers
 have both been wrong while the lone dissenter was right. When flagged:
 open the image, then read the zone *contents*. Corollary: **score
 structure pass/fail before any accuracy number matters** — a cheap reader
@@ -34,8 +32,7 @@ One positive test and its complement; no third possibility. There will
 never be an independent witness to the *commentary* (it is being
 digitized), so a symmetric test would invent one.
 
-- **Look for the commented work's existing digital edition first** (for
-  the Prima Pars: CT; detect/repair/profile tooling via exscriptor).
+- **Look for the commented work's existing digital edition first.**
   This is what makes a zone-unreliable reader safe as a *letter*
   witness — rehabilitate a reader only when something other than the
   reader checks the thing it gets wrong.
@@ -67,8 +64,7 @@ words, two where both reader passes were wrong and OCR was right:
 3. **High-resolution crop** — settles every disagreement the first two
    raise. Adjudicate from the scan, never from plausibility.
 
-**At quaestio scale, mechanize step 2** — the vote step (same check as
-step 5, stated once there). **A page failing several screens at once is a
+**At quaestio scale, mechanize step 2** — the vote step. **A page failing several screens at once is a
 bad read** — re-transcribe rather than patch, prefer what two witnesses
 agree on, even after publication (one production page re-read for less
 than a cent beat an hour of hand-patching). **Ask what each screen throws
@@ -111,8 +107,7 @@ nine times, not a source**). Generalize the implementation notes: **align
 on the unit the other edition keys** (articles, not pages — so this
 screen runs after assembly); **strip your own additions first** (fold out
 your markup, nothing else — classicizing variants must survive to be
-reported). Disclose the screen in the manifest `method` field like the
-others. **Run every new screen backwards over everything shipped.**
+reported). **Run every new screen backwards over everything shipped.**
 
 ### A fifth screen: the published text against a fresh assembly
 
@@ -168,7 +163,7 @@ of two cut fragments (`commodo` from `corruptio…modo ad` — delete on
 witness evidence, don't enshrine); `tess` single letters (`D`, `s!`) are
 dirt until a witness promotes them; a same-edition OCR ghost word with no
 twin and no print trace (`Trinitate`) is a splice — drop it. Every closure
-goes in the defects ledger with its rung (T/E1634/BIM3/TESS/VULG + grammar),
+goes in the defects ledger with its rung,
 so the next reader can re-derive it without re-doing it.
 
 The ladder's top rung extends to a confidence-gated closure rule (a standing
@@ -177,8 +172,7 @@ you are CERTAIN of the Greek and English twins, fill the Latin gap by
 grammar — do not leave a hole the language can close. Gate it: a certain
 restoration goes in clean (ledger the reasoning, no editorial note); a
 probabilistic choice (competing grammatical readings) takes the editorial
-fallback — best reading + inline `^[Editor's note: …]` (or, on a
-zero-footnote work, ledger-only). Verify by grammar and lexicon, not by
+fallback — best reading + inline `^[Editor's note: …]`. Verify by grammar and lexicon, not by
 facet: the fill must be a REAL Latin form of a REAL word fitting the
 deepest syntactic slot left open.
 
@@ -209,5 +203,4 @@ page. **The scan's own OCR layer reads the margins fine.** Re-test any
   `vers.`-Arabic / `art.`-Arabic habits cleared notes without a crop
   each). Final tally pattern: a handful of wrong references in hundreds
   of notes, plus non-reading defects (printed key copied into the note
-  body; orphan emphasis markers) — **sweep note bodies for unbalanced
-  emphasis markers** and strip orphans deterministically.
+  body; orphan emphasis markers).

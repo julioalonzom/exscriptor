@@ -27,19 +27,16 @@ rights and quality gates and the severity scale every review uses.
 
 Your key is an agent key with the editorial-review scope, created under
 Agent keys at https://veteranovis.org/me/account#agent-keys. It sees what
-its owner may review. Keep it in `SCHOLA_EDITORIAL_REVIEW_TOKEN` (the
-environment, or the `.env` file `DIGITIZATION_ENV` names); the commands
-never print it.
+its owner may review.
 
-What a review can carry depends on whose key it is. **The Custos's key
+**The Custos's key
 proposes fixes** (`propose_revision` with edits). **Every other key
 recommends**: `approve`, `reject` or `request_revision`, with the fix it
 would make written out in `findings`, where the Custos can make it.
 
 ## Steps
 
-All evidence is unpublished. Keep it in a private scratch directory; each
-`--output` is a new file only you can read.
+All evidence is unpublished. Keep it in a private scratch directory.
 
 ```bash
 review_dir=$(mktemp -d)
@@ -47,22 +44,19 @@ python3 -m exscriptor.editorial queue batch --output "$review_dir/queue.json"
 python3 -m exscriptor.editorial get-item batch 123 --output "$review_dir/item.json"
 ```
 
-1. **Fetch** the item. Its `content_hash` goes into the review as
-   `original_content_hash`; `screen` lists the platform's own mechanical
+1. **Fetch** the item. `screen` lists the platform's own mechanical
    findings, the ones the editor sees.
 2. **Read** it by its playbook until that playbook's completion criterion
    holds. Settle every claim about the print on the page image.
 3. **Repair** what has one right answer. In a batch, `clean` writes the
    screen's repairs as review edits and prints each as a word diff: read
-   every hunk, and start the review's `edits` from its file. A correction is
-   repaired by hand, inside its own hunks. Every other evidence-backed fix
+   every hunk, and start the review's `edits` from its file. Every other evidence-backed fix
    is an edit of the same shape: a path to an existing field of `payload`
    (indices from zero) and its complete new value.
 4. **Choose one recommendation** (below) and write the review.
 5. **Check** the candidate: `screen --review` reports only what you read on
    the page and kept on purpose, and `diff --review` shows only the text
-   changes you meant. `diff` reads texts alone: check every other edit (a
-   page offset) in the preview. The review's checks do not run the corpus
+   changes you meant. The review's checks do not run the corpus
    spelling list, and the batch that publishes the fix must pass it: write
    each corrected Latin field to a scratch `.md` file, run
    `python3 -m exscriptor.house apply` on that file (it rewrites it in
@@ -101,7 +95,6 @@ longer pending or that your key may not see; after a `429`, wait.
 }
 ```
 
-`edits` is non-empty exactly when the recommendation is `propose_revision`.
 The summary is for the Custos; when the item goes back, the Custos writes
 the contributor's note from it.
 

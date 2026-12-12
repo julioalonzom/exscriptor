@@ -35,12 +35,10 @@ code over the text (`exscriptor`), never asked of a reader and trusted.
 - **Critic**: one or more agents other than the transcriber. They run the
   screens, compare a sample with the scans, and write ledger rows with
   evidence (`python3 -m exscriptor.ledger add <work>/ledger.jsonl --unit …
-  --quoted … --issue … --category …`, which refuses an incomplete row; never
-  hand-written JSON); the text itself they leave as it is.
+  --quoted … --issue … --category …`); the text itself they leave as it is.
 - **Adjudicator / editor**: decides every row on the page, fixes the
   diplomatic page file (an edit, not a re-transcription), and closes the
-  row with its evidence; as editor, answers `expand`'s doubts in
-  `decisions.tsv`. It may be the orchestrator, never the transcriber or
+  row with its evidence. It may be the orchestrator, never the transcriber or
   translator of the same text.
 
 **A returned verdict is a lead, not a finding.** A reader's `ok` means "I
@@ -59,25 +57,8 @@ a sentence) is deleted.
 
 One file per work, `<work>/ledger.jsonl`, in the `exscriptor.ledger` schema
 (`python3 -m exscriptor.ledger --help`; the module docstring is the
-reference). A row records `unit` (section key or page), `block`, `layer`
-(`la`, `en`, …), `category` (omission / addition / transposition /
-misreading / normalization / structure / translation), `quoted` (the text
-exactly as it stands), `issue`, an optional `proposed` reading, and once
-decided `verdict` (corrected / retained / editorial-note / withdrawn),
-`final`, `rung` and `evidence`.
+reference).
 
-```bash
-python3 -m exscriptor.ledger validate <work>/ledger.jsonl
-python3 -m exscriptor.ledger triage   <work>/ledger.jsonl --text '<work>/assembled/*.md'
-python3 -m exscriptor.ledger check    <work>/ledger.jsonl \
-    --layer pages='<work>/edition/*.md' --layer manifest@la=<work>/manifests/<m>.json
-python3 -m exscriptor.ledger summary  <work>/ledger.jsonl
-```
-
-A row is not a decision, and a verdict is not a fix. `check` passes only
-when no row is open and every correction shows in every layer named:
-`final` is a verbatim substring of the corrected text (a description
-fails), and `quoted` occurs nowhere in the current text, notes included.
 For a merge or a marker removal, where the old words survive inside the new
 text, set `quoted` equal to `final`.
 
@@ -93,16 +74,13 @@ pages (`diplomatic/`; a legacy modern work without `page_files`:
    python3 -m exscriptor.ledger flags <work>/ledger.jsonl --pages '<work>/diplomatic/*.md'
    ```
 
-   One open row per `⟦word?⟧` and `⟦mark: …⟧` on the pages, decided on the
-   scan like any other row. An unknown mark also goes into
+   An unknown mark also goes into
    `ABBREVIATIONS.md` and `abbreviations.tsv` with its evidence, and the
-   brief is regenerated. Re-run after each reading wave: it adds only new
-   flags. Done when every flag on the pages has its row.
+   brief is regenerated. Re-run after each reading wave. Done when every
+   flag on the pages has its row.
 
 2. **The editor pass.** `expand run` leaves in `pending.tsv` what it cannot
-   decide safely (a nasal variant, an unknown form, a position-dependent
-   mark, a p-mark whose expansion is not a word, a `uv-variant` such as
-   *praeuia*/*praevia*) and, on a print with long s, f/ſ doubts in
+   decide safely and, on a print with long s, f/ſ doubts in
    `long-s.tsv` (for that, also `references/long-s.md`). With the
    diplomatic page and its scan in hand, the editor answers each in
    `decisions.tsv`, one tab-separated row per decision:
@@ -118,7 +96,7 @@ pages (`diplomatic/`; a legacy modern work without `page_files`:
      `*`, everywhere. `token` is the diplomatic token exactly; `edition` is
      the normalized form, which may equal the token (an identity decision).
    - `method` is `scan` when the image settled it, `editor` when context or
-     the edition's habit did; `evidence` is required.
+     the edition's habit did.
    - A misreading found here (an `f` that is a long s on the page) is fixed
      in the diplomatic page instead, with a ledger row.
    - A spelling is the corpus spelling list's (`spelling-map.tsv`, applied
@@ -128,8 +106,7 @@ pages (`diplomatic/`; a legacy modern work without `page_files`:
    - A legacy modern work without `page_files` keeps its normalization rows
      in its `edition_rules.py`.
 
-   Done when `expand run` leaves both files empty; `exscriptor.status`
-   holds the job there.
+   Done when `expand run` leaves both files empty.
 
 3. **The punctuation pass.** House style rule 7: the print's punctuation
    and capitals stay, except where they break a rule on the closed list.
@@ -146,22 +123,12 @@ pages (`diplomatic/`; a legacy modern work without `page_files`:
 
    - `find` is the edition text exactly, long enough to be unique where
      `occurrence` is `1`; `*` changes every occurrence on the page.
-   - `rule` is one of `cc52.2-clause`, `cc52.2-indirect`,
-     `cc52.2-restrictive`, `daril-et`, `daril-que`, `daril-quod`,
-     `cc52.2-dash` (punctuation) or `case-sentence`, `cc40.3-title`,
-     `cc40.4-nomen-sacrum`, `cc40.5-proper`, `case-common` (capitals).
    - A sentence the rules do not cover keeps the print's punctuation.
-   - A row whose `find` is no longer on the page is stale and blocks the
-     run: re-read that sentence and rewrite the row.
 
-   `expand run` applies the rows (method `punctuation` in `expansions.tsv`)
-   and refuses a row that changes a letter (a case row may change only
-   case) or names any other rule. Done when every edition page
+   Done when every edition page
    has been read and `expand run` applies the file cleanly.
 
-4. **The screens.** Run `exscriptor.page_gate check` before `expand` so
-   mechanical artifacts (line-end hyphens, stray accents, footnote anchors,
-   duplicated catchwords) are cleaned before screens run. Build the draft
+4. **The screens.** Build the draft
    manifest and run `exscriptor.preflight` early so the blocking gates name
    the exact sites needing blind reads; do not write ad-hoc cropping loops
    over raw OOV lists before preflight names the blocking sites. Run every
@@ -169,17 +136,13 @@ pages (`diplomatic/`; a legacy modern work without `page_files`:
    becomes a ledger row.
    1. **Structure first**, pass/fail, before any accuracy number: zones and
       voices with `exscriptor.check_markers` and `exscriptor.layer_zones`;
-      then `exscriptor.assemble` with `structure.json`, which refuses
-      missing pages, broken comments, unmatched note continuations, a
-      heading that skips the TOC and a split that does not round-trip. A
+      then `exscriptor.assemble` with `structure.json`. A
       page whose words are all right and all in the wrong zone passes every
       accuracy screen.
    2. **Omission against the OCR witness**, only where the reader can
       skip a column or the OCR is the reader (`scan-transcription`, "One
       read per page"; on a vision read its flags are OCR noise):
-      `exscriptor.omission` (runs of
-      consecutive witness words the page lacks, lexicon-filtered against
-      OCR noise). `exscriptor.coverage` scores recall and precision, but on
+      `exscriptor.omission`. `exscriptor.coverage` scores recall and precision, but on
       a work with footnotes the house's conventions (no running head; notes
       at their anchors, not the page foot) break its alignment, so read its
       scores as relative and take the omission verdict from `omission`. A
@@ -195,8 +158,7 @@ pages (`diplomatic/`; a legacy modern work without `page_files`:
       `exscriptor.shared witness-sites` and read blind on its own line:
       `references/hard-sites.md`.
    4. **Lexicon**: every unknown word gets one verdict in
-      `<work>/lexicon-verdicts.tsv` before staging; preflight's `unknown` gate
-      refuses the batch otherwise (`references/unknown-words.md`: the list,
+      `<work>/lexicon-verdicts.tsv` before staging (`references/unknown-words.md`: the list,
       the verdicts, the print confusions that are never variants). The forms
       preflight's `misreadings` gate lists are adjudicated in context where
       the alternative is clearly impossible; otherwise use blind reads
@@ -214,9 +176,7 @@ pages (`diplomatic/`; a legacy modern work without `page_files`:
       exceptions.
    7. **Lookalike scripts**: `python3 -m exscriptor.script_screen` (a
       Cyrillic е for e).
-      Greek text also gets `python3 -m exscriptor.greek_screen`: a breathing
-      past a word's opening vowels is words run together (`ἔφη.ἀλλὰ`) or a
-      displaced mark (`δοῦναἰ`); preflight's `breathing` gate refuses it.
+      Greek text also gets `python3 -m exscriptor.greek_screen`.
    8. **Citations**: every citation (book, chapter, verse, question,
       article) against a witness: the quoted source, the edition's other
       citations of the same place. A citation in no witness is an
@@ -276,9 +236,6 @@ screen".
   words (`diplomatic-transcription` §4; the assembler numbers it).
 - *Suspected error*: keep the printed reading and add
   `^[Editor's note: so the print; probably …]`.
-- *Either, inside a footnote*: the editor's note goes at the end of that
-  footnote in plain brackets, `^[1. … [Editor's note: …]]` (house style
-  rule 4).
 - *A work with no footnotes*: the reasoning goes in the ledger only.
 
 **A note that stops short** (mid-word, `ap-]`, or mid-sentence at the foot
@@ -290,11 +247,10 @@ Before writing any note about it:
 2. If that page's file lacks it, look in its body: an unmarked continuation
    is often read as body paragraphs, which then read as text that "does not
    follow".
-3. Repair both pages per `diplomatic-transcription` §2: the cut note ends
-   `⟦NOTE-CONTINUES⟧]`, and the rest becomes the next page's last block,
-   opening `⟦CONTINUED-NOTE⟧ `. Remove any stray body copy.
+3. Repair both pages per `diplomatic-transcription` §2. Remove any stray
+   body copy.
 
-Preflight refuses an editor's note saying the print has no continuation. If
+If
 the next page's scan is missing or unreadable, complete the note from
 context with an editor's note saying what the scan lacks, and escalate it.
 
@@ -310,7 +266,7 @@ a stronger vision model.
 The translator is the first independent reader of every word, and ledgers
 what looks wrong without editing it.
 
-1. **Triage**: `ledger triage` drops rows whose quoted text no longer
+1. **Triage**: `ledger triage` lists rows whose quoted text no longer
    occurs. Confirm each such row is really fixed, then close it with that
    evidence (on one run, 95 rows became 11).
 2. **Adjudicate every remaining misreading row on the print**, expecting
@@ -343,22 +299,12 @@ python3 -m exscriptor.spotcheck sample <work> --count 12
 python3 -m exscriptor.spotcheck grade <work>
 ```
 
-`sample` seeds its stratified pick from the SHA-256 of the page files (so it
-cannot be pre-gamed, and any edit invalidates a stale run) and reserves slots
-for `fit`/`sit`/`fine`/`sine` traps. `grade` scores content WER strictly on
-the unseen words after each 2-word locator, verifies every `image_sha256`,
-and flags any `f`/`ſ` swap even under the 2% WER cap. `exscriptor.preflight`
-enforces `spot-check` on every new work read from page images (a `create`
-batch whose work dir has `page_files` and scans), and whenever `<work>/spotcheck/` exists (or
-`--require-spot-check` / `work.json` `"spot_check": true` is set).
-
 ## Closing
 
 QA is finished when all three hold:
 
 - `ledger check` passes against the pages and the manifest;
-- `python3 -m exscriptor.preflight <manifest>` passes (it runs the ledger
-  gate again, with the others);
+- `python3 -m exscriptor.preflight <manifest>` passes;
 - `ledger summary` has given the counts and the escalated sites for the
   closing report.
 

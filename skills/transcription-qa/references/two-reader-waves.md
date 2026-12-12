@@ -13,14 +13,9 @@ wave that called itself done too early.
 - Before dispatching adjudicators, confirm the collation files for the exact
   page range exist and carry sites. A missing input reads as zero
   disagreements to a worker that will report all-clean on nothing.
-- Page-boundary metadata (`opens:` comments) tracks body corrections:
-  re-check each one the wave's edits touched.
-- An editor's note inserted before existing notes shifts their numbers:
-  renumber the page's notes and confirm each number is unique. For six notes
-  or fewer, small exact-string patches beat a renumber script; after a
-  scripted renumber, grep every marker and confirm each body survived (a
-  pattern that matches the number and drops the body destroys margin
-  labels).
+- Page-boundary metadata (`catchword` and `joins-next` in the trailing
+  comment) tracks body corrections: re-check each one the wave's edits
+  touched.
 
 ## Reading a decision before applying it
 
@@ -55,7 +50,7 @@ wave that called itself done too early.
 ## Page joins
 
 - A page-final word repeated as the next page's opening is the catchword:
-  decide A on both, and record it in the next page's opens metadata.
+  decide A on both, and record it in the first page's `catchword` key.
 - A page-final fragment completed as the next page's opening is a
   break-duplication: keep the side carrying the complete word, drop the
   hinge fragment, and ledger the drop. A hyphenated fragment (`multitu-`)

@@ -11,22 +11,16 @@ python3 -m exscriptor.editorial sample-batch "$review_dir/item.json" --output "$
 ```
 
 `payload` is the staged manifest (its contract: `../../reference/api.md`);
-`evidence.validation_report` is what the platform found on staging. A
-contributor's website submission arrives as a batch like any other: one
-source, sections and their texts, staged under the contributor's account.
+`evidence.validation_report` is what the platform found on staging.
 
 ## The sample
 
-`sample-batch` draws from each third of the sections and each third of the
-distinct scans, seeded by the content hash, so the same batch always draws
-the same passages and a wider draw (`--per-band 2`) keeps the earlier ones.
-Each sampled scan lists every section it serves (`section_links`: printed
-label, path, sequence, offset). `scan_order` is `print_label` when the
+`scan_order` is `print_label` when the
 printed labels settle the order, else `manifest`: then verify the supplied
 order and add the printed beginning and end as targeted checks.
 
 Before reading, record each work's `missing_text_offset_count` against
-`facsimile_page_count`. An offset of zero is present; without continuation
+`facsimile_page_count`. Without continuation
 offsets, page turns work by hand but the scan does not follow the text.
 
 ## Read

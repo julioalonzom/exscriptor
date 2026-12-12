@@ -6,8 +6,7 @@ description: Translate scholastic Latin into a faithful, paragraph-aligned text 
 # Translation
 
 Produce the best scholarly translation you can: precise, faithful to the
-argument and to the register of the source, with exactly one target block
-for each blank-line-delimited Latin block, and full prose in every block. A
+argument and to the register of the source, with full prose in every block. A
 summary, a "concise rendering" or a `[Block N: …]` placeholder is a failed
 block, whatever the size of the run. Nobody retranslates after you: the
 editor who approves does not proofread (`../README.md`, "Staged means
@@ -18,16 +17,12 @@ finished").
 - Read the work's README and `corpus-import`.
 - **The Latin is fixed while you translate.** A doubt about it goes to the
   ledger (step 4). If the live Latin diverges from the print, its correction
-  goes first: `transcription-qa` adjudicates the reading, an `edit` batch
-  corrects it (`corpus-import`, "The modes"), and the translation follows
-  the corrected text; staging it while the correction is still pending is
-  `corpus-import`, "Revisions and order".
+  goes first (step 8; `corpus-import`, "Revisions and order").
 - **Existing translations are comparators**, not ground truth. A
   translation's rights are verified on their own, apart from the source
   edition's.
 - **The translators are subagents on your own harness's model.** An API
-  route runs only when the person paying authorized it for this job; never
-  hard-code a model name.
+  route runs only when the person paying authorized it for this job.
 
 ## A scholar's published translation
 
@@ -55,15 +50,15 @@ publish it as a separate work.
 ## Which Latin
 
 - **From scratch** (nothing live): the verified local assembly in
-  `<work>/assembled/`. Latin and translation stage together in one `create`.
+  `<work>/assembled/`.
 - **Translate-only** (the Latin is live): snapshot it,
   `python3 -m exscriptor.snapshot <slug> --out <work>/live.json`, because
   imports may have re-split blocks. Translate from the snapshot, one
   `<section_id>.md` per section, and take a fresh snapshot right before
   building; re-translate any section whose Latin changed. The batch is
   `python3 -m exscriptor.append_texts` (`--help`).
-- **Correcting a live translation** is an `edit` batch: `append_texts`
-  adds a language and cannot replace one.
+- **Correcting a live translation** is an `edit` batch (`corpus-import`,
+  "The modes").
 
 ## Workflow
 
@@ -97,8 +92,7 @@ publish it as a separate work.
      without brackets;
    - a Latin gloss `[*…*]` only where the Latin matters for following the
      argument, never merely because a term is technical, never for ordinary
-     words (house style, "Latin glosses"; preflight's `gloss` gate refuses
-     ordinary and repeated glosses);
+     words (house style, "Latin glosses");
    - skip a unit whose output file exists, reporting its counts; write the
      file in one go, then report the source and target counts.
 
@@ -146,18 +140,16 @@ publish it as a separate work.
 
 9. **Titles.** Translate each section's fixed Latin title, slug-aligned and
    checked by count (An→Whether, Utrum→Whether, Quid sit→What … is,
-   De→On; the print's key terms keep their capitals). **Case follows the
-   print:** `De simplicitate Dei` → `On the simplicity of God`, in sentence
-   case; an all-capitals heading stays in capitals. `append_texts` carries
-   only the language being added. Done when every included section and
-   parent has a title.
+   De→On; the print's key terms keep their capitals). `De simplicitate Dei` →
+   `On the simplicity of God`, in sentence case (`corpus-import`, "Checking
+   a manifest"). Done when every included section and parent has a title.
 
 10. **Alignment**, for every batch with a translation:
 
     ```bash
     python3 -m exscriptor.alignment screen <manifest> --target en --report <work>/alignment/<stem>.json [--source live.json]
-    python3 -m exscriptor.alignment show <manifest> --report <work>/alignment/<stem>.json
-    python3 -m exscriptor.alignment dispose <manifest> --report <work>/alignment/<stem>.json --dispositions <read>.json
+    python3 -m exscriptor.alignment show <manifest> --report <work>/alignment/<stem>.json [--source live.json]
+    python3 -m exscriptor.alignment dispose <manifest> --report <work>/alignment/<stem>.json --dispositions <read>.json [--source live.json]
     ```
 
     Method: `paragraph-alignment`. Done when every flagged pair has a
@@ -174,23 +166,18 @@ conjecture as the target-language word with « ? », a term under discussion
 in italics ("the term *X*").
 
 - **Quotation marks are the target language's** (house style rule 9).
-  English: “…” with ‘…’ inside; Spanish keeps « ». `python3 -m
-  exscriptor.house quotes '<work>/translation-en/*.md'` converts a file
-  that still has « », and preflight refuses « » in English.
 - **Every target `^[…]` matches a source footnote at the same anchor**;
   count `^[` starts, since inner brackets break naive patterns. The one
   extra allowed is a note that begins `Editor's note`.
 - **Notes never nest.** A source footnote's closing « [Editor's note: …] »
   is translated in place as the same bracketed tail, and an editor's note
-  you add about a footnote goes there too. Preflight refuses a nested,
-  doubled or unclosed note.
+  you add about a footnote goes there too.
 - **Only page-bottom notes are footnotes.** A citation hoisted into `^[…]`
   is a Latin defect: it goes to the ledger, and the translation follows the
   corrected Latin.
-- **Links are made in the Latin first; translations inherit them.** Carry
-  `[[display|canonical-key:locus]]` verbatim, translating only the display
-  text. Latin without links gets its citations of live works linked before
-  translating (`corpus-import`, "Checking a manifest").
+- **Links are made in the Latin first; translations inherit them.** Latin
+  without links gets its citations of live works linked before translating
+  (`corpus-import`, "Checking a manifest").
 
 ## Subagent budget
 
@@ -208,8 +195,6 @@ contract.
 - **A brief is fixed once a child reads it.** Re-planning that rewrites
   `briefs/batchNN.md` silently changes a running child's assignment: each
   wave writes new files under its own tag.
-- **Join part files with a blank-line guard**; rejoin a mid-block resplit
-  with a single `\n`, so block counts survive.
 - **The Latin file is the count.** Where a brief's count disagrees with the
   Latin file, translate the file as it stands and ledger the discrepancy as
   a structure row.

@@ -309,8 +309,7 @@ spelling list, because it is meant to be shared and improved in one place;
 `--spelling-map` replaces it. Your project carries the other policies: the house
 formatting rules (a FORMATTING.md-style document), the per-edition
 transcription prompt, and the OCR cleanup-pass instructions given to
-subagents. See [docs/house-rules-and-prompts.md](docs/house-rules-and-prompts.md)
-for the layout that works and what goes where.
+subagents.
 
 ## Status
 
