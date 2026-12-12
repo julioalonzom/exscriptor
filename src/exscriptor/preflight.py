@@ -36,6 +36,9 @@ Gates:
   scripture    every Scripture citation the Vulgate settles is a link, in every
                language that prints it (``scripture.link_manifest``; the builders
                link as they write, the report names the command for the rest).
+  library      the same for every other work in the library the finder knows
+               (``citations.find``: the Summa, the Contra Gentiles, Augustine,
+               Aristotle…): a citation its outline settles is a link.
   alignment    a batch carrying any translation (with the live source via
                ``--source`` when the batch has none) has a complete alignment report for its
                current text, one per translated language (``alignment check``; default
@@ -780,8 +783,12 @@ def gate_parity(manifest, sources: list[dict] = (), *, store: cache.Store | None
 
 
 def gate_scripture(manifest, sources: list[dict] = (), *, store: cache.Store | None = None) -> list[str]:
-    """A citation ``scripture.link_manifest`` would link and the text leaves plain; live texts
-    in ``sources`` are fixed, as ``parity`` reads them."""
+    return gate_links(manifest, sources, store=store)[0]
+
+
+def gate_links(manifest, sources: list[dict] = (), *, store: cache.Store | None = None) -> tuple[list[str], list[str]]:
+    """A citation ``scripture.link_manifest`` would link and the text leaves plain, of Scripture
+    and of the library's other works; live texts in ``sources`` are fixed, as ``parity`` reads them."""
     cached = store is not None and store.enabled
     out, live = [], set()
     for key, (records, fixed) in scripture.sections(manifest, sources).items():
@@ -797,7 +804,9 @@ def gate_scripture(manifest, sources: list[dict] = (), *, store: cache.Store | N
         out.extend(hit)
     if cached:
         store.prune("scripture", live)
-    return out
+    bible = scripture.index()
+    verses = [f for f in out if f.rsplit(" -> ", 1)[1].split(":")[0] in bible]
+    return verses, [f for f in out if f not in verses]
 
 
 def scripture_fix(manifest_path: Path, work_dir: Path, manifest: dict, sources=()) -> str:
@@ -2792,7 +2801,7 @@ def _work_spot_check_config(work_dir: Path) -> tuple[bool, float]:
 # gates over it, and a finding the live text already had is pre-existing: reported,
 # counted in the live debt, but not the batch's to carry. Without the live text
 # (offline, a text since replaced) the whole section answers, as before.
-RATCHET = ("residue", "orthography", "breathing", "spelling", "quotes", "seams", "parity", "scripture", "duplicates", "translation")
+RATCHET = ("residue", "orthography", "breathing", "spelling", "quotes", "seams", "parity", "scripture", "library", "duplicates", "translation")
 
 
 def live_before(manifest: dict, api: str | None = None) -> dict[tuple[int, str], str]:
@@ -3028,7 +3037,8 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         "quotes": gate_quotes(manifest, store=store),
         "seams": gate_seams(manifest, src_docs, store=store),
         "parity": gate_parity(manifest, src_docs, store=store),
-        "scripture": gate_scripture(manifest, src_docs, store=store),
+        "scripture": (links := gate_links(manifest, src_docs, store=store))[0],
+        "library": links[1],
         "alignment": gate_alignment(manifest, alignment_report, src_docs, source_language),
         "duplicates": gate_duplicates(manifest, store=store),
         "duplicate-pages": [] if edit_only else duplicate_pages(work_dir, store=store),
@@ -3089,7 +3099,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
                  "breathing": gate_breathing(bm),
                  "spelling": gate_spelling(bm, spelling, allow), "quotes": gate_quotes(bm),
                  "seams": gate_seams(bm, src_docs), "parity": gate_parity(bm, src_docs),
-                 "scripture": gate_scripture(bm, src_docs),
+                 "scripture": (links_before := gate_links(bm, src_docs))[0], "library": links_before[1],
                  "duplicates": gate_duplicates(bm), "gloss": gate_gloss(bm, source_language),
                  "translation": gate_translation(bm, source_language),
                  **({"unknown": gate_unknown(bm, vocab, judged, own_verdicts, backed=backed)} if judged else {})}
@@ -3173,8 +3183,9 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
                                          "need 2 in tmp/**/readings.jsonl or qa-reports/blind-readings.jsonl")
             if why_refused:
                 gates[gate].setdefault("waiver_refused", {}).update(why_refused)
-    if gates["scripture"]["findings"]:
-        gates["scripture"]["fix"] = scripture_fix(manifest_path, work_dir, manifest, sources)
+    for gate in ("scripture", "library"):
+        if gates[gate]["findings"]:
+            gates[gate]["fix"] = scripture_fix(manifest_path, work_dir, manifest, sources)
     if store.enabled:
         store.prune("ctx_waiver", live_ctx_w)
         store.save()

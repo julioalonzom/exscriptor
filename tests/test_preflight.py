@@ -1989,6 +1989,23 @@ def test_scripture_gate_asks_for_a_link_and_names_the_command(tmp_path):
     assert pf.run(path, work_dir=wd)["gates"]["scripture"]["passed"]
 
 
+def test_library_gate_asks_for_a_link_to_a_library_work(tmp_path):
+    from exscriptor import scripture
+    m = manifest(la="Ut docet S. Thomas 1. p. q. 19. art. 4, et Rom. 5, 12.", en="As St. Thomas teaches, I, q. 19, a. 4, and Rom. 5:12.")
+    wd, path = make_work(tmp_path, m)
+    rep = pf.run(path, work_dir=wd)
+    g = rep["gates"]["library"]
+    assert not g["passed"] and len(rep["gates"]["scripture"]["findings"]) == 2
+    assert [f.split(": ", 1)[1] for f in g["findings"]] == [
+        "unlinked '1. p. q. 19. art. 4' -> summa-theologiae:pars.I/quaestio.19/articulus.4",
+        "unlinked 'I, q. 19, a. 4' -> summa-theologiae:pars.I/quaestio.19/articulus.4"]
+    assert g["fix"].startswith(f"python3 -m exscriptor.scripture link {path}")
+    r = CliRunner().invoke(scripture.app, ["link", str(path)])
+    assert r.exit_code == 0 and "2 Scripture citation(s) linked, 2 of other library works" in r.output, r.output
+    rep = pf.run(path, work_dir=wd)
+    assert rep["gates"]["library"]["passed"] and rep["gates"]["scripture"]["passed"] and rep["gates"]["parity"]["passed"]
+
+
 def test_scripture_gate_waives_one_finding_with_a_reason(tmp_path):
     wd, path = make_work(tmp_path, manifest(la="Gen. 1, 1 et Rom. 5, 12.", en=None))
     findings = pf.run(path, work_dir=wd)["gates"]["scripture"]["findings"]
