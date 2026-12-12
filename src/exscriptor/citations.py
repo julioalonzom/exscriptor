@@ -55,11 +55,15 @@ _COMMENT = r"lect|lec\.|com(?:m(?:ent\w*)?)?\.|comment\w*|tract|disp|quaest|q\.|
 _RIVALS = (r"Ca[ij]et|Ba[nñ]+e[sz]|Ferrar|Capreol|Averro|Commentator|Scot|Suare[sz]|Vasque[sz]|Sot[ou]|Albert|Simplic"
            r"|Themist|Philopon|Alexand|Tolet|Rubi[ou]|Conimbr|Javell|Soncin|Durand|Aureol|Oc[ck]h?am|Gabriel|Gregor"
            r"|Henric|Aegid|Herv|Sylvest|Medina|Zumel|Molina|Lessi|Valentia|Aragon|Ledesm|Alvare[sz]|Nazari|Gonet"
-           r"|Godoy|Salmant|Poinsot|Magist")
+           r"|Godoy|Salmant|Poinsot|Magist|Buridan|Burl|Vicomercat|[IJ]avel|Marsil|Niph|Zimar|[IJ]andun|Fonsec"
+           r"|Perer|Avicen|Alens|Bonavent|Richard|Argentin|Palud|Eustrat|Ammon|Porphyr|Eugubin|Venet")
 # Thomas lectured on Aristotle, and so did the schools: « tractari solet a philosophis in I Phys. » and
 # "the expositors of Aristotle, on Physics I" are their commentaries at that book, not his text
 _THOMAS_TOO = (_RIVALS + r"|Thom|Th\.|Tho\.|Angelic|Doctor"
-               r"|(?:expositor|interpret|commentator)\w*(?:\s+(?:of\s+)?Aristot\w*)?|philosoph(?:is|os|orum|ers)(?![\w])")
+               r"|(?:expositor|interpret|commentator)\w*(?:\s+(?:of\s+)?Aristot\w*)?|philosoph(?:is|os|orum|ers)(?![\w])"
+               r"|recentior\w*|thomist\w*|scotist\w*|nominal\w*")
+# « multi expositores Arist., in I Phys. », "many expositors of Aristotle, on Physics I": the name is whose text they expound
+_EXPOUNDED = re.compile(r"(?i)(?:expositor|interpret|commentator)\w*\s+(?:(?:of|on)\s+)?$")
 
 @dataclass(frozen=True)
 class Title:
@@ -195,7 +199,10 @@ def _governed(text: str, start: int, author: re.Pattern[str], rivals: str = _RIV
     if not word:
         return None
     if author.match(token.lstrip(_EDGE)):
-        return True
+        before = text[max(0, start - 200):start]
+        return not _EXPOUNDED.search(before[:before.rfind(token)])
+    if word.lower() == "super":  # « et super I lib. Poster., c. 2 »: a commentary on it
+        return False
     if word[0].isupper():
         return None if word in _OPENERS else False
     return False if token.rstrip(",;:)*_").endswith(".") else None  # « Phil. nat. 1. p. »: an abbreviated title
