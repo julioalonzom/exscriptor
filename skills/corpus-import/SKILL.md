@@ -195,10 +195,25 @@ exits 0. Draw lessons from approved batches only.
     link to the text he comments on.
   - Keep the table of citations in the work dir (rows of words, occurrence
     and target, applied by the edition rule), so a rebuild links again.
-- **Scripture citations are linked by the builders** (`build`, `manifest`,
-  `append_texts`) wherever every language of the section prints them, the
-  chapter in one and the verse in another included; preflight's `scripture`
-  gate names the command for any other manifest.
+- **The builders link what a rule can settle** (`build`, `manifest`,
+  `append_texts`), wherever every language of the section prints it, and
+  preflight names the command for any other manifest:
+  - Scripture (gate `scripture`), the chapter in one language and the verse
+    in another included;
+  - the works in `exscriptor.citations` (gate `library`): the *Summa
+    theologiae* cited with its part (« 1. p. q. 19. art. 4 », "I-II, q. 6,
+    a. 7"), the *Contra Gentiles*, Augustine, Aristotle, Anselm, Dionysius,
+    Boethius. `python3 -m exscriptor.citations find "<a sentence>"` shows
+    what it links.
+
+  What is left to you is what only the work knows: a question and article
+  with no part (« quaestione 14, articulo 11 » in a work that follows the
+  Prima Pars), the work's own cross-references, a work the finder has no row
+  for. Those go in the work's table. When the finder links a citation
+  wrongly, waive nothing: report the sentence (`incidents add`), so the
+  guard lands in `citations.py` with a test. A library work the corpus
+  cites often gets a row in its `TITLES` and
+  `python3 -m exscriptor.citations index`.
 - **Commentary works**: a fully qualified `commented_locus` and a
   `commentary_on` relation in every batch, the commentator's words only
   (`../reference/api.md`, "Commentary works").

@@ -431,15 +431,18 @@ def find_links(
     chapter_verses: dict[str, dict[int, int]],
     drop_targets: frozenset[str] = frozenset(),
 ) -> list[Candidate]:
-    """The citations that may be linked: not inside a link, milestone or code,
+    """The citations that may be linked, of Scripture and of the library's
+    other works (``citations.find``): not inside a link, milestone or code,
     and not among the targets the platform refused."""
+    from exscriptor import citations  # citations imports this module
     protected = [(m.start(), m.end()) for m in _ALREADY.finditer(text)]
 
     def inside(position: int) -> bool:
         return any(start <= position < end for start, end in protected)
 
+    verses = find(text, chapter_verses)
     return [
-        c for c in find(text, chapter_verses)
+        c for c in _drop_overlaps(verses + citations.find(text, others=[(c.start, c.end) for c in verses]))
         if not inside(c.start) and c.target not in drop_targets
         and not breaks_emphasis(text, c)
     ]
@@ -709,7 +712,8 @@ def link_command(
                  "them: rebuild it with the builder that wrote it")
     if added:
         manifest.write_text(json.dumps(m, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"{manifest}: {len(added)} Scripture citation(s) linked")
+    other = sum(c.target.split(":")[0] not in index() for _, _, c in added)
+    print(f"{manifest}: {len(added) - other} Scripture citation(s) linked" + (f", {other} of other library works" if other else ""))
 
 
 @app.command("index")

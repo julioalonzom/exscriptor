@@ -1,0 +1,405 @@
+"""Citations of works in the library, linked to the passage they name.
+
+The rule (corpus-import, "A reference to any work in the library is a
+link"): `scripture` links the Bible, this module the other works the corpus
+cites most: the *Summa theologiae*, the *Contra Gentiles*, Augustine,
+Aristotle, Anselm, Dionysius, Boethius. `scripture.find_links` calls
+`find`, so every builder links them and preflight's `library` gate names
+what a manifest leaves plain.
+
+A target is never a guess:
+
+- it exists in the live outline (`library-index.json`, refreshed by
+  `python3 -m exscriptor.citations index`), or the citation stays text;
+- the word the citation hangs from decides whose it is. « Caietanus 1. p.
+  q. 14. a. 13 » is Cajetan's commentary, « Commentator 3. de Anima » is
+  Averroes, « Phil. nat. 1. p. q. 3 » is another work's first part: none is
+  a link to Thomas or Aristotle;
+- a shared title (« de Trinitate ») links only under its author's name;
+- Aristotle and Augustine's *De Trinitate* link to the book alone: the
+  chapters and text numbers of the old prints are not the outline's.
+
+A work is added by one row in `TITLES` and a refreshed index.
+"""
+from __future__ import annotations
+
+import functools
+import json
+import re
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from exscriptor import scripture
+
+INDEX = Path(__file__).with_name("library-index.json")
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """One citation found in a text, as `scripture` joins and pairs them."""
+
+    start: int
+    end: int
+    display: str
+    target: str
+
+
+_ARISTOTLE = r"Arist|Philosoph|Phil\.|Stagir"
+# what follows a commentary on Aristotle, not his text: Thomas's lecture, Averroes's comment, a scholastic's question
+_COMMENT = r"lect|lec\.|com(?:m(?:ent\w*)?)?\.|comment\w*|tract|disp|quaest|q\.|dub"
+# the commentators the corpus names: « as Cajetan aptly notes in Posterior Analytics I, chapter 12 » is his commentary
+_RIVALS = (r"Ca[ij]et|Ba[nñ]+e[sz]|Ferrar|Capreol|Averro|Commentator|Scot|Suare[sz]|Vasque[sz]|Sot[ou]|Albert|Simplic"
+           r"|Themist|Philopon|Alexand|Tolet|Rubi[ou]|Conimbr|Javell|Soncin|Durand|Aureol|Oc[ck]h?am|Gabriel|Gregor"
+           r"|Henric|Aegid|Herv|Sylvest|Medina|Zumel|Molina|Lessi|Valentia|Aragon|Ledesm|Alvare[sz]|Nazari|Gonet"
+           r"|Godoy|Salmant|Poinsot|Magist")
+_THOMAS_TOO = _RIVALS + r"|Thom|Th\.|Tho\.|Angelic|Doctor"  # Thomas lectured on Aristotle
+
+@dataclass(frozen=True)
+class Title:
+    """A work cited by its title, with a book and chapter or a chapter alone."""
+
+    slugs: tuple[str, ...]  # the live slug; one per book where each book is a work
+    title: str  # the title as the prints and the translations write it
+    author: str  # the names it may hang from
+    books: bool = True  # False: cited by chapter alone
+    chapters: bool = True  # False: the book alone is linked
+    named: bool = False  # the title is another author's too: only under this author's name
+    rivals: str = _RIVALS  # whose reference it is when one of them is the last named
+    probe: str = ""  # a cheaper search than the title's, where that one is slow
+    stop: str = ""  # what follows a citation of something else under the same title
+
+
+TITLES = (
+    Title(("summa-contra-gentiles-liber-primus", "summa-contra-gentiles-liber-secundus",
+           "summa-contra-gentiles-liber-tertius", "summa-contra-gentiles-liber-quartus"),
+          r"(?:Summa\s+)?[Cc]ontra\s+[Gg]ent(?:iles|es|il\.|\.)|C\.\s?G\.|SCG|(?:Summa\s+)?[Aa]gainst\s+the\s+Gentiles",
+          r"Thom|Th\.|Tho\.|Angelic|Aquin", probe=r"Gent|gent|C\. ?G\.|SCG"),
+    Title(("city-of-god",), r"(?:[Dd]e\s+)?[Cc]ivit(?:ate|\.)\s*Dei|(?:The\s+)?City\s+of\s+God|Ciudad\s+de\s+Dios",
+          r"Aug"),
+    Title(("confessions",), r"Confess(?:ionum|ionibus|iones|ions|\.)|Confesiones", r"Aug"),
+    # ponytail: the book alone. A medieval text's chapters of the De Trinitate are not the Maurists'
+    # (William de la Mare « XIII de Trinitate, capitulo 16 » is 13.2: one in five of those a scholar
+    # checked); chapters when a work can declare whose numbering it prints.
+    Title(("on-the-trinity",), r"[Dd]e\s+Trin(?:it(?:ate|\.)?|\.)|(?:On\s+)?[Tt]he\s+Trinity", r"Aug",
+          chapters=False, named=True),
+    Title(("aristotle-de-anima",), r"[Dd]e\s+[Aa]nima|On\s+the\s+Soul", _ARISTOTLE, chapters=False,
+          stop=_COMMENT + r"|et\s+e[ij]us\s+orig", rivals=_THOMAS_TOO),  # Augustine's De anima et eius origine
+    Title(("aristotelis-physica",), r"Physic(?:orum|ae|a|\.)|Phys\.|Physics", _ARISTOTLE, chapters=False, stop=_COMMENT, rivals=_THOMAS_TOO),
+    Title(("aristotelis-de-caelo",), r"[Dd]e\s+[Cc](?:ae|oe|æ|œ)lo(?:\s+et\s+[Mm]undo)?|On\s+the\s+Heavens?",
+          _ARISTOTLE, chapters=False, stop=_COMMENT, rivals=_THOMAS_TOO),
+    Title(("aristotelis-de-generatione-et-corruptione",),
+          r"[Dd]e\s+[Gg]enerat(?:ione|\.)(?:\s+et\s+[Cc]orrupt(?:ione|\.))?|(?:On\s+)?Generation\s+and\s+Corruption",
+          _ARISTOTLE, chapters=False, stop=_COMMENT + r"|[Aa]nimal", rivals=_THOMAS_TOO),
+    Title(("aristotle-nicomachean-ethics",), r"Ethic(?:orum|ae|a|\.)|Eth\.|(?:Nicomachean\s+)?Ethics",
+          _ARISTOTLE, chapters=False, stop=_COMMENT + r"|(?:ad\s+)?Eudem", rivals=_THOMAS_TOO),
+    Title(("aristotelis-analytica-posteriora",), r"Poster(?:iorum|\.)|Posterior\s+Analytics",
+          _ARISTOTLE, chapters=False, stop=_COMMENT, rivals=_THOMAS_TOO),
+    Title(("boethius-consolation-of-philosophy",),
+          r"[Dd]e\s+[Cc]onsol(?:atione|at\.|\.)(?:\s+[Pp]hilosoph(?:iae|iæ|\.))?|Consolation\s+of\s+Philosophy",
+          r"Boeth|Boet\.", chapters=False),
+    Title(("anselm-monologion",), r"Monolog(?:ion|ium|io|ii|\.)", r"Anselm", books=False),
+    Title(("anselm-proslogion",), r"Proslog(?:ion|ium|io|ii|\.)", r"Anselm", books=False),
+    Title(("on-the-divine-names",),
+          r"[Dd]e\s+[Dd]iv(?:inis|in\.|\.)\s*[Nn]om(?:inibus|in\.|\.)|(?:On\s+)?(?:the\s+)?Divine\s+Names",
+          r"Dion", books=False),
+    Title(("the-celestial-hierarchy",),
+          r"(?:[Dd]e\s+)?(?:[Cc](?:ae|oe|æ|œ)lest(?:is|i|\.)|[Aa]ngelic(?:ae|æ|a))\s*[Hh]ierarch(?:iae|iæ|ia|\.)"
+          r"|[Hh]ierarch(?:iae|iæ|ia|\.)\s+(?:[Cc](?:ae|oe|æ|œ)lest(?:is|i|\.)|[Aa]ngelic(?:ae|æ|a))"
+          r"|(?:Celestial|Angelic)\s+Hierarchy",
+          r"Dion", books=False),
+)
+
+# The Summa theologiae: a part, then a question and an article.
+SUMMA = {"I": "summa-theologiae-prima-pars", "I-II": "summa-theologiae-prima-secundae",
+         "II-II": "summa-theologiae-secunda-secundae", "III": "summa-theologiae-tertia-pars",
+         "S": "supplementum-tertiae-partis"}
+# « S. Doctor » is Thomas in a Thomist and Bonaventure in a Franciscan: the title names nobody
+_THOMAS = re.compile(r"Thom|Th\.|Tho\.|Angelic|Aquin")
+_NUM = r"(?:[0-9]{1,3}|[IVXLC]{1,7}|[ivxlc]{1,7})"
+_PARTS = {
+    # written out or marked « p. »: a part of the Summa by itself
+    "I-II": r"1\.\s?2\.|1[-–]2|1a[\s-]?2ae|I[-–]II|I\.\s?II\.|I[aª][\s-]?II(?:ae|æ)|[Pp]rima\s+[Ss]ecund(?:ae|æ)",
+    "II-II": r"2\.\s?2\.|2[-–]2|2a[\s-]?2ae|II[-–]II|II\.\s?II\.|II[aª][\s-]?II(?:ae|æ)|[Ss]ecunda\s+[Ss]ecund(?:ae|æ)",
+    "I": r"(?:1|I)\.?\s?[Pp](?:art)?\.|Part\.\s?(?:1|I)(?![\w])|[Pp]rima\s+[Pp]ar(?:te|tis|s)|First\s+Part",
+    "III": r"(?:3|III)\.?\s?[Pp](?:art)?\.|Part\.\s?(?:3|III)(?![\w])|[Tt]ertia\s+[Pp]ar(?:te|tis|s)|Third\s+Part",
+    "S": r"Suppl(?:em(?:ent(?:o|um|i)?)?)?\.?",
+}
+# a bare numeral is a part only after the Summa's title or Thomas's name, or later in the same citation
+_BARE = {"I-II": r"1,\s?2", "II-II": r"2,\s?2", "I": r"I[aª]?|1|Prima", "III": r"III[aª]?|3|Tertia"}
+_TITLE = r"(?:S(?:umm?a|um)?\.?\s*[Tt]h(?:eol(?:og(?:iae|iæ|ica))?)?\.?|ST|S\.\s?T\.|Suma\s+[Tt]eol[oó]gica)"
+# « q. », « qu. », « quaest. », « quaestione »: never the « qu » of « qui »
+_Q = r"[Qq](?:u(?:a?e|æ)st(?:ion(?:e|is|em))?\.?|uestion|u\.|\.)"
+_A = r"(?:[Aa]r?\.|[Aa]rt(?:ic(?:ul(?:o|us|um|i)|le)?)?\.?)"
+_REF = rf"{_Q}\s*(?P<q>{_NUM})(?P<qo>[º°ª]?)(?![\w])(?:[.,]?\s*{_A}\s*(?P<a>{_NUM})(?P<ao>[º°ª]?)(?![\w]))?"
+
+
+def _parts(forms: dict[str, str], prefix: str) -> str:
+    return "|".join(f"(?P<{prefix}{i}>{form})" for i, form in enumerate(forms.values()))
+
+
+_SUMMA_RE = re.compile(
+    rf"(?<![\w])(?P<title>{_TITLE}[\s,]*)?(?:{_parts(_PARTS, 'p')}|{_parts(_BARE, 'b')})[\s.,(]*{_REF}")
+_ASKS = re.compile(_Q + r"\s*[0-9IVXLCivxlc]")
+_NEXT_RE = re.compile(
+rf"(?:[\s.,]*(?:ad\s+{_NUM}|in\s+corp(?:ore|\.)?|corp\.|c\.))*[\s.;,]*(?:(?:et|and|&|item)\s+)?"
+    rf"(?:(?:{_parts(_PARTS, 'p')}|{_parts(_BARE, 'b')})[\s.,(]*)?(?P<ref>{_REF})")
+
+# What may stand between a citation and the word it hangs from: the rest of a chain of references.
+_CHAIN = re.compile(
+    r"(?i)(?:\d+|[ivxlc]+|lib(?:ro|er|ri)?|cap(?:itulo|ite)?|c|q|qu|quaest(?:ione)?|a|art(?:ic(?:ulo)?)?|ad|in|et|etiam"
+    r"|ac|atque|item|ubi|supra|infra|corp(?:ore)?|arg|dist|d|p|part(?:e)?|tract|disp|sect|dub|num|n|and|also|see"
+    r"|cf|vide|ex|de|the|of|book|chapter|ch|bk|question|article|on|his|eius|suo|sua"
+    r"|s|d|b|st|sanct\w+|div\w+|beat\w+|saint|doctor\w*)")
+# Capitalized because they open a sentence, not because they name anyone.
+_OPENERS = frozenset(
+    "Unde Sed Et Nam Item Praeterea Respondeo Respondetur Dicendum Ut Sic Hoc Quod Vide Videatur Patet Probatur "
+    "Confirmatur Primo Secundo Tertio Quia Hinc Ita Sicut Haec Quare Ergo Igitur Cf Confer See As From Thus Hence "
+    "Also Compare This The So For".split())
+_EDGE = ".,;:()*_[]«»“”\"'‘’"
+
+
+def _governor(text: str, start: int) -> str:
+    """The word a citation hangs from: the nearest one before it that is not
+    itself part of a reference; "" at the head of a paragraph or note."""
+    head = max(text.rfind("\n", 0, start) + 1, start - 200)
+    # a note hangs from the word it is anchored to: « ut Rubio^[85. 1. de Generat., tract. 2 »
+    for token in reversed(text[head:start].replace("^[", " ").split()):
+        word = token.strip(_EDGE)
+        if word and not _CHAIN.fullmatch(word):
+            return token
+    return ""
+
+
+def _governed(text: str, start: int, author: re.Pattern[str], rivals: str = _RIVALS) -> bool | None:
+    """True under the author's name, False under another's or under another
+    work's title, None under nobody's."""
+    token = _governor(text, start)
+    word = token.strip(_EDGE)
+    if not word or not (word[0].isupper() or author.match(token.lstrip(_EDGE))):
+        # nobody governs it: a commentator named last in the clause still owns it
+        last = None
+        for last in re.finditer(rf"(?<![\w])(?:(?P<own>{author.pattern})|{rivals})", text[max(0, start - 70):start]):
+            pass
+        if last and not last["own"]:
+            return False
+    if not word:
+        return None
+    if author.match(token.lstrip(_EDGE)):
+        return True
+    if word[0].isupper():
+        return None if word in _OPENERS else False
+    return False if token.rstrip(",;:)*_").endswith(".") else None  # « Phil. nat. 1. p. »: an abbreviated title
+
+
+def _named(context: str, start: int, author: re.Pattern[str]) -> bool:
+    """Whether the last name before the citation is the author's: « as
+    Augustine says in On the Trinity 9.11 », « St. Thomas teaches in I, q. 3, a. 2 »."""
+    names = [w for w in context[max(0, start - 80):start].split()
+             if w.strip(_EDGE)[:1].isupper() and w.strip(_EDGE) not in _OPENERS and not _CHAIN.fullmatch(w.strip(_EDGE))]
+    return bool(names and author.match(names[-1].lstrip(_EDGE)))
+
+
+def _target(slug: str, numbers: tuple[int | None, ...], loci) -> str | None:
+    key, table = loci.get(slug, ("", {}))
+    locus = table.get(numbers)
+    return f"{key}:{locus}" if locus else None
+
+
+def _summa(matches: list[re.Match[str]], text: str, context: str, loci) -> list[Candidate]:
+    out = []
+    for match in matches:
+        part, bare = _part(match)
+        governed = _governed(context, match.start(), _THOMAS)
+        if governed is None and bare and not match["title"]:
+            governed = _named(context, match.start(), _THOMAS)
+        if governed is False or (bare and not match["title"] and not governed) or _taken(text, match.start()):
+            continue
+        start = match.start()
+        while match:
+            numbers = tuple(scripture.to_number(match[g]) for g in ("q", "a") if match[g])
+            target = _target(SUMMA[part], numbers, loci) if None not in numbers else None
+            if not target:
+                break
+            end = match.end("ao") if match["a"] else match.end("qo")
+            out.append(Candidate(start, end, text[start:end], target))
+            # « I-II, q. 6, a. 7; q. 73, a. 6; III, q. 19, a. 1 »: the rest of the same citation
+            match = _NEXT_RE.match(text, end)
+            if not match or not match["a"]:
+                break
+            part, start = _part(match)[0] or part, match.start("ref")
+    return out
+
+
+def _part(match: re.Match[str]) -> tuple[str, bool]:
+    for prefix, forms in (("p", _PARTS), ("b", _BARE)):
+        for i, part in enumerate(forms):
+            if match[f"{prefix}{i}"]:
+                return part, prefix == "b"
+    return "", False
+
+
+_ORDINALS = "prim secund terti quart quint sext septim octav non decim undecim duodecim".split()
+_N = rf"(?:[0-9]{{1,3}}|[IVXLC]{{1,7}}|(?:{'|'.join(_ORDINALS)})o)"
+_LIB = r"(?:[Ll]ib(?:ro|ri|er|\.)?|[Bb]ook|[Bb]k\.?|l\.)"
+_CAP = r"(?:[Cc]ap(?:itulo|ite|ut|\.)?|c\.|[Cc]h(?:apter|ap\.|\.)?)"
+# a numeral that belongs to the reference before it: « cap. 8. de Trinitate vero », « in 4. dist. 1. q. 3 »
+_TAKEN = re.compile(rf"(?:{_CAP}|{_LIB}|{_Q}|{_A}|n\.|num\.|§|dist\w*\.?|d\.|[Pp]\.|[Pp]art\.|Sent\w*\.?|Quodl\w*\.?|tom\.|vol\.|disp\.|tract\.)\s*$")
+
+
+# a part of a distinction, not of the Summa: « in 1. dist. 17. p. 1. quaest. 2 » is Bonaventure on the Sentences
+_DISTINCTION = re.compile(r"(?:dist\w*\.?|d\.)\s*\w+[.,]?\s*$")
+
+
+def _taken(text: str, start: int) -> bool:
+    return bool(_TAKEN.search(text, max(0, start - 14), start) or _DISTINCTION.search(text, max(0, start - 20), start))
+
+
+def _value(numeral: str | None) -> int | None:
+    if numeral and numeral[:-1] in _ORDINALS:
+        return _ORDINALS.index(numeral[:-1]) + 1
+    return scripture.to_number(numeral) if numeral else None
+
+
+@functools.lru_cache(maxsize=None)
+def _patterns(title: Title) -> tuple[re.Pattern[str], ...]:
+    t = rf"(?P<t>{title.title})(?![\w])"  # « VI. Physical motion » is no book of the Physics
+    if not title.books:
+        return (re.compile(title.probe or title.title), # « Monolog. c. 57 », "Monologion 54"; never « Proslog. 1, c. 20 »
+                re.compile(rf"(?<![\w]){t}(?:[,.]?\s*{_CAP}\s*|(?<![.,])\s+)(?P<c>{_N})[º°ª]?(?![\w\[])(?![,.]\s*c\.)"),
+                re.compile(rf"(?<![\w])(?P<c>{_N})[.º°]?\s*{_CAP}\s*(?:de\s+)?{t}"),
+                re.compile(rf"(?<![\w]){_CAP}\s*(?P<c>{_N})[.º°]?\s*(?:de\s+)?{t}"))
+    chapter = rf"(?:[,.]?\s*{_CAP}\s*(?P<c>{_N})[º°ª]?(?![\w]))?"
+    return (re.compile(title.probe or title.title),
+            re.compile(rf"(?<![\w])(?:{_LIB}\s*)?(?P<b>{_N})[.º°]?\s*(?:{_LIB}\s*)?{t}{chapter}"),
+            re.compile(rf"(?<![\w]){t}[,.]?\s*(?:{_LIB}\s*)?(?P<b>{_N})(?P<bo>[º°ª]?)(?![\w\[])"  # « On the Soul 2[3].11 »: a corrected numeral is not settled
+                       rf"(?:(?:[,.]?\s*{_CAP}\s*|[.,]\s?)(?P<c>{_N})[º°ª]?(?![\w]))?"))
+
+
+def _titled(title: Title, matches: list[re.Match[str]], text: str, context: str, loci) -> list[Candidate]:
+    author = re.compile(title.author)
+    out = []
+    for match in matches:
+        if match.start("t") > match.start() and _taken(text, match.start()):
+            continue
+        if title.stop and re.compile(rf"[\s.,*_]*(?:{title.stop})").match(text, match.end()):
+            continue
+        governed = _governed(context, match.start(), author, title.rivals)
+        if governed is None and title.named:
+            governed = _named(context, match.start(), author)
+        if governed is False or (title.named and not governed):
+            continue
+        book = _value(match["b"]) if title.books else None
+        chapter = _value(match["c"]) if title.chapters else None
+        slug = title.slugs[book - 1] if len(title.slugs) > 1 and book and book <= len(title.slugs) else title.slugs[0]
+        numbers = tuple(n for n in (book, chapter) if n)
+        target, end = _target(slug, numbers, loci), match.end()
+        if not target and book and chapter:  # the outline lacks the chapter: the book, to its numeral
+            target, end = _target(slug, (book,), loci), match.end("t" if match.start("b") < match.start("t") else "bo")
+        if target:
+            out.append(Candidate(match.start(), end, text[match.start():end], target))
+    return out
+
+
+def find(text: str, loci=None, others=()) -> list[Candidate]:
+    """Every citation of a library work in ``text`` that the outlines settle.
+
+    ``others`` are the spans of citations already found (Scripture's). A citation
+    hangs from the name before the whole run of references it stands in
+    (« Augustinus in Psal. 32, 13. de Trinit. c. 8 et 19. de Civit. Dei »), so
+    every reference is blanked before the governing word is looked for."""
+    loci = index() if loci is None else loci
+    # most paragraphs cite nothing: one cheap search per title before its patterns run
+    summa = list(_SUMMA_RE.finditer(text)) if _ASKS.search(text) else []
+    titled = [(title, [m for pattern in patterns for m in pattern.finditer(text)])
+              for title, (probe, *patterns) in ((t, _patterns(t)) for t in TITLES) if probe.search(text)]
+    context = list(text)
+    for start, end in [*others, *(m.span() for m in summa), *(m.span() for _, ms in titled for m in ms)]:
+        context[start:end] = " " * (end - start)
+    context = "".join(context)
+    found = _summa(summa, text, context, loci) + [c for title, ms in titled for c in _titled(title, ms, text, context, loci)]
+    return scripture._drop_overlaps(found)
+
+
+# --------------------------------------------------------------------------
+# The address space.
+# --------------------------------------------------------------------------
+
+def _numbers(locus: str) -> tuple[int, ...] | None:
+    """`pars.i-ii/quaestio.3/articulus.2` is (3, 2) and `liber.iii/caput.4` (3, 4); a prologue has none."""
+    out = []
+    for step in locus.split("/"):
+        label, _, value = step.rpartition(".")
+        if label == "pars":
+            continue
+        number = scripture.to_number(value)
+        if number is None or label.startswith(("pro", "prae", "epil")):
+            return None
+        out.append(number)
+    return tuple(out)
+
+
+@functools.lru_cache(maxsize=None)
+def index(path: Path = INDEX) -> dict[str, tuple[str, dict[tuple[int, ...], str]]]:
+    """{live slug: (canonical key, {numbers: locus})} as the corpus held them when the file was refreshed."""
+    out = {}
+    for slug, record in json.loads(Path(path).read_text(encoding="utf-8")).items():
+        table: dict[tuple[int, ...], str] = {}
+        for locus in record["loci"]:
+            if (numbers := _numbers(locus)) is not None:
+                table.setdefault(numbers, locus)
+        out[slug] = (record["key"], table)
+    return out
+
+
+def slugs() -> list[str]:
+    return [*SUMMA.values(), *(slug for title in TITLES for slug in title.slugs)]
+
+
+def build(api: str | None = None) -> dict[str, dict]:
+    """The index read from the live records and outlines."""
+    from exscriptor import snapshot  # snapshot imports manifest, which imports scripture
+    api = api or snapshot.credential("SCHOLA_API_URL", required=False) or snapshot.API
+    out = {}
+    for slug in slugs():
+        try:
+            key = snapshot.get(api, f"/api/works/{slug}").get("canonical_key")
+            outline = snapshot.get(api, f"/api/works/{slug}/outline")
+        except SystemExit as error:
+            print(f"{slug}: {error}", file=sys.stderr)
+            continue
+        loci = [s["canonical_locus"] for s in snapshot.nodes(outline.get("sections") or []) if s.get("canonical_locus")]
+        if key and loci:
+            out[slug] = {"key": key, "loci": loci}
+    return out
+
+
+app = typer.Typer(add_completion=False, help="Citations of library works linked to the passage they name.")
+
+
+@app.command("index")
+def index_command(
+    out: Annotated[Path, typer.Option(help="Where to write it (default: the packaged file)")] = INDEX,
+    api: Annotated[str | None, typer.Option(help="Platform API (default SCHOLA_API_URL)")] = None,
+) -> None:
+    """Refresh library-index.json from the live outlines."""
+    built = build(api)
+    # a partial index would silently unlink every work it lacks: keep the old file
+    if missing := [slug for slug in slugs() if slug not in built]:
+        sys.exit(f"REFUSED: not live, unkeyed or without loci: {', '.join(missing)}; {out} unchanged")
+    out.write_text(json.dumps(built, ensure_ascii=False, indent=0) + "\n", encoding="utf-8")
+    print(f"{len(built)} work(s), {sum(len(r['loci']) for r in built.values())} loci -> {out}")
+
+
+@app.command("find")
+def find_command(text: Annotated[str, typer.Argument(help="A sentence to try")]) -> None:
+    """Show what the finder links in one sentence."""
+    for candidate in find(text):
+        print(f"{candidate.display!r} -> {candidate.target}")
+
+
+if __name__ == "__main__":
+    app()

@@ -1,0 +1,128 @@
+from exscriptor import citations as C
+from exscriptor import scripture
+
+
+def found(text):
+    return [(c.display, c.target) for c in C.find(text)]
+
+
+def test_a_citation_of_the_summa_links_to_its_article_in_the_forms_the_prints_use():
+    article = "summa-theologiae:pars.I/quaestio.19/articulus.4"
+    for text, display in (
+        ("ut docet Sanctus Thomas 1. p. quaest. 19. art. 4. ad 4.", "1. p. quaest. 19. art. 4"),
+        ("ut patet prima parte, quaestione 19, articulo 4", "prima parte, quaestione 19, articulo 4"),
+        ("as St. Thomas teaches in Summa theologiae I, q. 19, a. 4, ad 2", "Summa theologiae I, q. 19, a. 4"),
+        ("ex D. Thom., I, q. 19, a. 4", "I, q. 19, a. 4"),
+        ("as in the First Part (Q. 19, A. 4)", "First Part (Q. 19, A. 4"),
+    ):
+        assert found(text) == [(display, article)], text
+    assert found("*S. Thom.*, S. theol. 1, 2, q. 27, a. 1 ad 3") == [
+        ("S. theol. 1, 2, q. 27, a. 1", "summa-theologiae-prima-secundae:pars.i-ii/quaestio.27/articulus.1")]
+    assert [t for _, t in found("ut exponit idem Angelicus Doctor 2. 2. quaest. 171. art. 2. et S. Doctor 1. p. q. 3. a. 1")] == [
+        "summa-theologiae-secunda-secundae:pars.ii-ii/quaestio.171/articulus.2",
+        "summa-theologiae:pars.I/quaestio.3/articulus.1"]
+    assert found("Hanc tangit 2. 2. q. 23. art. 1. et 3. p. q. 1. a. 2") == [
+        ("2. 2. q. 23. art. 1", "summa-theologiae-secunda-secundae:pars.ii-ii/quaestio.23/articulus.1"),
+        ("3. p. q. 1. a. 2", "summa-theologiae-tertia-pars:pars.iii/quaestio.1/articulus.2")]
+    # a question without its article, and an article the outline does not hold
+    assert found("ut supra^[Part. I, qu. LXXV, art. 2; qu. LXXVI, ar. 1.] dictum est") == [
+        ("Part. I, qu. LXXV, art. 2", "summa-theologiae:pars.I/quaestio.75/articulus.2"),
+        ("qu. LXXVI, ar. 1", "summa-theologiae:pars.I/quaestio.76/articulus.1")]
+    assert found("de quo 1. p. q. 19.") == [("1. p. q. 19", "summa-theologiae:pars.I/quaestio.19")]
+    assert found("ut 1. p. q. 19. art. 99. dicitur") == []
+
+
+def test_the_rest_of_one_citation_keeps_its_part():
+    assert [t for _, t in found("S. Th. I-II, q. 6, a. 7; q. 73, a. 6; III, q. 19, a. 1, ad 3; et q. 2. de Verit. a. 1")] == [
+        "summa-theologiae-prima-secundae:pars.i-ii/quaestio.6/articulus.7",
+        "summa-theologiae-prima-secundae:pars.i-ii/quaestio.73/articulus.6",
+        "summa-theologiae-tertia-pars:pars.iii/quaestio.19/articulus.1"]
+
+
+def test_another_authors_reference_is_not_a_link_to_the_text_he_comments_on():
+    for text in (
+        "Ita Caietanus 1. p. q. 14. a. 13. et 1. 2. q. 10. a. 2.",  # his commentary, on both articles
+        "Mag. Bañez in 1. p. q. 76. art. 4. dub. 2.",
+        "cf. Phil. nat. 1. p. q. 3. art. 2.",  # another work's first part
+        "S. Bonaventura in 1. dist. 40. q. 1. art. 2. ait",  # the Sentences
+        "S. Thomas in 4. dist. 1. q. 3. a. 2.",
+        "Eadem docet in 1. dist. 17. p. 1. quaest. 2. ad 3.",  # the distinction's first part
+        "ut S. Doctor in 4. dist. 3. p. 1. quaest. 2.",  # Bonaventure, in a Franciscan's book
+        "S. Thomas, maxime in 2. distinctione 1. quaestione 1.",
+        "Quodlibet I, q. 3, a. 2, and Scotus on I, q. 3, a. 2",
+        "in prima parte qui dicit",  # « qui » is no question
+        "Commentator 3. de Anima comm. 5",  # Averroes
+        "D. Thomas 3. de Anima lect. 7",  # his lectures on it
+        "Hilarius lib. 9. de Trinit. cap. 3",  # Hilary's De Trinitate, not Augustine's
+        "ut dicitur 9. de Trinit. cap. 3",  # nobody named: the title is shared
+        "Ferrar. 3. contra Gent. c. 51",
+        "Thus, as Cajetan aptly notes in Posterior Analytics I, chapter 12, the science",  # named last in the clause
+        "ut Rubio^[85. 1. de Generat. et Corrupt., tract. de Rarefactione.] docet",  # the note hangs from its anchor
+        "ut inquit Bannez explicans, 1 de Generat., cap. 5, quaest. 3",  # Aristotle's text has no questions
+        "Averroes, in the book *de Sensu*^[*III de Anima*, comment. XV.]",
+        "Anselm. in Proslog. 1, c. 20, ubi",  # not chapter 1
+        "VI. Physical motion is sometimes",  # a heading's numeral and an English word
+        "Aug. Lib. 1. de anima, et eius origine c. 1",  # Augustine's De anima et eius origine
+        "for the Philosopher On the Soul 2[3].11 gives",  # the translator corrects the numeral: which book is not settled
+        "lib. 2. de Generat. animal. cap. 3",
+    ):
+        assert found(text) == [], text
+
+
+def test_a_work_cited_by_title_links_to_its_book_and_chapter():
+    # a run of references hangs from one name, a Scripture citation among them
+    text = "Augustinus in Psal. 32, lib. 13. de Trinit. cap. 8. et 19. de Civit. Dei cap. 13, et 10. Confess. c. 6"
+    assert [(c.display, c.target) for c in scripture.find_links(text, scripture.index())] == [
+        ("in Psal. 32", "psalmi:caput.32"), ("lib. 13. de Trinit. cap. 8", "de-trinitate:liber.13"),
+        ("19. de Civit. Dei cap. 13", "de-civitate-dei:liber.19/caput.13"),
+        ("10. Confess. c. 6", "confessiones:liber.10/caput.6")]
+    assert found("City of God 19.13, and, as Augustine says in On the Trinity 9.11, the mind") == [
+        ("City of God 19.13", "de-civitate-dei:liber.19/caput.13"), ("On the Trinity 9.11", "de-trinitate:liber.9")]
+    assert found("3. contra Gent. cap. 25; Contra Gentiles III, 25; C. G. I, c. 3") == [
+        ("3. contra Gent. cap. 25", "summa-contra-gentiles-liber-tertius:liber.3/capitulum.25"),
+        ("Contra Gentiles III, 25", "summa-contra-gentiles-liber-tertius:liber.3/capitulum.25"),
+        ("C. G. I, c. 3", "summa-contra-gentiles-liber-primus:liber.1/capitulum.3")]
+    assert found("sicut dicit Dionysius, primo capitulo de divinis nominibus, et Anselmus Monolog. cap. 33") == [
+        ("primo capitulo de divinis nominibus", "divine-names:caput.1"), ("Monolog. cap. 33", "monologion:caput.33")]
+
+
+def test_a_text_whose_chapters_are_not_the_outlines_links_to_the_book_alone():
+    # William de la Mare and his translator: one chapter numbering each, the same book
+    done = scripture.link_section({"la": "ut dicit Augustinus XIII de Trinitate, capitulo 16, omnes",
+                                   "en": "as Augustine says, On the Trinity 13.2, all"}, scripture.index())
+    assert done["la"][0] == "ut dicit Augustinus [[XIII de Trinitate, capitulo 16|de-trinitate:liber.13]], omnes"
+    assert done["en"][0] == "as Augustine says, [[On the Trinity 13.2|de-trinitate:liber.13]], all"
+
+
+def test_a_note_hangs_from_the_word_it_is_anchored_to():
+    assert found("dicit enim Dionysius^[De Div. Nom., cap. IV. - S. Th. lect. 9.] quod") == [
+        ("De Div. Nom., cap. IV", "divine-names:caput.4")]
+    assert found("sicut supra^[Ia IIae, qu. LV, art. 3, arg. Sed contra.] dictum est") == [
+        ("Ia IIae, qu. LV, art. 3", "summa-theologiae-prima-secundae:pars.i-ii/quaestio.55/articulus.3")]
+    assert found("Anselm says in Monologion 54 and Proslog. c. 2") == [
+        ("Monologion 54", "monologion:caput.54"), ("Proslog. c. 2", "proslogion:caput.2")]
+
+
+def test_aristotle_links_to_the_book_alone():
+    # the old prints' chapters and text numbers are not the outline's chapters
+    assert found("ut dicitur in III de Anima, text. 20, et Arist. 8. Physic. cap. 4, et tertio de Caelo") == [
+        ("III de Anima", "aristotle-de-anima:liber.iii"), ("8. Physic. cap. 4", "aristotelis-physica:liber.8"),
+        ("tertio de Caelo", "aristotelis-de-caelo:liber.3")]
+
+
+def test_the_builders_link_a_citation_every_language_prints():
+    done = scripture.link_section({
+        "la": "Ut docet S. Thomas 1. p. q. 19. art. 4, et Rom. 5, 12; vide 1. 2. q. 6. a. 1.",
+        "en": "As St. Thomas teaches in I, q. 19, a. 4, and Rom. 5:12."}, scripture.index())
+    assert done["la"][0] == ("Ut docet S. Thomas [[1. p. q. 19. art. 4|summa-theologiae:pars.I/quaestio.19/articulus.4]], "
+                             "et [[Rom. 5, 12|epistula-ad-romanos:5:12]]; vide 1. 2. q. 6. a. 1.")
+    assert done["en"][0] == ("As St. Thomas teaches in [[I, q. 19, a. 4|summa-theologiae:pars.I/quaestio.19/articulus.4]], "
+                             "and [[Rom. 5:12|epistula-ad-romanos:5:12]].")
+    # linked once, a text gains nothing more
+    assert scripture.pending({"la": done["la"][0], "en": done["en"][0]}) == {}
+
+
+def test_every_work_of_the_table_is_in_the_packaged_index():
+    assert set(C.slugs()) <= set(C.index())
+    assert C._numbers("pars.i-ii/quaestio.3/articulus.2") == (3, 2) and C._numbers("liber.iii/caput.4") == (3, 4)
+    assert C._numbers("pars.I/prologus.1") is None
