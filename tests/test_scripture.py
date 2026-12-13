@@ -305,6 +305,10 @@ def test_a_word_before_a_numbered_book_does_not_take_its_numeral():
     assert find("the whole Church.  3. Io 21, 15-17: Christ conferred") == [("ioannes:21:15-21:17", "Io 21, 15-17")]
     assert find("probat Bellarm. 1. ex Ioan. v. v. 43. *Si venerit alius*") == [("ioannes:5:43", "ex Ioan. v. v. 43")]
     assert find("Et I Ioan. v. vers. 7. *Tres sunt*") == [("epistula-i-ioannis:5:7", "I Ioan. v. vers. 7")]
+    # No verse of the Gospel, or no sentence opened: the numeral is the book's, and what that book lacks stays plain.
+    idx = {**idx, "ioannes": {3: 36, 5: 47, 9: 41, 21: 25}, "epistula-ii-ioannis": {1: 13}, "epistula-i-ioannis": {3: 24, 5: 21}}
+    assert find("Deum non habet » 2. Io. 9. (Serm. de amore pauper.)") == []
+    assert find("the print reads “1. Io. V. 26”, but the first Epistle") == [("epistula-i-ioannis:caput.5", "1. Io. V")]
 
 
 def test_a_fathers_exposition_is_cited_by_its_own_paragraph():
