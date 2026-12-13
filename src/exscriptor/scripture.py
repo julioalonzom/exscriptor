@@ -549,7 +549,8 @@ def _candidate(
 
     # « Coloss. 3. 1. Petri 1 », « Rom. 9. 1. Cor. 10 »: the numeral of the numbered book that follows, not a verse
     if (verse is not None and verse <= 4 and verse_end is None
-            and (after := re.match(r"\.?\s*(?:ad\s+)?([A-Z][A-Za-z]{1,14})\.?\s*(?:c(?:ap)?\.\s*)?[\dIVXLCivxlc]", text[match.end():]))
+            and (after := re.match(r"\.?\s*(?:ad\s+)?([A-Z][A-Za-z]{1,14})(?:\.\s*|\s+)(?:c(?:ap)?\.\s*)?(?:\d+|[IVXLCivxlc]+)(?![\w])",
+                                text[match.end():]))
             and any(b.ordinal for b in _LOOKUP.get((verse, after[1].lower()), []))):
         verse = None
         end = match.end("chap")
