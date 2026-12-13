@@ -2876,7 +2876,7 @@ def _ratchet_key(gate: str, finding: str) -> tuple[str, int]:
         return seams.waiver_key(finding), 1
     if gate == "translation" and (m := TRANSLATION_KIND.match(finding)):
         return f"{m[1]}: {m[2]}", 1  # an edit shifts block numbers and the quoted words
-    f = re.sub(r" near '.*'$", "", finding, flags=re.S)
+    f = re.sub(r" near (['\"]).*\1$", "", finding, flags=re.S)  # repr quotes with " when the words hold an apostrophe
     m = re.match(r"(.*?: )(\d+) × (.*)$", f, flags=re.S)
     return (m[1] + m[3], int(m[2])) if m else (f, 1)
 

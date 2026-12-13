@@ -2102,3 +2102,12 @@ def test_a_relation_at_the_top_of_work_json_is_refused_because_no_builder_reads_
     assert misplaced_work_fields(tmp_path) == []
     (tmp_path / "work.json").write_text(json.dumps({"relations": [{"relation_type": "commentary_on"}], "manifest": {"work": {}}}))
     assert "manifest.work.relations" in misplaced_work_fields(tmp_path)[0]
+
+
+def test_the_ratchet_counts_a_finding_whose_example_holds_an_apostrophe():
+    """« 4 × unpaired_quotes near "…partes.' with no closing »…" »: repr quotes the example with " there, and the
+    live text's five of the same kind were not recognised (Franzelin De Deo uno, 2026-12-13)."""
+    live = "section-12439 [en]: 5 × unpaired_quotes near '…knows every truth.* « The divine essence…'"
+    now = 'section-12439 [en]: 4 × unpaired_quotes near "…itas partes.\' with no closing »; read…"'
+    assert pf._ratchet_key("text-screen", live) == ("section-12439 [en]: unpaired_quotes", 5)
+    assert pf._ratchet_key("text-screen", now) == ("section-12439 [en]: unpaired_quotes", 4)
