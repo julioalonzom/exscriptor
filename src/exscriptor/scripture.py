@@ -363,7 +363,19 @@ _ANOTHER_WORK = (
     (_JOHN, re.compile(r"\bepist\w*\.?[\s*]*$")),  # « in priori epist. Joann. cap. V »: a letter of his, not the Gospel
 )
 # A work in numbered pieces on a book: the number after the book is the piece's.
-_NUMBERED_PIECE = re.compile(r"\b(?:serm|hom|homil|tract|orat|enarr)\w*\.?[\s*]*$")
+_NUMBERED_PIECE = re.compile(r"\b(?:serm|hom|homil|tract|orat|enarr|quaest)\w*\.?[\s*]*(?:super[\s*]+)?$")
+
+
+def _entry_number(match: re.Match[str], text: str) -> bool:
+    """« ^[Apparatus: 1 I Tim. 2, 4. 2 Ioan. 1, 9. 3 *De sacramentis*… »: in an apparatus that numbers its entries
+    bare, the 2 before « Ioan. » may be the entry's. Known by the entry before it."""
+    number, start = int(match.group("ord")), match.start("ord")
+    note = text[text.rfind("^[", 0, start) + 2:start]
+    if not note.startswith("Apparatus:") or text[match.end("ord"):match.end("ord") + 1] == ".":
+        return False
+    if number == 1:
+        return note.strip() == "Apparatus:"
+    return bool(re.search(rf"[.)\]]\s+$", note) and re.search(rf"(?:Apparatus:|[.)\]])\s+{number - 1}\s+\S", note))
 
 
 def _candidate(
@@ -394,7 +406,9 @@ def _candidate(
     before = text[max(0, start - 40):start]
     if any(token in tokens and governor.search(before) for tokens, governor in _ANOTHER_WORK):
         return None
-    if _NUMBERED_PIECE.search(before) and match.group("prep") and books[0].key != "psalmi":
+    if token == "eccles" and re.search(r"\bunit\w*\.?[\s*]*$", before):
+        return None  # « Aug. de unit. Eccles. c. 19 »: his book on the unity of the Church
+    if (piece := _NUMBERED_PIECE.search(before)) and (match.group("prep") or "super" in piece.group(0)) and books[0].key != "psalmi":
         return None  # « Bern. serm. in Cant. 1, n. 8 »: his first sermon, not the first chapter (a psalm names its sermon)
     if match.group("book") == "MT" and not text[:start].split()[-1:] == [w for w in text[:start].split()[-1:] if w.isupper()]:
         return None  # « seraphim MT. 6 Seraph] » : two manuscripts of an apparatus; Matthew in capitals only in a line of capitals
@@ -407,6 +421,8 @@ def _candidate(
         # « veritatis."^[3. Io 1, 14.] »: where notes are numbered and books go by their sigla, note 3 on the
         # Gospel or the third letter; the text does not say. (« ^[1. Ioan. 2.] » in an old margin is the letter.)
         return None
+    if token in _JOHN and (match.group("ord") or "").isdigit() and _entry_number(match, text):
+        return None  # entry 2 on the Gospel, or the second letter with its entry's number lost: the text does not say
     if match.group("ord") and match.group("prep") in ("in", "In") and re.search(r"\b(?:lib|l)\.\s*$", before):
         return None  # « Cyrillus lib. XI in Jo. cap. 20 »: book and chapter of his commentary
     # "Is. l. III" is Isaiah, book III: a bare « l. » is liber/lectio in these
@@ -448,6 +464,15 @@ def _candidate(
     if verse is not None and (
             "\n" in text[match.end("chap"):match.start("verse")]
             or match.group("verse") == "I" and re.match(r"\s+[a-z]", text[match.end("verse"):])):
+        verse = verse_end = None
+        end = match.end("chap")
+
+    # « Heb. VIII. IX. », « Iosue cap. III, IV », « Ephes. I. III. IV. V. »: after a Roman chapter a Roman numeral
+    # in the same case, with no « vers. », is the next chapter cited. A verse is in Arabic, labelled, or in the
+    # other case (« Rom. V, xii »).
+    if (verse is not None and not match.group("chap").isdigit() and not match.group("verse").isdigit()
+            and match.group("chap").isupper() == match.group("verse").isupper()
+            and not re.search(r"[a-z]", text[match.end("chap"):match.start("verse")])):
         verse = verse_end = None
         end = match.end("chap")
 
