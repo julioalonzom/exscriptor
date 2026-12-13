@@ -7,8 +7,10 @@ produced the draft; after you, the text is published unread. Make every
 block say exactly what the source says.
 
 Files, for each unit your task names: the source `assembled/<key>.md`
-(never edit it), the draft `translation-<lang>/<key>.md`, and the job's
-translation brief with its glossary (read it first).
+(translate-only: the section's Latin in the snapshot `live.json`; never edit
+it), the draft `translation-<lang>/<key>.md` (translate-only:
+`<section_id>.md`), and the job's translation brief with its glossary (read
+it first).
 
 ## Method
 
@@ -24,7 +26,7 @@ For every block, read the source closely first, then the draft. Fix:
   *sed*, *autem*) and the paragraph numerals;
 - notes (`^[…]`): same place, same content (citations as in the source),
   the block's final stop kept; `*italics*` on the corresponding words, never
-  emptied; the block count.
+  emptied.
 
 Do not restyle sound prose: a correct sentence stays. Each block stays one
 block: never add or remove a blank-line break.

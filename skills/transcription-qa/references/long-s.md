@@ -8,8 +8,7 @@ only, and both directions fail: also run
 python3 -m exscriptor.longs screen diplomatic --lexicon <lexicon without this work> --out tmp/fs-sites.tsv
 ```
 
-which also catches ſ written for f (one 1550 print shipped `ſiunt`,
-`inſuſionem`, `Reſutatio` after two QA rounds). Settle each site on the
+Settle each site on the
 cheapest rung that decides it:
 
 - **One reading is no Latin word** (`oov`: *Reſutatio*, *conſingunt*,
@@ -27,10 +26,8 @@ cheapest rung that decides it:
   left on ſ. Rung `scan`.
 
 A word the lexicon lacks may still be good Latin (*diſſerebam*, *referatis*,
-*adferamus*): read the sentence before changing it. Preflight's
-non-waivable `long-s-swap` gate lists every f/ſ non-word whose swap is a
-word, in either direction. A genuine form stays with a ledger row on its
-page; a waiver is refused:
+*adferamus*): read the sentence before changing it. A genuine form stays with a ledger row on its
+page:
 
 ```
 python3 -m exscriptor.ledger add <work>/ledger.jsonl --unit pg-123 --quoted diſſerebam \
@@ -39,8 +36,7 @@ python3 -m exscriptor.ledger add <work>/ledger.jsonl --unit pg-123 --quoted diſ
 ```
 
 A contextual f/ſ question is decided per page and occurrence: a decision for
-one word establishes no other occurrence, and preflight refuses broad
-ambiguous wildcards. Where a usable OCR witness is declared,
+one word establishes no other occurrence. Where a usable OCR witness is declared,
 `long-s-witness` flags further rare disagreements; settle them on the scan.
 With no OCR, or one that merges f and ſ, this screen is incomplete: review
 the scans independently and record that limitation.

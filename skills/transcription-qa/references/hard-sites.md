@@ -1,7 +1,7 @@
 # Hard sites: one pipeline, every route
 
 A hard site is a word whose reading the page file cannot settle by itself:
-- a form the `misreadings` gate lists (seen once, one letter from a common form);
+- a form the `misreadings` gate lists;
 - a disagreement with a second reader of the pages (a fine-tuned page
   reader, a benchmark's re-read, another transcription).
 
@@ -28,8 +28,7 @@ python3 -m exscriptor.shared crop $S/sites.jsonl --lines $S/lines.json --image '
 ```
 
 Use `misreading-sites` or `witness-sites` (one per run dir), then `ocr` and
-`crop`. Each site gets a line crop, a 3x zoom of the word, and its whole
-`page`.
+`crop`.
 
 ## The reader
 
@@ -52,12 +51,11 @@ Use `misreading-sites` or `witness-sites` (one per run dir), then `ocr` and
   8 of 11 spot-checked tie-breaks kept notes that the blind read
   contradicted.
 - **A paid vision batch**, only when the person paying has authorized it for
-  this job. The model is named on the command line; there is no default:
+  this job:
   ```
   python3 -m exscriptor.gemini_sites --sites $S/sites.jsonl --out $S/gemini --model <model> --thinking <supported-level> --poll-wait 5400
   ```
-  For Gemini 3.8 Flash, `low` is its lowest supported level; `off` and
-  `minimal` are not supported. A zero legacy thinking budget can still
+  A zero legacy thinking budget can still
   return billed thinking tokens. Check each run's usage metadata and
   unfinished responses.
   - **Do not batch multiple crops into one contact sheet or multi-image request
@@ -68,10 +66,6 @@ Use `misreading-sites` or `witness-sites` (one per run dir), then `ocr` and
     small `preflight misreadings` tail (~5–20 sites per book); route bulk
     dual-witness crop adjudication (hundreds of sites) to free in-harness
     vision subagents reading small labeled crop sheets (6–8 crops/sheet).
-  It writes `word`, `printed_line`, `found` and `confidence` per site.
-  - Re-running it sends only the sites without a reading.
-  - A site not found in its crop is resent once with its whole page.
-  - `--wide <id>` resends a named site with its page.
 
 Keep every run under `tmp/`, with the run's `jobs.json` beside its
 `readings.jsonl`. Preflight reconciles every such run.
@@ -79,40 +73,27 @@ Keep every run under `tmp/`, with the run's `jobs.json` beside its
 ## What a reading decides
 
 - **It differs from the page:** fix the page, on the reader's own line.
-  - A word printed twice on a page goes where the reader saw it. Preflight
-    anchors each reading by its `printed_line` and checks the word there.
   - The diplomatic page copies the print's marks (*cõſtantur*, not
     *conſtantur*). `expand` resolves them.
 - **It gives a printer's error:** correct it with the house style's
   editor's note (rule 4), never a waiver.
   - A form that is a word in no language (*iudiuiduum*, *teſtimomnio*) is a
     printer's error however faithfully it was read.
-  - A note whose reading is the print's own form says nothing, and preflight
-    refuses it.
 - **It gives a genuine form** you can name and parse: waive it with
-  `blind read: <the reader's form>`. Preflight holds the waiver only when two
-  distinct readers have recorded that form and no recorded read of the site
-  gives anything else; an OCR layer that agrees with the edition is not a
-  reader, nor is a `blind read:` line no recorded read backs (Soto p4-018). One weak reader on a specked crop reads the page's
-  error back: *diobus* for the print's *duobus*.
-- **It settles nothing.** Re-read it, or take the unsettled route: the
-  best reading, an editor's note, and a ledger row with `escalate: true`.
+  `blind read: <the reader's form>`.
+- **It settles nothing.** Re-read it, or take the unsettled route
+  (`SKILL.md`, "Adjudication").
   These readings settle nothing:
   - not found;
   - `low` confidence;
-  - read on a look-alike line (its `printed_line` falls elsewhere on the
-    page than the site; preflight says so; resend with `--wide`);
+  - read on a look-alike line;
   - a row you deleted.
 - **The reading of a word split at a line end:** half a word decides
   nothing. A reading joined with the hyphen (*ſpirita-lis*) is the whole word.
 
 **What counts as a recorded read.** `gemini_sites` records qualify when its
 jobs and readings are retained. Any other vision reader's reads go in
-`qa-reports/blind-readings.jsonl`, one row per site: `id`, `unit` (page),
-`edition` (the flagged form), `word` (the blind result), `found: true`,
-`reader`, `printed_line` containing the actual `word`, `confidence` (not
-low), a work-relative retained `crop`, its `crop_sha256`, the source
-`page_sha256`, and `prompt_sha256`. Keep the raw result, page and prompt
+`qa-reports/blind-readings.jsonl`. Keep the raw result, page and prompt
 too, so the record can be audited: hashes alone do not prove a blind
 visual read.
 
@@ -133,8 +114,3 @@ python3 -m exscriptor.shared waive-settled <work> --report <work>/manifests/<ste
 
 It lists the forms the readers read otherwise: those are misreads, fixed in
 the page file (`exscriptor.fix_words`), never waived.
-
-Preflight refuses each of these:
-- a site sent to the reader without a reading;
-- a found reading that is not in the batch at its own line, or named in a
-  note.

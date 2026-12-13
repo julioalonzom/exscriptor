@@ -10,9 +10,8 @@ source paragraph. Equal paragraph counts are necessary and never proof: an
 omitted block and a duplicate cancel each other, and a sustained one-block
 offset keeps every count equal while every pair after it is wrong.
 
-The mechanics live in `exscriptor.alignment`; this skill is the reading
-method. `python3 -m exscriptor.preflight` refuses a batch with a translation
-unless the alignment report covers its current text.
+The mechanics live in `exscriptor.alignment` (`--help`: `screen`, `show`,
+`dispose`, `check`, `rekey`); this skill is the reading method.
 
 ## Workflow
 
@@ -23,29 +22,9 @@ unless the alignment report covers its current text.
    that will be staged. A pair the batch only links (citations given their
    targets, no word changed) is the published pair and is not read again:
    with the live snapshot passed, `screen` and preflight leave it out.
-2. **Screen.**
+2. **Read every flagged pair**, with its neighbours, as `show` prints it.
 
-   ```bash
-   python3 -m exscriptor.alignment screen <work>/manifests/<stem>.json \
-       --target en --report <work>/alignment/<stem>.json [--source live.json]
-   ```
-
-   It flags, per section, ratio outliers (target/source length outside
-   0.5–2.0), the last pair of every section, and a seeded random sample of
-   internal pairs (`--rate`, at least one per section), and every pair
-   whose cited numerals disagree (`citation`: « q. 16 » or « Matth. XXV »
-   in one text and not in the other; `show` prints which). A section whose block
-   counts differ is an error: fix the structure first. The seed is stored in
-   the report, so the sample is reproducible. Done when `screen` reports no
-   count error.
-3. **Read every flagged pair**, with its neighbours:
-
-   ```bash
-   python3 -m exscriptor.alignment show <work>/manifests/<stem>.json --report <work>/alignment/<stem>.json [--section KEY …]
-   ```
-
-   On a long work, give each reader its own sections with `--section`
-   (repeatable; the report's keys, `<work>/<section>` in a two-work batch):
+   On a long work, give each reader its own sections with `--section`:
    a whole book's output overflows a reader's context. Each reader writes
    its own dispositions file, and the parent runs `dispose` on them one at a
    time: `dispose` rewrites the one report.
@@ -73,58 +52,30 @@ unless the alignment report covers its current text.
    Footnote numbers must correspond 1:1 in order, not just in count: a new
    numbered note in the source shifts every later number, and the
    translation is renumbered to match before staging.
-4. **Record a disposition** for each flagged pair in a file of your own,
-   `{"<key>": {"verdict": "aligned", "note": "..."}}`, the key exactly as
-   `show` prints it after `===` (`q12-a2#20@e88c2490c5`: section, block, and a
-   hash of the pair's text, so a reading of a pair edited since is refused),
-   or `"outlier-ok"` for a
-   legitimate ratio extreme (a heading, a long Greek quotation) with the
-   reason. Merge it with
-
-   ```bash
-   python3 -m exscriptor.alignment dispose <work>/manifests/<stem>.json \
-       --dispositions <your file>.json [--drop-stale]
-   ```
+3. **Record a disposition** for each flagged pair: `aligned`, or `outlier-ok`
+   for a legitimate ratio extreme (a heading, a long Greek quotation) with
+   the reason.
 
    The note names what you compared in THAT pair: its numeral, argument,
-   example or citation, the first and the last idea. `dispose` and `check`
-   refuse a note under six words or the same note on two pairs. Pass
-   `--drop-stale` to ignore keys whose pair text changed since `show` while
-   merging the valid readings immediately. Each disposition is your own
-   reading of the pair; one written by a program is not. A misaligned pair
-   is repaired (step 5), never disposed. A wording defect you notice on the
-   way (a typo, a garbled phrase) is fixed too, then re-screened. Done when
-   every flagged pair has a disposition.
-5. **Repair real defects**, then re-run `screen`. Unchanged pairs keep their
-   dispositions by `(index, pair_hash)` when block counts do not shift; only
-   the edited pairs drop and are read again.
+   example or citation, the first and the last idea. Each disposition is
+   your own reading of the pair; one written by a program is not. A wording
+   defect you notice on the way (a typo, a garbled phrase) is fixed, then
+   re-screened. Done when every flagged pair has a disposition.
+4. **Repair real defects**, then re-run `screen`.
    - **The target moves, the source stays.** Correct the target text and its
      paragraph boundaries. Only an explicitly authorized format-only repair
      moves a source paragraph break, with both wordings verbatim. A
      target-only rubric stays its own aligned block, with an editorial
      source-language equivalent where needed.
-   - **A `show` snapshot goes stale** on edited pairs: merge valid readings
-     with `dispose --drop-stale` before re-running `screen` and `show` so
-     only the changed pairs are read again.
    - **After a house pass** (the spelling map, stop spacing, `house
      quotes`) every key moves though no reading changed:
      `python3 -m exscriptor.alignment rekey OLD.json NEW.json --report <old report> --out carried.json`
-     proves per pair that only those rules changed it; then `screen` the new
-     manifest, `dispose --dispositions carried.json`, and read again only
-     the pairs it lists.
+     (`--help`).
 
    Done when `screen` flags nothing without a current disposition.
-6. If the source reading itself is uncertain, it is no longer an alignment
+5. If the source reading itself is uncertain, it is no longer an alignment
    question: take it to `transcription-qa`. Which target block translates
    clear Latin is decided from the texts alone.
-7. **Check**, then run preflight:
-
-   ```bash
-   python3 -m exscriptor.alignment check <work>/manifests/<stem>.json --report <work>/alignment/<stem>.json
-   ```
-
-   Done when it exits 0.
-
 ## Semantic translation spot-check
 
 Structural alignment checks paragraph mapping, not whether a fluent

@@ -30,8 +30,9 @@ Vetera Novis's page files, 2026-10-10):
 - **Left out of the body, and recorded in the trailing comment:** running heads, folios,
   signatures, catchwords. These are the only printed things the body omits. A library stamp or
   the scanner's edge is not print: it goes nowhere.
-- **When a job truly cannot afford a zone,** replace it with `⟪OMITTED: <what>⟫` at its place.
-  The page still works for the website, and a training set can exclude it automatically.
+- **When a job truly cannot afford a zone,** replace it with `⟪OMITTED: <what>⟫` at its place,
+  inside a dropped layer (preflight refuses the marker in published text). A training set can
+  exclude it automatically.
   Never omit silently, and never as a work-wide "house decision" (one work's stripped glosses).
 
 ## 2. Footnotes
@@ -40,7 +41,7 @@ Vetera Novis's page files, 2026-10-10):
   note's italics and bold.
 - **A note cut off at the page foot** ends with `⟦NOTE-CONTINUES⟧` before its closing bracket.
 - **Its continuation on the next page** is the page file's **last block**, opening
-  `⟦CONTINUED-NOTE⟧ `. The assembler fuses the two.
+  `⟦CONTINUED-NOTE⟧ `.
 - **Recognizing a continuation:** the first lines of the footnote area carry no note number and
   usually start lower-case or mid-word (`tionem licitam…`). They belong to the previous page's last
   note. Check that page: its last note must end `⟦NOTE-CONTINUES⟧`. Never drop these lines, and never
@@ -60,7 +61,7 @@ The page file preserves its printed origin and wording. At the first governing c
 **II.** Sed, ut haec assertio…^[⟦M⟧⟦R⟧ Dissolvitur obiectio contra assertionem.]
 ```
 
-`⟦R⟧` classifies a paragraph rubric; it is metadata, not printed text. It is an additive extension of `diplomatic-v1`. Assembly joins page continuations first, then moves the rubric to the beginning of its owning paragraph and renders it in italics followed by `.— `. This creates neither a separate paragraph nor a section. Do not move it by hand in the page file: its physical anchor remains evidence for the reader and training data.
+`⟦R⟧` classifies a paragraph rubric; it is metadata, not printed text. It is an additive extension of `diplomatic-v1`. Do not move it by hand in the page file: its physical anchor remains evidence for the reader and training data.
 
 - **Citations and local glosses** remain ordinary notes: `^[⟦M⟧ *Habetur in bibliotheca SS. Patrum tom. 4.*]`. Do not give them `⟦R⟧`.
 - **Classify by scope, not font or brevity.** An argument label such as *Confutatio* beside a later part of a long paragraph remains a local note unless it governs the whole paragraph. Read the whole paragraph, including page continuations. Never invent or rewrite a title.
@@ -68,8 +69,8 @@ The page file preserves its printed origin and wording. At the first governing c
 - **Exactly one note per printed marginal item**, in print order. Never merge or split items. Multiple whole-paragraph summaries retain their order when published as openers.
 - **Marginal section numerals** become `**N.**` at the beginning of the paragraph they number; they are not notes. If the print starts a distinct numbered division mid-line within a physical paragraph, keep its numeral inline at that division’s first governing clause. Neither invent a paragraph break nor move the numeral back to a different argument merely to put it at a paragraph opening.
 - **Record `margins: N`** in the trailing comment. Every marginal item, including a rubric, has one `⟦M⟧` tag. `⟦R⟧` does not change that count. QA and training preserve both classifications and the printed typography.
-- **An editorial note about a rubric** travels with it only when explicitly marked immediately after it: `^[⟦M⟧⟦R⟧ Summary.]^[⟦R-NOTE⟧ Editor's note: …]`. Preserve its exact wording. Ordinary adjacent editorial notes about the body keep their anchors and have no `⟦R-NOTE⟧`. Nested notes inside a rubric are refused; settle their exact attachment before rebuilding.
-- **Retroactive corrections:** classify existing marginalia from the complete paragraph and scan; fix the source page files and rebuild forward. Move the corresponding translated summary to the same paragraph opening, preserving its words. Preserve body wording and paragraph boundaries, and renew alignment and facsimile offsets after rebuilding.
+- **An editorial note about a rubric** travels with it only when explicitly marked immediately after it: `^[⟦M⟧⟦R⟧ Summary.]^[⟦R-NOTE⟧ Editor's note: …]`. Preserve its exact wording. Ordinary adjacent editorial notes about the body keep their anchors and have no `⟦R-NOTE⟧`.
+- **Retroactive corrections:** classify existing marginalia from the complete paragraph and scan; fix the source page files and rebuild forward. Move the corresponding translated summary to the same paragraph opening, preserving its words. Preserve body wording and paragraph boundaries.
 
 ## 4. What the print says, not what it should say
 
@@ -98,14 +99,13 @@ The page file preserves its printed origin and wording. At the first governing c
   ```
 
   A footnote cut at the page foot takes the note at the end of its `⟦CONTINUED-NOTE⟧` block (the
-  last piece, if it runs over several pages). An unclosed, doubled (`^[^[`) or nested note is refused
-  by the platform and by preflight.
+  last piece, if it runs over several pages).
   Adding or deleting any note renumbers every later note of the whole assembly (numbers are
   positional, per section order): do it before translation alignment, never after — late notes
   invalidate every downstream translation footnote number and every alignment disposition.
 - **An editor's note is the editor's own text, in its final form:** `expand` copies it verbatim.
   X is the print letter for letter; everything else (the explanation, a Latin quotation used as
-  evidence) is written as it will be published. Never number it: the assembler numbers every note.
+  evidence) is written as it will be published.
 - **Uncertain readings** are `⟦word?⟧`. Flag rather than guess.
 
 ## 5. Layout and type
@@ -134,7 +134,7 @@ The page file preserves its printed origin and wording. At the first governing c
   Never add a device the print does not have.
 - **Every span closes on the line it opens.** A span the print carries across a paragraph or page
   break is closed before the break and re-opened after it. So every line has an even number of
-  asterisks, a `*` note mark (`^[* …]`) aside. `exscriptor.assemble` refuses a page otherwise.
+  asterisks, a `*` note mark (`^[* …]`) aside.
 - **Glyphs the fount draws alike** (1 and l, 0 and O) are written as the sense needs: a digit in a
   number (`1. q. 23. a. 4.`, `1. dist. 41.`), a letter in a word or an abbreviation (`l. c.` for
   loco citato, `l. IV.` for libro IV). This is a reading, not a doubt.
@@ -164,9 +164,7 @@ A work whose page files follow this contract says so in `work.json`:
 - `scans`: the directory holding one `pg-NNN.jpg` per page file, named like it. Scan and page
   file are paired by that name (a symlink each is enough when the renders live elsewhere).
 
-There is no normalized mode: every reader's page files are diplomatic. The declaration is also what
-puts the work on the shared pipeline: `exscriptor.status` reads the pages from `dir` and requires
-the `expand` edition layer.
+There is no normalized mode: every reader's page files are diplomatic.
 
 ## Checklist for a work's TRANSCRIBE_INSTRUCTIONS.md
 

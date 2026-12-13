@@ -5,11 +5,6 @@ description: Transcribe page scans into diplomatic page files, then derive the n
 
 # Scan transcription
 
-The diplomatic page files (`<work>/diplomatic/pg-NNN.md`, one per printed
-page) are the work's source of truth. The edition, the assembled sections,
-the translation and the manifest are rebuilt from them, so a fix is an edit
-to a page file followed by a rebuild.
-
 This skill reads pages. `transcription-qa` checks them afterwards, run by a
 different agent.
 
@@ -26,19 +21,17 @@ and `TRANSCRIBE_INSTRUCTIONS.md` exist, and `work.json` names the reader.
    are named and the range joins the approved text seamlessly.
 2. **Renders.** `pdftoppm -jpeg -r 200` with zero-padded names, so
    `pg-010` sorts after `pg-009`. Split a two-page spread at its detected
-   gutter (it drifts between ~45% and ~55% of the width). ~1200×1650 px per
-   page is enough. Keep the renders: they are `page_files.scans` and, later,
-   the facsimile. Done when `ls pages/` lists exactly the range, checked
+   gutter (it drifts between ~45% and ~55% of the width). Keep the renders
+   (`reconnaissance` §1). Done when `ls pages/` lists exactly the range, checked
    before any run, above all a paid one.
 3. **Read.** Dispatch the reader (below) with the brief, one page per read
    request. Every reader writes each page file the moment the page is
    finished and skips a page file that already exists, so a dead batch is
    re-dispatched, not rebuilt; the brief states both halves of that rule.
-   Each subagent also writes `tmp/reads/<batch>.md`: the first and last ~8
-   words of each page, and its flags.
 
    **Check each wave before dispatching the next:**
-   - every page within a word-count band of its OCR layer (a short page
+   - every page within a word-count band of its OCR layer (`page_gate`
+     checks it only when `work.json` has `source_pdf`; a short page
      has lost text: re-render and re-read it);
    - no loops (an 8-gram repeated far above the page's own count);
    - the wave assembled into scratch:
@@ -48,17 +41,9 @@ and `TRANSCRIBE_INSTRUCTIONS.md` exist, and `work.json` names the reader.
          --range <first>-<last read> --structure <work>/structure.json --out-dir <work>/tmp/wave
      ```
 
-     It lists markup defects (unbalanced italics, a reference mark written
-     twice: `*[*1]`), seams (a paragraph cut at a page break) and note
-     continuations. Collation ignores markup, so these surface nowhere else
-     before preflight.
-
    A batch API run lands in `runs/read/`, not in the page files:
    `python3 -m exscriptor.page_gate check <work> --pages <first>-<last> --promote --lexicon <corpus lexicon>`
-   repairs what is mechanical (the print's line breaks and repeated
-   quotation marks, superscript ordinals and `2°.`, a word split mid-line
-   (`dum- taxat`) when the joined form is a known word, a bold drop cap, a space before a
-   stop, a `***title***` line), promotes each passing page, and lists the
+   promotes each passing page, and lists the
    refused ones with the reason. A refused page is fixed on its scan, in
    `runs/read/`, and the command run again.
 
@@ -78,25 +63,18 @@ and `TRANSCRIBE_INSTRUCTIONS.md` exist, and `work.json` names the reader.
 
    - `--table` when `work.json` `page_files.print` is `old` (the print has
      abbreviation marks).
-   - `--keep-uv` when `work.json` says `"uv": "as-printed"`: the print's u/v
-     already follows the house rule, as most 19th–20th-century prints do.
-     Otherwise the lexicon decides u/v per word, and an exception is a row
-     in `decisions.tsv`.
    - The lexicon: `python3 -m exscriptor.lexicon build '<texts>' --out
      <lexicon>.json` over adjudicated Latin, best the published corpus
      (`../reference/api.md`), always **without the work being read**, whose
      misreads would otherwise become vocabulary.
 
-   What the run cannot decide lands in `pending.tsv`, long-s doubts in
-   `long-s.tsv`. The editor pass answers both in `decisions.tsv`
-   (`transcription-qa`, "The editor pass"), and `expand` runs again. A
-   row's token matches case-sensitively: `Sacrif` needs its own row beside
-   `sacrif`. The order the run applies its rules in, and why:
+   The editor pass answers `pending.tsv` and `long-s.tsv` in `decisions.tsv`
+   (`transcription-qa`, "The editor pass"), and `expand` runs again.
+   The order the run applies its rules in, and why:
    `../reference/house-style.md`, "Normalization". Done when both files are
    empty; `python3 -m exscriptor.status <work>` refuses to go further
    before.
-5. **QA-1**: `transcription-qa`, by a different agent. Every fix to a page
-   file is followed by `expand` again.
+5. **QA-1**: `transcription-qa`, by a different agent.
 6. **Assemble** the edition with the shared assembler:
 
    ```bash
@@ -105,17 +83,15 @@ and `TRANSCRIBE_INSTRUCTIONS.md` exist, and `work.json` names the reader.
        [--drop-layer THOMAS] [--seam-duplets]
    ```
 
-   It joins seams, fuses continued notes, numbers notes continuously, splits
-   by the section tree, and refuses on any seam, note-continuation,
+   It refuses on any seam, note-continuation,
    structure or residue defect; the fix for each is in the page file, then
    `expand`. Done when it exits 0.
 
    From here on, one command rebuilds everything forward:
    `python3 -m exscriptor.build <work> [--screen "<platform screen command>"]`
-   runs expand (with the options `edition/EXPAND.json` recorded), assemble,
-   the manifest, the facsimile (aligned the first time, fixed after),
-   preflight and the screen. It stops at the first failure and names the
-   fix; after any fix to a page file, run it again.
+   (it takes the dropped layers from `work.json` `drop_layers`, and passes
+   neither `--seam-duplets` nor `--keep`); after any fix to a page file, run
+   it again.
 7. Hand over to `translation`, or to `corpus-import` for a Latin-only batch.
 
 ## The reader
@@ -141,7 +117,7 @@ stall is fixed with fewer agents, backoff and skip-if-exists.
   route for this job after reconnaissance quoted pages × price
   (`../README.md`, "Money"). A key in the environment is not
   authorization, and neither is a funded balance or the size of the run.
-  `exscriptor.gemini_batch_run` submits only with an explicit `--model`. If credits run out mid-run, stop and report.
+  If credits run out mid-run, stop and report.
 ### One read per page; the OCR layer is not a witness by default
 
 Measured, not assumed (the end-to-end benchmark of 2026-11-23: five
@@ -178,10 +154,8 @@ page does get a second reader, the two must be independent (different
 vendors or architectures): two readers of one family, or a run guided by
 its own earlier draft, share their errors.
 
-Before dispatching a vision reader, run `pdffonts`. Real font names (not a
-single synthetic `GlyphLessFont`) mean italics and bold are exact data in
-the PDF: read them from PyMuPDF span fonts. A layer can be exact on
-typography and corrupt on the words.
+Before dispatching a vision reader, run `pdffonts` (`reconnaissance` §1).
+A layer can be exact on typography and corrupt on the words.
 
 ## Why witnesses, and why two layers
 
@@ -217,7 +191,7 @@ else's text under this author's name, and no spelling screen flags it.
 Exclude **structurally**: find the edition's layout invariant (for
 instance, everything above the anchor heading is the commented text),
 transcribe that zone inside a layer (`diplomatic-transcription` §1), and
-let `assemble --drop-layer` drop it and report what it removed. A marker
+let `assemble --drop-layer` drop it. A marker
 the reader emits is no evidence: one page emitted the omission marker and
 then transcribed the excluded text anyway. A leading span one reading has
 and the other lacks is the signature. The edition's own words inside a
