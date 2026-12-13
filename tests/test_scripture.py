@@ -319,6 +319,15 @@ def test_a_fathers_exposition_is_cited_by_its_own_paragraph():
     assert find("(Theophylact., Enarr. in Luc. ii, 8)") == [("lucas:2:8", "in Luc. ii, 8")]
 
 
+def test_a_link_around_a_printed_bracket_is_already_a_link():
+    idx = {**index(), "epistula-i-ad-corinthios": {1: 31}}
+    text = "I am of Cephas’ [1 Cor 1:12], the Churches (1 Cor 1:12)"
+    linked = C.link(text, idx)[0]
+    assert linked.startswith("I am of Cephas’ [[[1 Cor 1:12]|epistula-i-ad-corinthios:1:12]], the")
+    assert C.link(linked, idx)[0] == linked  # linking again changes nothing
+    assert C.link_count(linked) == 2
+
+
 def test_io_is_john_and_its_numeral_the_epistle():
     [gospel] = find("Io. VI. 44")
     [epistle] = find("1. Io. IV. 8")

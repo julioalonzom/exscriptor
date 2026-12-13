@@ -564,8 +564,10 @@ def _drop_overlaps(candidates: list[Candidate]) -> list[Candidate]:
     return out
 
 
-_ALREADY = re.compile(r"\[\[[^\]]*\]\]|\{\{[^}]*\}\}|`[^`]*`")
-_LINK = re.compile(r"\[\[[^\]]*\]\]")
+# A link, with the printed bracket `link` keeps in its display: « [[[1 Cor 1:12]|epistula-i-ad-corinthios:1:12]] ».
+_A_LINK = r"\[\[(?:\[[^\[\]]*\])?[^\]]*\]\]"
+_ALREADY = re.compile(_A_LINK + r"|\{\{[^}]*\}\}|`[^`]*`")
+_LINK = re.compile(_A_LINK)
 _MILESTONE = re.compile(r"\{\{[^}]*\}\}")
 
 
