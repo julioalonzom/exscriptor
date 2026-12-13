@@ -360,8 +360,13 @@ _ANOTHER_WORK = (
     ({"rom"}, re.compile(r"\b(?:Synod\w*|Concil\w*|Conc)\.?[\s*]*$")),  # « Concil. Rom. V, can. XII »: a council held at Rome
     ({"marc"}, re.compile(r"(?i)\b(?:adv|advers\w*|contra|contr|cont|c)\.?[\s*]*$")),  # Tertullian against Marcion
     ({"ap", "apoc"}, re.compile(r"\bAct\.?\s*$")),  # « Act Ap 16, 31 »: the Acts of the Apostles
+    ({"gen"}, re.compile(r"(?i)\b(?:contra|contr|cont|con|c)\.?[\s*]*$")),  # « S. Th. 4. con. Gen. c. 7 »: Contra Gentiles
     (_JOHN, re.compile(r"\bepist\w*\.?[\s*]*$")),  # « in priori epist. Joann. cap. V »: a letter of his, not the Gospel
 )
+# « Concilium Chalcedonense Act. 11 », « in Sexta Synodo^[Act. IV » : a council's session (actio), wherever the
+# council is named in the words before; the council of the Apostles is in the book (« Concilium Hierosolymitanum, Act. XV »).
+_COUNCIL = re.compile(r"(?i)\b(?:synod|concil|conc\.|council)")
+_OF_THE_APOSTLES = re.compile(r"(?i)apostol|[hi]ierosol|jerusal|\bluc")
 # A work in numbered pieces on a book: the number after the book is the piece's.
 _NUMBERED_PIECE = re.compile(r"\b(?:serm|hom|homil|tract|orat|enarr|quaest)\w*\.?[\s*]*(?:super[\s*]+)?$")
 
@@ -429,8 +434,14 @@ def _candidate(
         return None
     if token in _JOHN and (match.group("ord") or "").isdigit() and _entry_number(match, text):
         return None  # entry 2 on the Gospel, or the second letter with its entry's number lost: the text does not say
-    if match.group("ord") and match.group("prep") in ("in", "In") and re.search(r"\b(?:lib|l)\.\s*$", before):
-        return None  # « Cyrillus lib. XI in Jo. cap. 20 »: book and chapter of his commentary
+    if match.group("prep") in ("in", "In") and (
+            match.group("ord") and re.search(r"(?i)\b(?:lib|l)\.\s*$", before)
+            or re.search(r"(?i)\b(?:lib|l)\.\s*(?:\d+|[IVXLC]+)\.?\s*$", before)):
+        return None  # « Cyrillus lib. XI in Jo. cap. 20 », « lib. 6. in Ioan. cap. 14 »: book and chapter of his commentary
+    wide = text[max(0, start - 90):start]
+    if (token == "act" and _COUNCIL.search(wide) and not _OF_THE_APOSTLES.search(wide)
+            and not (match.group("chap").isdigit() and (match.group("verse") or "").isdigit())):
+        return None
     # "Is. l. III" is Isaiah, book III: a bare « l. » is liber/lectio in these
     # prints, not the numeral 50. (The same guard as « c. » for caput.)
     if match.group("chap").lower() == "l" and text[match.end("chap"):match.end("chap") + 1] == ".":
@@ -470,6 +481,13 @@ def _candidate(
     if verse is not None and (
             "\n" in text[match.end("chap"):match.start("verse")]
             or match.group("verse") == "I" and re.match(r"\s+[a-z]", text[match.end("verse"):])):
+        verse = verse_end = None
+        end = match.end("chap")
+
+    # « August. in Ps. 134. n. 4 », "Hilary on Ps. II, n. 2": the number of a paragraph of his commentary on the
+    # psalm, not a verse. (« Io. cap. 6. n. 45 », with no « in », is the verse.)
+    if (verse is not None and re.search(r"\bn\w*\.?\s*$", text[match.end("chap"):match.start("verse")])
+            and (match.group("prep") in ("in", "In") or re.search(r"(?i)\bon\s+$", before))):
         verse = verse_end = None
         end = match.end("chap")
 

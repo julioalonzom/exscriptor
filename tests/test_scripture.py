@@ -275,6 +275,24 @@ def test_latin_words_that_look_like_a_citation():
     assert find("locus satis tractatus ad Rom. 5") == [("epistula-ad-romanos:caput.5", "ad Rom. 5")]
 
 
+def test_a_fathers_commentary_and_a_councils_session():
+    idx = {**index(), "psalmi": {9: 21, 134: 21}, "ioannes": {6: 72, 14: 31}, "actus-apostolorum": {4: 37, 11: 30, 15: 41},
+           "genesis": {7: 24}}
+    find = lambda text: [(c.target, text[c.start:c.end]) for c in C.find(text, idx)]
+    # the paragraph of a commentary on the psalm is not a verse of it
+    assert find("quod ille solus est » Aug. in Ps. 134. n. 4.") == [("psalmi:caput.134", "in Ps. 134")]
+    assert find("go into error,” August. on Ps. 9, n. 12; “through") == [("psalmi:caput.9", "Ps. 9")]
+    assert find("^[Calv. super Euang. Io. cap. 6. n. 45.]") == [("ioannes:6:45", "Io. cap. 6. n. 45")]
+    assert find("S. Cyrillus Alexandrinus lib. 6. in Ioan. cap. 14. Hic") == []
+    assert find("ut docet expresse S. Th. 4. con. Gen. c. 7. n. 16.") == []
+    # a council's session
+    assert find("Similiter Concilium Chalcedonense Act. 11. post medium") == []
+    assert find("Et ideo in Sexta Synodo^[Act. IV, *Epist. Agathon. PP.*]") == []
+    assert find("cum fieret Concilium Hierosolymitanum, Act. XV, adhuc") == [("actus-apostolorum:caput.15", "Act. XV")]
+    assert find("definit in concilio apostolico (Act 15, 7), ipse") == [("actus-apostolorum:15:7", "Act 15, 7")]
+    assert find("before the council itself,^[578. Act 4, 10; 5, 30.]") == [("actus-apostolorum:4:10", "Act 4, 10")]
+
+
 def test_io_is_john_and_its_numeral_the_epistle():
     [gospel] = find("Io. VI. 44")
     [epistle] = find("1. Io. IV. 8")
