@@ -18,7 +18,9 @@ thinking tokens; do not treat it as disabled thinking for this model.
 A page is written only when the model finished it (finishReason STOP). A page
 cut by the token cap or withheld (RECITATION, SAFETY) goes to `<out>/rejected/`
 with its reason, and the next run submits it again: resubmission follows the
-page files, not the job list.
+page files, not the job list. A page that finished no request twice (two
+non-STOP rows in `<out>/usage.jsonl`, no STOP) is left out: the provider's
+refusal does not change with a third request, and another reader reads it.
 
 Usage (the transcription prompt text is supplied by the caller):
   python3 -m exscriptor.gemini_batch_run \
@@ -164,10 +166,15 @@ def submit(out: Path, images: Path, pages: list[int], chunk: int,
            *, model: str):
     make_config(resolution, thinking, model=model)  # refuse unsupported settings before a paid request
     jobs = json.loads(jobs_path.read_text()) if jobs_path.is_file() else []
-    # A page goes out unless its page file exists or a batch holding it is still running:
-    # a page rejected at harvest (cut, blocked) has no file, so a re-run resubmits it.
+    # A page goes out unless its page file exists, a batch holding it is still running, or two
+    # requests already ended without STOP: a page rejected at harvest (cut, blocked) has no file,
+    # so a re-run resubmits it once, and then another reader takes it.
+    from exscriptor.page_gate import unfinished  # page_gate imports this module lazily too
     in_flight = {n for j in jobs if j.get("state") not in TERMINAL for n in j["pages"]}
-    todo = [n for n in pages if n not in in_flight and not (out / f"pg-{n:03d}.md").exists()]
+    given_up = {n for n, fin in unfinished(out).items() if len(fin) >= 2}
+    todo = [n for n in pages if n not in in_flight and n not in given_up and not (out / f"pg-{n:03d}.md").exists()]
+    if held := [n for n in pages if n in given_up and n not in in_flight and not (out / f"pg-{n:03d}.md").exists()]:
+        print(f"not submitted again, another reader reads them from the scan: {', '.join(f'pg-{n:03d}' for n in held)}")
     if small := too_small(images, todo):
         raise SystemExit(f"REFUSED: {len(small)} page images are thumbnails, smaller than {MIN_SIDE}px on a side "
                          f"({', '.join(small[:10])}): a model invents text it cannot see. Fetch the full-size "

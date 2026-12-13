@@ -233,3 +233,46 @@ def test_check_refuses_html_tags():
     assert any("HTML" in p for p in g.check(PAGE.replace("nunc", '<span style="font-variant: small-caps">nunc</span>')))
     assert any("HTML" in p for p in g.check(PAGE.replace("nunc", "N<small>UNC</small>")))
     assert not any("HTML" in p for p in g.check(PAGE.replace("nunc", "x < y et y > z")))
+
+
+def _withheld_run(tmp_path, attempts):
+    """A read run where page 1 came back RECITATION `attempts` times and has no reading."""
+    (tmp_path / "work.json").write_text(json.dumps({"page_files": {"scans": "pages"}}))
+    (tmp_path / "pages").mkdir()
+    (tmp_path / "pages" / "pg-001.jpg").write_bytes(b"jpeg")
+    run = tmp_path / "runs" / "read"
+    run.mkdir(parents=True)
+    (run / "usage.jsonl").write_text((json.dumps({"page": 1, "finish": "RECITATION"}) + "\n") * attempts)
+    prompt = tmp_path / "prompt.txt"
+    prompt.write_text("read")
+    return run, prompt
+
+
+def test_check_says_why_a_withheld_page_has_no_reading_and_what_is_next(tmp_path):
+    run, _ = _withheld_run(tmp_path, 1)
+    r = CliRunner().invoke(g.app, ["check", str(tmp_path), "--pages", "1"])
+    assert r.exit_code == 1
+    assert "RECITATION" in r.output and "reread" in r.output
+    (run / "usage.jsonl").write_text((json.dumps({"page": 1, "finish": "RECITATION"}) + "\n") * 2)
+    r = CliRunner().invoke(g.app, ["check", str(tmp_path), "--pages", "1"])
+    assert "another reader" in r.output and "reread" not in r.output
+
+
+def test_reread_tries_a_withheld_page_once_more(tmp_path, monkeypatch):
+    from exscriptor import gemini_batch_run
+    run, prompt = _withheld_run(tmp_path, 1)
+    CliRunner().invoke(g.app, ["check", str(tmp_path), "--pages", "1"])
+    monkeypatch.setattr(gemini_batch_run, "call", lambda *a, **k: {
+        "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": "lectio"}]}}], "usageMetadata": {}})
+    g.reread(tmp_path, prompt, "models/m")
+    assert (run / "pg-001.md").read_text() == "lectio\n"
+
+
+def test_reread_escalates_a_page_withheld_twice_without_a_paid_call(tmp_path, monkeypatch):
+    import pytest
+    from exscriptor import gemini_batch_run
+    run, prompt = _withheld_run(tmp_path, 2)
+    CliRunner().invoke(g.app, ["check", str(tmp_path), "--pages", "1"])
+    monkeypatch.setattr(gemini_batch_run, "call", lambda *a, **k: pytest.fail("a third request is grinding"))
+    g.reread(tmp_path, prompt, "models/m")
+    assert list(json.loads((run / "escalate.json").read_text())) == ["1"]

@@ -257,3 +257,16 @@ def test_a_locator_printed_twice_on_the_leaf_is_never_the_one_sampled(tmp_path):
         (wd / "edition" / "pg-001.md").write_text(words + f" alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu{seed}.\n")
         loc = sc.sample(wd, count=1, words_per_sample=8)["tasks"][0]["locator"]
         assert loc != "potest dici", loc
+
+
+def test_a_page_the_run_reader_never_finished_is_always_sampled(tmp_path):
+    """Its page file came from another reader: the sample reads it whatever the draw."""
+    wd = _make_work(tmp_path, n_pages=12)
+    run = wd / "runs" / "read"
+    run.mkdir(parents=True)
+    run.joinpath("usage.jsonl").write_text(
+        json.dumps({"page": 5, "finish": "RECITATION"}) + "\n" + json.dumps({"page": 6, "finish": "RECITATION"})
+        + "\n" + json.dumps({"page": 6, "finish": "STOP"}) + "\n")
+    m = sc.sample(wd, count=1, words_per_sample=14)
+    other = [t["page"] for t in m["tasks"] if t["kind"] == "other-reader"]
+    assert other and set(other) == {"pg-005.md"}

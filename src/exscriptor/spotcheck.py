@@ -265,6 +265,18 @@ def sample(
         hi = max(lo + 1, int((i + 1) * step))
         chosen.append(rng.choice(eligible[lo:hi]))
 
+    # A page some run's batch reader never finished has a page file written by another reader:
+    # it is always sampled, whatever the draw.
+    # ponytail: three passages are about a tenth of a page, enough to catch a bad reader, not a
+    # single slip; the upgrade is a full second reading collated with exscriptor.collate.
+    from exscriptor.page_gate import unfinished
+    never_finished = unfinished(*sorted((work_dir / "runs").glob("*")))
+    for fp, words in eligible:
+        m = re.search(r"(\d+)$", fp.stem)
+        if m and int(m[1]) in never_finished:
+            chosen += [(fp, words)] * 3
+    n_stratified = n_samples
+
     # Reserve up to 25% of slots for optical-trap passages when present
     max_traps = max(1, n_samples // 4)
     trap_slots = 0
@@ -272,7 +284,8 @@ def sample(
     blind_tasks: list[dict] = []
     for idx, (fp, words) in enumerate(chosen, 1):
         tid = f"sc-{idx:03d}"
-        trap_hit = _find_optical_trap(words, words_per_sample, rng) if trap_slots < max_traps else None
+        other = idx > n_stratified
+        trap_hit = _find_optical_trap(words, words_per_sample, rng) if trap_slots < max_traps and not other else None
         if trap_hit is not None:
             start, trap_word = trap_hit
             kind = "optical-trap"
@@ -281,7 +294,7 @@ def sample(
             max_start = max(0, len(words) - (LOCATOR_WORDS + words_per_sample))
             start = rng.randint(0, max_start)
             trap_word = None
-            kind = "random"
+            kind = "other-reader" if other else "random"
         start = _unique_start(words, start, words_per_sample)
         locator, expected = _extract_passage(words, start, words_per_sample)
         band = _band_for_position(start, len(words))

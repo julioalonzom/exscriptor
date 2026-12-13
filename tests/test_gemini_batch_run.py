@@ -249,3 +249,15 @@ def test_a_thumbnail_is_refused_before_any_request(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="pg-002 is 94x159"):
         g.submit(tmp_path / "out", tmp_path, [1, 2], 15, tmp_path / "jobs.json", "p", model="models/m")
     assert g.too_small(tmp_path, [1]) == []
+
+
+def test_a_page_the_reader_did_not_finish_twice_is_not_submitted_a_third_time(tmp_path, monkeypatch, capsys):
+    """Do not grind: a refusal is the provider's, and a third request buys nothing."""
+    import pytest
+    from exscriptor import gemini_batch_run as g
+    (tmp_path / "pg-002.jpg").write_bytes(b"\xff\xd8\xffjpeg")
+    out = tmp_path / "out"; out.mkdir()
+    (out / "usage.jsonl").write_text((json.dumps({"page": 2, "finish": "RECITATION"}) + "\n") * 2)
+    monkeypatch.setattr(g, "call", lambda *a, **k: pytest.fail("submitted a page withheld twice"))
+    g.submit(out, tmp_path, [2], 15, tmp_path / "jobs.json", "p", model="models/m")
+    assert "pg-002" in capsys.readouterr().out

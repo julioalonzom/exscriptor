@@ -46,6 +46,8 @@ and `TRANSCRIBE_INSTRUCTIONS.md` exist, and `work.json` names the reader.
    promotes each passing page, and lists the
    refused ones with the reason. A refused page is fixed on its scan, in
    `runs/read/`, and the command run again.
+   A page the gate reports as withheld twice is read from its scan by a different
+   reader than the agent running the job, and the spot-check samples it.
 
    A slip one reader makes twice goes into the brief for the next wave.
    Done when every page of the range has a page file and the scratch
