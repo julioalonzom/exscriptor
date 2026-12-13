@@ -470,14 +470,15 @@ def _candidate(
         return settled, chapter_only
 
     settled, chapter_only = places(books)
-    # « 3. Io 21, 15-17 », « probat 1. ex Ioan. v. v. 43 »: a numeral that counts the arguments, not the letters of
-    # John. It is the book's only where that book has the place; where it has not and the Gospel has, it is the
-    # Gospel. (« 1. in », « 1. ex » never number a book: « In 1 ad Cor. » does.)
+    # « Church.  3. Io 21, 15-17 », « probat 1. ex Ioan. v. v. 43 »: a numeral that counts the arguments, not the
+    # letters of John. « 1. in », « 1. ex » never number a book (« In 1 ad Cor. » does). Otherwise the numeral is the
+    # book's, unless it opens a sentence, that book has no such place and the Gospel has the very verse. A chapter
+    # alone settles nothing: « 2. Io. 9 » is the ninth verse of the second letter, not the Gospel's ninth chapter.
     if ordinal and books[0].ordinal:
         plain = places(_LOOKUP.get((0, token), []))
         if (match.group("prep") or "").lower() in ("in", "ex"):
             settled, chapter_only = plain
-        elif not settled and (plain[0] or not chapter_only):
+        elif not settled and not chapter_only and plain[0] and re.search(r"(?:^|[.:;—\n])\s*$", text[:match.start()]):
             settled, chapter_only = plain
     # A verse the Vulgate does not hold there leaves the chapter; an address
     # two books can carry is no link at all.
