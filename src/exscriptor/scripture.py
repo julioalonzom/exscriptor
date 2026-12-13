@@ -338,6 +338,9 @@ _ENTRY_NUMBER = re.compile(r"(?:^|[\s\]])(?:\d{1,3}|[⁰¹²³⁴⁵⁶⁷⁸⁹
 _RANGE_OR_COLON = re.compile(r"\s*(?:[-–]\s*\d|:)")
 
 
+_SUMMARY_ENTRY = re.compile(r"[A-Za-zÀ-ÿ]{3}[.?]\*?[ \t]+Num\.\s*\d+\.?\*?[ \t]*(?:$|\*)", re.M)
+
+
 def _counts_paragraphs(match: re.Match[str], text: str) -> bool:
     """Whether this « Num. » is a number and not the book.
 
@@ -361,11 +364,20 @@ def _counts_paragraphs(match: re.Match[str], text: str) -> bool:
     if _ENTRY_NUMBER.search(before):
         return True
     heads = start == 0 or before.endswith(("\n", "*", ". "))
+    # A question's summary points to its paragraphs: « *Refutatio Ludovici Molina.* Num. 1. » closing each entry.
+    # ponytail: three such entries make a summary; a text that closes three paragraphs on the book loses those links
+    if (re.search(r"[A-Za-zÀ-ÿ]{3}[.?]\*?[ \t]+$", before) and re.match(r"\.?\*?[ \t]*(?:\n|$|\*)", text[match.end("chap"):])
+            and len(_SUMMARY_ENTRY.findall(text)) >= 3):
+        return True
+    if (start == 0 or before.endswith("\n")) and re.match(r"\.\s+[A-Z]", text[match.end("chap"):]):
+        return True  # « Num. 1. Quia Prooemium… »: a paragraph opens on its own number
     return heads and bool(_RANGE_OR_COLON.match(text, match.end("chap")))
 
 
 # An abbreviation a book shares with another work, known by the word before it.
 _JOHN = {"jo", "jn", "joan", "ioan", "joann", "ioann", "ioannis", "joannis", "ioannes", "john", "joh", "io"}
+# The office of a man who bears a book's name and a number: « Pope John IV », « the deacon John. I pray… »
+_OFFICE = re.compile(r"(?i)\b(?:pope|papa[em]?|antipope|king|emperor|patriarch|bishop|abbot|deacon|under)\s+$")
 _ANOTHER_WORK = (
     ({"act"}, re.compile(r"\b(?:Synod\w*|Concil\w*|Conc)\.?[\s*]*$")),  # « in VII. Synodo Act. 6 »: a council's session
     ({"rom"}, re.compile(r"\b(?:Synod\w*|Concil\w*|Conc)\.?[\s*]*$")),  # « Concil. Rom. V, can. XII »: a council held at Rome
@@ -428,14 +440,23 @@ def _candidate(
     before = text[max(0, start - 40):start]
     if any(token in tokens and governor.search(before) for tokens, governor in _ANOTHER_WORK):
         return None
+    if not match.group("verse") and not match.group("ord") and (_OFFICE.search(before) or re.search(
+            rf"(?i)\b(?:pope|papa[em]?)\s+{re.escape(match.group('book'))}\.?\s+{re.escape(match.group('chap'))}(?![\w])", text)):
+        return None  # « Pope John IV. », « papa Ioan. 2. in extravaganti », and « John IV. » wherever the text names that pope
+    if not match.group("verse") and re.match(r"[,.]?\s*lect(?:ure|\.)", text[match.end():]):
+        return None  # « Sanctus Thomas I Cor. xi, lect. 3 », « In 1 Cor c. 13 lect. 4 »: his lecture on the chapter
     if token == "eccles" and re.search(r"\b(?:unit|[Hh]ist)\w*\.?[\s*]*$", before):
         return None  # « Aug. de unit. Eccles. c. 19 », « Eusebius lib. III hist. Eccles. cap. 21 »: of the Church
     if _ON_THE_BOOK.search(before) and books[0].key != "psalmi":
         return None  # the chapter after the book is that work's own
     if match.group("chap").islower() and (
             match.group("book") == "Ex" and text[match.end("book"):match.end("book") + 1] != "."
-            or match.group("chap") == "v" and re.match(r"\.\s*g\.", text[match.end("chap"):])):
-        return None  # « Ex vi primi miraculi » (by force of), « iudex Ecclesiasticus v. g. dimittit » (verbi gratia)
+            or match.group("chap") == "v" and re.match(r"\.\s*g\.", text[match.end("chap"):])
+            or match.group("chap") == "v" and not match.group("verse")
+            and re.match(r"\.\s+[A-Z][a-zà-ÿ]+,\s*\*", text[match.end("chap"):])):
+        # « Ex vi primi miraculi » (by force of), « iudex Ecclesiasticus v. g. dimittit » (verbi gratia),
+        # « Cf. Joh. v. Müller, *Allg. Gesch.* » (von: an author and his book)
+        return None
     # « locus satis tractatus ad Rom. 9 » is the passage treated: a piece is ON a book (« tract. in Ioan. »)
     if ((piece := _NUMBERED_PIECE.search(before)) and (match.group("prep") in ("in", "In") or "super" in piece.group(0))
             and books[0].key != "psalmi"):
@@ -455,7 +476,8 @@ def _candidate(
         return None  # entry 2 on the Gospel, or the second letter with its entry's number lost: the text does not say
     if match.group("prep") in ("in", "In") and (
             match.group("ord") and re.search(r"(?i)\b(?:lib|l)\.\s*$", before)
-            or re.search(r"(?i)\b(?:lib|l)\.\s*(?:\d+|[IVXLC]+)\.?\s*$", before)):
+            or re.search(r"(?i)\b(?:lib|l)\.\s*(?:\d+|[IVXLC]+)\.?\s*$", before)
+            ) or not match.group("prep") and re.search(r"(?i)\b(?:lib|l)\.\s*(?:\d+|[IVXLC]+)\.?\s+in\s+$", before):
         return None  # « Cyrillus lib. XI in Jo. cap. 20 », « lib. 6. in Ioan. cap. 14 »: book and chapter of his commentary
     if match.group("prep") in ("in", "In") and match.group("verse") and re.match(r"\.?\s*c\.\s*\d", text[match.end():]):
         return None  # « Cyrill. Alex. in Io. IX. 1. c. 10 »: his commentary by its own book and chapter, no verse of John
@@ -553,6 +575,19 @@ def _candidate(
             and (after := re.match(r"\.?\s*(?:ad\s+)?([A-Z][A-Za-z]{1,14})(?:\.\s*|\s+)(?:c(?:ap)?\.\s*|ch(?:ap(?:ter)?)?\.?\s*)?(?:\d+|[IVXLCivxlc]+)(?![\w])",
                                 text[match.end():]))
             and any(b.ordinal for b in _LOOKUP.get((verse, after[1].lower()), []))):
+        verse = None
+        end = match.end("chap")
+
+    # « Levit. 4, 5 et 6 », "John 14, 15, and 16": three numbers running on are chapters, and the link is the first
+    # (« Cantic. VI, 7 et 8 » is a chapter and two verses: the print changes numerals for the verse)
+    # « Levitici 15. 18. 20. et Ezech. 18 », « Genesis 18. 19. 28. 32. »: numbers set off by stops alone are chapters
+    # or verses (« 1 Petr. 1. 18. 19. »), and the chapter is the link that is true of both
+    if (verse is not None and verse_end is None and match.group("chap").isdigit() and match.group("verse").isdigit()
+            and (verse == chapter + 1
+                 and (more := re.match(r"\.?,?\s*(?:et|and|y|&)\s+(\d+)(?![\w])", text[match.end():]))
+                 and int(more[1]) == verse + 1
+                 or re.fullmatch(r"\.\s*", text[match.end("chap"):match.start("verse")])
+                 and re.match(r"\.\s*\d+\.(?!\s*\d+\s*[,:])", text[match.end():]))):
         verse = None
         end = match.end("chap")
 

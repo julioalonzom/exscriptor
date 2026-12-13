@@ -144,7 +144,7 @@ _TITLE = r"(?:S(?:umm?a|um)?\.?\s*[Tt]h(?:eol(?:og(?:iae|iæ|ica))?)?\.?|ST|S\.\
 # « q. », « qu. », « quaest. », « quaestione »: never the « qu » of « qui »
 _Q = r"[Qq](?:u(?:a?e|æ)st(?:ion(?:e|is|em))?\.?|uestion|u\.|\.)"
 # « aa. 1 and 2 », "arts. 1 and 2": the first article, as « a. 1 et 2 »
-_A = r"(?:[Aa][ar]?\.|[Aa]rts\.|[Aa]rt(?:ic(?:ul(?:o|us|um|i)|les?)?)?\.?)"
+_A = r"(?:[Aa][ar]?\.|[Aa]rts\.|[Aa]rt(?:i(?:c(?:ul(?:o|us|um|i)|les?)?)?)?\.?)"  # « arti. 8 »: not article I
 _REF = rf"{_Q}\s*(?P<q>{_NUM})(?P<qo>[º°ª]?)(?![\w])(?:[.,]?\s*{_A}\s*(?P<a>{_NUM})(?P<ao>[º°ª]?)(?![\w]))?"
 
 
@@ -322,6 +322,12 @@ def _titled(title: Title, matches: list[re.Match[str]], text: str, context: str,
         if (title.books and "bo" in match.re.groupindex and match["c"]
                 and not re.search(_CAP, text[match.end("bo"):match.start("c")])
                 and re.match(rf"[,.]?\s*(?:{_CAP})\s*[\dIVXLC]", text[match.end():])):
+            continue
+        # « Augustinus VIII *De civitate Dei* 7 cap. »: the book stands before the title, so the numeral after it
+        # is the chapter, not book 7: nothing here is settled
+        if (title.books and "bo" in match.re.groupindex and not match["c"]
+                and re.search(rf"(?<![\w]){_N}[.º°]?\s*$", text[max(0, match.start() - 12):match.start()])
+                and re.match(rf"\s*{_CAP}", text[match.end():])):
             continue
         governed = _governed(context, match.start(), author, title.rivals)
         if governed is None and title.named:

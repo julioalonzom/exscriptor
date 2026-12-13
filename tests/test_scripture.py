@@ -485,3 +485,54 @@ def test_the_next_books_numeral_before_an_english_chapter_or_a_print_s_spelling(
         ("epistula-ad-hebraeos:caput.11", "Hebr. 11"), ("machabaeorum-i:caput.5", "1. Macab cap. 5")]
     assert whole("thus from Hebrews 11, 1 Maccabees ch. 5, and 2 Maccabees ch. 6; otherwise") == [
         ("epistula-ad-hebraeos:caput.11", "Hebrews 11")]
+
+
+def test_three_numbers_running_on_are_chapters():
+    """Cano: « (Levit. 4, 5 et 6) », "(John 14, 15, and 16)": chapters, linked as Leviticus 4:5 and John 14:15."""
+    assert whole("et dimittetur (Levit. 4, 5 et 6). At vero") == [("leviticus:caput.4", "Levit. 4")]
+    assert whole("had said to her (John 14, 15, and 16). Further") == [("ioannes:caput.14", "John 14")]
+    assert whole("ut patet Deuter. 17, 8 et 9. Si difficile")[0] == ("deuteronomium:17:8", "Deuter. 17, 8")
+    assert whole("lex Levitici 15. 18. 20. et Ezech. 18. quam")[0] == ("leviticus:caput.15", "Levitici 15")
+    assert whole("ut patet Rom. 8. 28. Scimus autem") == [("epistula-ad-romanos:8:28", "Rom. 8. 28")]
+    assert whole("electa genitrici suae*.^[Cantic. VI, 7 et 8.] Quo loco") == [("canticum-canticorum:6:7", "Cantic. VI, 7")]
+
+
+def test_a_paragraph_that_opens_on_its_number_is_not_the_book_of_numbers():
+    """Salmanticenses: « Num. 1. Quia Prooemium, et divisio… » opens the tract's first numbered paragraph."""
+    assert whole("Num. 1. Quia Prooemium, et divisio totius tractatus") == []
+    assert whole("Text.\n\nNum. 1. Since the Prooemium and the division") == []
+    assert whole("ut patet ex illo Num. 24. Ubi refertur") == [("numeri:caput.24", "Num. 24")]
+
+
+def test_a_man_with_a_book_s_name_and_a_number_is_not_a_chapter():
+    """Hefele: « Pope John IV. » went to John 4 twenty times, « the deacon John. I pray » to John 1, « Cf. Joh. v.
+    Müller, *Allg. Gesch.* » to John 5; Torquemada: « papa Ioan. 2. in extravaganti »."""
+    assert whole("by his second successor, Pope John IV., in a letter") == []
+    assert whole("Pope John IV. wrote. After John IV. had opposed this, his successor") == []
+    assert whole("a synod celebrated at Rome under John IX. Therefore") == []
+    assert whole("to the Emperor by the deacon John. I pray your Holiness") == []
+    assert whole("Quocirca rationabiliter papa Ioan. 2. in extravaganti") == []
+    assert whole("[^p270-2]: Cf. Joh. v. Müller, *Allg. Gesch.* Bd. x") == []
+    assert whole("as the Lord says in John IV. The woman") == [("ioannes:caput.4", "in John IV")]
+    assert whole("So in S. John xvii. 24, He willed") == [("ioannes:17:24", "John xvii. 24")]
+
+
+def test_a_summary_that_points_to_paragraphs_is_not_the_book_of_numbers():
+    """Briceño: each entry of a question's summary closes on « Num. 7. », linked 68 times to Numbers."""
+    summary = ("*Enodatio quaesiti; et refutatio Ludovici Molina. Num. 1.* *Opinio Maurini futura. Num. 2.*\n\n"
+               "*Placitum Thomistarum physice praemotis.* Num. 6.\n\n*Textus Scoti ad dirimendam controversiam. Num. 9.*")
+    assert whole(summary) == []
+    assert whole("Probatur ex Script. Exod. 22. Levit. 27. Num. 18.\n\nProb. tertia Pars")[-1] == ("numeri:caput.18", "Num. 18")
+    assert whole("sanabantur Num. 21. Atqui arca coli non poterat") == [("numeri:caput.21", "Num. 21")]
+
+
+def test_a_lecture_on_a_chapter_is_not_the_chapter():
+    """Wave 5: Ferrariensis and Lennerz cite St Thomas's lectures on the letters."""
+    assert whole("ut inquit Sanctus Thomas I Cor. xi, lect. 3. Non enim") == []
+    assert whole("cap. 151; 152. In 1 Cor c. 13 lect. 4.") == []
+    assert whole("ut dicitur I Cor. xi. Lectio sequitur") == [("epistula-i-ad-corinthios:caput.11", "I Cor. xi")]
+
+
+def test_a_book_of_a_commentary_on_a_numbered_book_is_not_its_chapter():
+    """Billot: « Gregorius Magnus, l. 4 in 1 Reg. c. 3, n. 49 » is book 4 of his commentary, linked to 1 Kings 3."""
+    assert whole("Gregorius Magnus, l. 4 in 1 Reg. c. 3, n. 49: « Eorum") == []
