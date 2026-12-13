@@ -130,8 +130,8 @@ BOOKS: tuple[Book, ...] = (
     Book("aggaeus", 0, ("agg", "aggaeus", "haggai")),
     Book("zacharias", 0, ("zach", "zacharias", "zechariah"), needs_verse=True),
     Book("malachias", 0, ("mal", "malachias", "malachi"), needs_verse=True),
-    Book("machabaeorum-i", 1, ("mach", "machab", "macc", "machabaeorum", "maccabees")),
-    Book("machabaeorum-ii", 2, ("mach", "machab", "macc", "machabaeorum", "maccabees")),
+    Book("machabaeorum-i", 1, ("mach", "machab", "macab", "macc", "machabaeorum", "maccabees")),
+    Book("machabaeorum-ii", 2, ("mach", "machab", "macab", "macc", "machabaeorum", "maccabees")),
     Book("matthaeus", 0, ("mt", "matt", "matth", "matthaeus", "matthew", "mathei", "matthaei")),
     Book("marcus", 0, ("mc", "marc", "marcus", "mark", "marci")),
     Book("lucas", 0, ("lc", "luc", "lucas", "luke", "lucae")),
@@ -549,7 +549,7 @@ def _candidate(
 
     # « Coloss. 3. 1. Petri 1 », « Rom. 9. 1. Cor. 10 »: the numeral of the numbered book that follows, not a verse
     if (verse is not None and verse <= 4 and verse_end is None
-            and (after := re.match(r"\.?\s*(?:ad\s+)?([A-Z][A-Za-z]{1,14})(?:\.\s*|\s+)(?:c(?:ap)?\.\s*)?(?:\d+|[IVXLCivxlc]+)(?![\w])",
+            and (after := re.match(r"\.?\s*(?:ad\s+)?([A-Z][A-Za-z]{1,14})(?:\.\s*|\s+)(?:c(?:ap)?\.\s*|ch(?:ap(?:ter)?)?\.?\s*)?(?:\d+|[IVXLCivxlc]+)(?![\w])",
                                 text[match.end():]))
             and any(b.ordinal for b in _LOOKUP.get((verse, after[1].lower()), []))):
         verse = None
