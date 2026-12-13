@@ -240,6 +240,29 @@ def test_an_abbreviation_shared_with_another_work_is_known_by_the_word_before_it
     assert find("Chrysost., In Rom. 4, 8 hom. 2, n. 1") == ["epistula-ad-romanos:4:8"]
 
 
+def test_a_roman_numeral_after_a_roman_chapter_is_the_next_chapter():
+    idx = {**index(), "epistula-ad-hebraeos": {8: 13, 9: 28, 11: 40}, "genesis": {1: 31, 2: 25, 3: 24}}
+    find = lambda text: [(c.target, text[c.start:c.end]) for c in C.find(text, idx)]
+    assert find("sacerdotium leviticum (cf. Heb. VIII. IX. XIII. 10.)") == [("epistula-ad-hebraeos:caput.8", "Heb. VIII")]
+    assert find("ut patet Gen. cap. II, III.") == [("genesis:caput.2", "Gen. cap. II")]
+    assert find("dicitur Gen. II, vers. iii") == [("genesis:2:3", "Gen. II, vers. iii")]  # a labelled verse is one
+    assert find("dicitur Gen. II. 3") == [("genesis:2:3", "Gen. II. 3")]
+
+
+def test_the_number_of_an_apparatus_entry_is_not_a_letter_of_john():
+    idx = {**index(), "epistula-ii-ioannis": {1: 13}, "ioannes": {1: 51, 3: 36, 6: 72}}
+    find = lambda text: [c.target for c in C.find(text, idx)]
+    # entry 2 on the Gospel, or the second letter: neither is linked
+    assert find("fieri. ^[Apparatus: 1 Gen. 1, 4. 2 Ioan. 1, 9. 3 *De sacramentis*, I]") == ["genesis:1:4"]
+    assert find("^[Apparatus: 1 Ioan. 3, 16. 2 Gen. 1, 4.]") == ["genesis:1:4"]
+    # where notes are numbered and a letter is cited among others, the numeral is the letter's
+    assert find('nominantur "presbyteri",^[123. Gen. 1, 1. 2 Io 1.]')[-1] == "epistula-ii-ioannis:caput.1"
+    assert find("in prima sua epistula pluries repetit: 1 Io 4, 7; 4, 8.") == ["epistula-i-ioannis:4:7"]
+    # other works by their first words
+    assert find("Aug. de Baptism. l. IV. n. 4; de unit. Eccles. c. 24. n. 52") == []
+    assert find("(August., Quaestion. super Levit. 3, 57)") == []
+
+
 def test_io_is_john_and_its_numeral_the_epistle():
     [gospel] = find("Io. VI. 44")
     [epistle] = find("1. Io. IV. 8")
