@@ -358,7 +358,7 @@ _JOHN = {"jo", "jn", "joan", "ioan", "joann", "ioann", "ioannis", "joannis", "io
 _ANOTHER_WORK = (
     ({"act"}, re.compile(r"\b(?:Synod\w*|Concil\w*|Conc)\.?[\s*]*$")),  # « in VII. Synodo Act. 6 »: a council's session
     ({"rom"}, re.compile(r"\b(?:Synod\w*|Concil\w*|Conc)\.?[\s*]*$")),  # « Concil. Rom. V, can. XII »: a council held at Rome
-    ({"marc"}, re.compile(r"\b(?:adv|advers\w*|contra|cont|c)\.?[\s*]*$")),  # Tertullian against Marcion
+    ({"marc"}, re.compile(r"(?i)\b(?:adv|advers\w*|contra|contr|cont|c)\.?[\s*]*$")),  # Tertullian against Marcion
     ({"ap", "apoc"}, re.compile(r"\bAct\.?\s*$")),  # « Act Ap 16, 31 »: the Acts of the Apostles
     (_JOHN, re.compile(r"\bepist\w*\.?[\s*]*$")),  # « in priori epist. Joann. cap. V »: a letter of his, not the Gospel
 )
@@ -408,7 +408,13 @@ def _candidate(
         return None
     if token == "eccles" and re.search(r"\bunit\w*\.?[\s*]*$", before):
         return None  # « Aug. de unit. Eccles. c. 19 »: his book on the unity of the Church
-    if (piece := _NUMBERED_PIECE.search(before)) and (match.group("prep") or "super" in piece.group(0)) and books[0].key != "psalmi":
+    if match.group("chap").islower() and (
+            match.group("book") == "Ex" and text[match.end("book"):match.end("book") + 1] != "."
+            or match.group("chap") == "v" and re.match(r"\.\s*g\.", text[match.end("chap"):])):
+        return None  # « Ex vi primi miraculi » (by force of), « iudex Ecclesiasticus v. g. dimittit » (verbi gratia)
+    # « locus satis tractatus ad Rom. 9 » is the passage treated: a piece is ON a book (« tract. in Ioan. »)
+    if ((piece := _NUMBERED_PIECE.search(before)) and (match.group("prep") in ("in", "In") or "super" in piece.group(0))
+            and books[0].key != "psalmi"):
         return None  # « Bern. serm. in Cant. 1, n. 8 »: his first sermon, not the first chapter (a psalm names its sermon)
     if match.group("book") == "MT" and not text[:start].split()[-1:] == [w for w in text[:start].split()[-1:] if w.isupper()]:
         return None  # « seraphim MT. 6 Seraph] » : two manuscripts of an apparatus; Matthew in capitals only in a line of capitals
