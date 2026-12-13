@@ -175,6 +175,7 @@ def _lookup() -> dict[tuple[int, str], list[Book]]:
 
 
 _LOOKUP = _lookup()
+_TOKENS = {token for _, token in _LOOKUP}
 
 # Forms this module refuses on purpose, so a caller can report them instead of
 # silently treating them as non-scriptural: a bare "Jud." is Judges or Jude,
@@ -309,10 +310,15 @@ def find(
     chapter or verse the corpus does not hold is not returned: it stays text.
     """
     candidates: list[Candidate] = []
-    for match in BOOK_RE.finditer(text):
+    position = 0
+    while match := BOOK_RE.search(text, position):
         candidate = _candidate(match, text, chapter_verses)
         if candidate is not None:
             candidates.append(candidate)
+        # « Thus 1 John 3 », « Et 1. Cor. 13 »: a capitalised word that is no book has taken the numeral of the book
+        # after it as its chapter. Read on from that word, so the numeral is the book's (the Gospel is not the letter).
+        known = candidate is not None or match.group("book").lower() in _TOKENS
+        position = match.end() if known else match.end("book")
     return _drop_overlaps(candidates)
 
 
@@ -449,17 +455,30 @@ def _candidate(
     verse = to_number(match.group("verse")) if match.group("verse") else None
     verse_end = to_number(match.group("verse2")) if match.group("verse2") else None
 
-    settled, chapter_only = [], []
-    for book in books:
-        chapters = chapter_verses.get(book.key)
-        if not chapters or chapter not in chapters:
-            continue
-        limit = chapters[chapter]
-        if verse is not None and 1 <= verse <= limit and (
-                verse_end is None or verse <= verse_end <= limit):
-            settled.append((book, verse, verse_end))
-        elif not book.needs_verse:
-            chapter_only.append((book, None, None))
+    def places(books: list[Book]) -> tuple[list, list]:
+        settled, chapter_only = [], []
+        for book in books:
+            chapters = chapter_verses.get(book.key)
+            if not chapters or chapter not in chapters:
+                continue
+            limit = chapters[chapter]
+            if verse is not None and 1 <= verse <= limit and (
+                    verse_end is None or verse <= verse_end <= limit):
+                settled.append((book, verse, verse_end))
+            elif not book.needs_verse:
+                chapter_only.append((book, None, None))
+        return settled, chapter_only
+
+    settled, chapter_only = places(books)
+    # « 3. Io 21, 15-17 », « probat 1. ex Ioan. v. v. 43 »: a numeral that counts the arguments, not the letters of
+    # John. It is the book's only where that book has the place; where it has not and the Gospel has, it is the
+    # Gospel. (« 1. in », « 1. ex » never number a book: « In 1 ad Cor. » does.)
+    if ordinal and books[0].ordinal:
+        plain = places(_LOOKUP.get((0, token), []))
+        if (match.group("prep") or "").lower() in ("in", "ex"):
+            settled, chapter_only = plain
+        elif not settled and (plain[0] or not chapter_only):
+            settled, chapter_only = plain
     # A verse the Vulgate does not hold there leaves the chapter; an address
     # two books can carry is no link at all.
     candidates = settled or chapter_only
@@ -488,6 +507,16 @@ def _candidate(
     # psalm, not a verse. (« Io. cap. 6. n. 45 », with no « in », is the verse.)
     if (verse is not None and re.search(r"\bn\w*\.?\s*$", text[match.end("chap"):match.start("verse")])
             and (match.group("prep") in ("in", "In") or re.search(r"(?i)\bon\s+$", before))):
+        verse = verse_end = None
+        end = match.end("chap")
+
+    # « Enarr. in Ps. 49, 2; ML 36, 565 », « Tractatus in Ps 118, 14 »: a Father's exposition is cited by the psalm
+    # and its own paragraph. (« Enarrat. in Psalm. ciii, vers. 14 » names the verse; so does « Enarr. in Ps. 68, 3,
+    # sermo 1, n. 4 », where the paragraph follows.)
+    if (verse is not None and match.group("prep") in ("in", "In") and book.key == "psalmi"
+            and re.search(r"(?i)\b(?:enarr|tract)\w*\.?[\s*]*$", before)
+            and not re.search(r"(?i)\bv\w*\.?\s*$", text[match.end("chap"):match.start("verse")])
+            and not re.match(r",\s*(?:serm|n\.)", text[match.end():])):
         verse = verse_end = None
         end = match.end("chap")
 
