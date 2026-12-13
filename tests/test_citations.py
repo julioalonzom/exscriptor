@@ -223,3 +223,16 @@ def test_a_citation_hangs_from_the_same_word_before_and_after_its_neighbour_is_l
     chain = "S. Thomas [[1. 2. q. 73. a. 9|summa-theologiae-prima-secundae:pars.i-ii/quaestio.73/articulus.9]]. et 2. 2. q. 61. a. 2. ad 3."
     (found,) = scripture.find_links(chain, scripture.index())
     assert (chain[found.start:found.end], found.target) == ("2. 2. q. 61. a. 2", "summa-theologiae-secunda-secundae:pars.ii-ii/quaestio.61/articulus.2")
+
+
+def test_an_abbreviated_article_is_not_article_one():
+    """Cano: « (in I part. quaest. 1, arti. 8, ad secundum) » was linked to article 1, the « i » of « arti. »."""
+    (found,) = C.find("Et quidem Divus Thomas (in I part. quaest. 1, arti. 8, ad secundum), restricte", C.index())
+    assert (found.display, found.target) == ("I part. quaest. 1, arti. 8", "summa-theologiae:pars.I/quaestio.1/articulus.8")
+
+
+def test_a_book_before_the_title_and_a_chapter_after_it_is_not_that_book():
+    """Berthold of Moosburg: « Augustinus VIII *De civitate Dei* 7 cap. » is book VIII, chapter 7, and was linked
+    to book 7."""
+    assert C.find("secundum quod recitat Augustinus VIII *De civitate Dei* 7 cap., qui vult", C.index()) == []
+    assert [c.target for c in C.find("ut dicit Augustinus *De civitate Dei* 7, qui vult", C.index())] == ["de-civitate-dei:liber.7"]
