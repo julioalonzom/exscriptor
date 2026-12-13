@@ -221,7 +221,6 @@ NOTE_NUMBER = re.compile(r"\^\[\s*(\d{1,4})\.\s")
 # translated (house style), so a translation's note counts as one too.
 EDITORIAL = re.compile(r"\^\[(?:Editor(?:'|’)s note|Editorial note|Nota del editor|Nota editorial|"
                        r"Translator(?:'|’)s note|Nota del traductor)")
-LINK = re.compile(r"(?<!\^)\[\[")  # « ^[[haec …] » is a note opening on a bracket
 
 
 def sections_by_key(manifest) -> dict[str, dict[str, str]]:
@@ -731,7 +730,7 @@ def parity(langs: dict[str, str]) -> list[str]:
     out = []
     for label, measure in (("blocks", lambda c: len(alignment.blocks(c))),
                            ("footnotes", lambda c: len(FOOTNOTE.findall(c)) - len(EDITORIAL.findall(c))),
-                           ("links", lambda c: len(LINK.findall(c)))):
+                           ("links", scripture.link_count)):  # a link, not every « [[ »: « [[Cayetano](/works/…)] » is none
         counts = {lang: measure(c) for lang, c in langs.items()}
         if label == "blocks" and (any(l.startswith("grc") for l in counts) or 1 in counts.values()):
             continue  # a Greek text or a source set as one block has its own paragraphs (2026-12-05)

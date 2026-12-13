@@ -2113,3 +2113,11 @@ def test_the_ratchet_counts_a_finding_whose_example_holds_an_apostrophe():
     now = 'section-12439 [en]: 4 × unpaired_quotes near "…itas partes.\' with no closing »; read…"'
     assert pf._ratchet_key("text-screen", live) == ("section-12439 [en]: unpaired_quotes", 5)
     assert pf._ratchet_key("text-screen", now) == ("section-12439 [en]: unpaired_quotes", 4)
+
+
+def test_parity_counts_links_not_every_doubled_bracket():
+    """Bañez, Spanish: « [[Cayetano](/works/…)] » is a bracketed Markdown link, and was counted as a citation."""
+    la = "Et probatur ex illo [[Luc. 10|lucas:caput.10]]: Qui vos audit."
+    es = "Cf. Thomas de Vio [[Cayetano](/works/caietani)], q. 1. Y se demuestra por [[Lucas 10|lucas:caput.10]]."
+    assert not [f for f in pf.parity({"la": la, "es": es}) if f.startswith("links")]
+    assert [f for f in pf.parity({"la": la, "es": es.replace("[[Lucas 10|lucas:caput.10]]", "Lucas 10")})] == ["links differ: es=0, la=1"]

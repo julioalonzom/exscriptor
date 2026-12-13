@@ -44,6 +44,7 @@ and preflight's `scripture` gate fails on a citation that is still plain:
 """
 from __future__ import annotations
 
+import dataclasses
 import functools
 import json
 import re
@@ -617,16 +618,26 @@ def find_links(
     and not among the targets the platform refused."""
     from exscriptor import citations  # citations imports this module
     protected = [(m.start(), m.end()) for m in _ALREADY.finditer(text)]
-
-    def inside(position: int) -> bool:
-        return any(start <= position < end for start, end in protected)
-
-    verses = find(text, chapter_verses)
-    return [
-        c for c in _drop_overlaps(verses + citations.find(text, others=[(c.start, c.end) for c in verses]))
-        if not inside(c.start) and c.target not in drop_targets
-        and not breaks_emphasis(text, c)
-    ]
+    # The finders read the words, as before any link was made: a link's target between two citations
+    # changed what the second hung from, and it was found only once its neighbour was linked
+    # (Supplementum q. 70, « in I de Anima^[Cf. Part. I, qu. XCIII »). Each find is then put back in the text.
+    shown, back, cursor = [], [], 0
+    for start, display, display_end, end in alignment.links(text):
+        for lo, hi in ((cursor, start), (display, display_end)):
+            shown.append(text[lo:hi])
+            back.extend(range(lo, hi))
+        cursor = end
+    shown, back = "".join(shown) + text[cursor:], [*back, *range(cursor, len(text) + 1)]
+    verses = find(shown, chapter_verses)
+    out = []
+    for c in _drop_overlaps(verses + citations.find(shown, others=[(c.start, c.end) for c in verses])):
+        start, end = back[c.start], back[c.end - 1] + 1
+        if text[start:end] != c.display or any(a < end and start < b for a, b in protected) or c.target in drop_targets:
+            continue  # inside a link, milestone or code, or across a link's edge
+        c = dataclasses.replace(c, start=start, end=end)
+        if not breaks_emphasis(text, c):
+            out.append(c)
+    return out
 
 
 def breaks_emphasis(text: str, candidate: Candidate) -> bool:
