@@ -477,3 +477,11 @@ def test_a_word_after_a_verse_is_not_the_next_book():
     assert whole("ut ibid. v. 16 et 2. Tim. II, 2. Pariter λογίζεσθαι est") == [
         ("epistula-ii-ad-timotheum:2:2", "2. Tim. II, 2")]
     assert whole("Coloss. 3. 1. Petri 1. sed")[0] == ("epistula-ad-colossenses:caput.3", "Coloss. 3")
+
+
+def test_the_next_books_numeral_before_an_english_chapter_or_a_print_s_spelling():
+    """« Hebr. 11. 1. Macab cap. 5 », "Hebrews 11, 1 Maccabees ch. 5": the first book of Maccabees, not verse 1."""
+    assert whole("sic ab Hebr. 11. 1. Macab cap. 5. et 2. cap. 6. alioquin") == [
+        ("epistula-ad-hebraeos:caput.11", "Hebr. 11"), ("machabaeorum-i:caput.5", "1. Macab cap. 5")]
+    assert whole("thus from Hebrews 11, 1 Maccabees ch. 5, and 2 Maccabees ch. 6; otherwise") == [
+        ("epistula-ad-hebraeos:caput.11", "Hebrews 11")]
