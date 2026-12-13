@@ -332,6 +332,15 @@ def test_a_link_around_a_printed_bracket_is_already_a_link():
     assert C.link_count(linked) == 2
 
 
+def test_the_numeral_a_citation_leaves_out_opens_the_next():
+    idx = {**index(), "epistula-ad-romanos": {9: 33}, "epistula-i-ad-corinthios": {10: 33}}
+    text = "Matth. XXI, Rom. IX, I. Cor. X. et alibi"
+    assert [(c.target, text[c.start:c.end]) for c in C.find(text, idx)][-2:] == [
+        ("epistula-ad-romanos:caput.9", "Rom. IX"), ("epistula-i-ad-corinthios:caput.10", "I. Cor. X")]
+    linked = C.link(text, idx)[0]
+    assert C.link(linked, idx)[0] == linked  # one pass links all there is
+
+
 def test_io_is_john_and_its_numeral_the_epistle():
     [gospel] = find("Io. VI. 44")
     [epistle] = find("1. Io. IV. 8")

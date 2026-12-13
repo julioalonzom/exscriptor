@@ -317,8 +317,12 @@ def find(
             candidates.append(candidate)
         # « Thus 1 John 3 », « Et 1. Cor. 13 »: a capitalised word that is no book has taken the numeral of the book
         # after it as its chapter. Read on from that word, so the numeral is the book's (the Gospel is not the letter).
-        known = candidate is not None or match.group("book").lower() in _TOKENS
-        position = match.end() if known else match.end("book")
+        # « Rom. IX, I. Cor. X »: the numeral the citation left out opens the next one. Read on from the citation's
+        # own end, or linking the text a second time finds what the first pass skipped.
+        if candidate is not None:
+            position = candidate.end
+        else:
+            position = match.end() if match.group("book").lower() in _TOKENS else match.end("book")
     return _drop_overlaps(candidates)
 
 
