@@ -470,3 +470,10 @@ def test_corinthians_spelled_with_two_rs_still_takes_its_numeral():
         ("ioannes:caput.1", "Ioan. 1"), ("epistula-ad-romanos:caput.1", "ad Rom. cap. 1"),
         ("epistula-i-ad-corinthios:caput.2", "1. ad Corr. 2")]
     assert whole("Aug. de Corr. et grat. c. 12. et de Corr. c. 5") == []
+
+
+def test_a_word_after_a_verse_is_not_the_next_book():
+    """« 2. Tim. II, 2. Pariter »: « Par » + « i » read as 2 Paralipomenon I, and the verse was dropped."""
+    assert whole("ut ibid. v. 16 et 2. Tim. II, 2. Pariter λογίζεσθαι est") == [
+        ("epistula-ii-ad-timotheum:2:2", "2. Tim. II, 2")]
+    assert whole("Coloss. 3. 1. Petri 1. sed")[0] == ("epistula-ad-colossenses:caput.3", "Coloss. 3")
