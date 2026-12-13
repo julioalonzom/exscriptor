@@ -94,3 +94,13 @@ def test_guardrail_enforces_maintainer_actor_on_approval_label(tmp_path):
     ]) + "\n")
     res_rem = run("--events", str(removed), "--maintainer", "julioalonzom", files=[agents])
     assert res_rem.returncode == 1 and "was removed" in res_rem.stderr
+
+
+def test_a_pull_request_from_outside_the_project_waits_for_the_maintainer():
+    src = {"filename": "src/exscriptor/expand.py", "status": "modified"}
+    ours = run("--head-repo", "julioalonzom/exscriptor", "--base-repo", "julioalonzom/exscriptor", files=[src])
+    assert ours.returncode == 0
+    fork = run("--head-repo", "someone/exscriptor", "--base-repo", "julioalonzom/exscriptor", files=[src])
+    assert fork.returncode == 1 and "opened from someone/exscriptor" in fork.stderr
+    gone = run("--head-repo", "", "--base-repo", "julioalonzom/exscriptor", files=[src])  # the fork was deleted
+    assert gone.returncode == 1 and "outside julioalonzom/exscriptor" in gone.stderr

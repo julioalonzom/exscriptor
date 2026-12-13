@@ -69,15 +69,9 @@ classical Latin differs (*intelligere*, *conditio*, *poenitentia*,
 variant pairs a text has both of that the list does not decide yet: a good
 place to start (see the README).
 
-### Who merges it
-
-Code merges on its own once its checks pass (AGENTS.md, "Changing
-exscriptor"). A spelling row does not: no test can judge its evidence, so
-the maintainer merges it.
-
 ### What happens after a merge
 
-The list is versioned with the code: every `expand` record and `preflight`
-report names the sha of the list it used. Vetera Novis re-checks its
+The list is versioned with the code: every `preflight` report names the sha
+of the list it used. Vetera Novis re-checks its
 published works against a new list and stages the corrections; a row you
 add fixes every work that has the form, not only yours.

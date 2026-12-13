@@ -18,6 +18,9 @@ a test file, or dropping a test function. The proof check sees a pull
 request add tests, never take them away; a test made weaker in place is
 the one gap left, and the sample job and preflight are what stand behind it.
 
+So does a pull request opened from outside the project (a fork): whatever it
+touches, it is the maintainer's to merge.
+
 `--approved` means the pull request carries the `maintainer-approved` label,
 which an agent adds only when the maintainer said yes in its conversation.
 The workflow removes the label on every push, so a yes covers the head it
@@ -96,11 +99,16 @@ def main() -> None:
     ap.add_argument("--approved", action="store_true", help="legacy flag: maintainer-approved label present")
     ap.add_argument("--events", type=Path, help="PR issue events JSON/JSONL to verify label actor (#30)")
     ap.add_argument("--maintainer", default=MAINTAINER, help="GitHub login allowed to approve guardrails")
+    ap.add_argument("--head-repo", default="", help="the repository the pull request's branch lives in")
+    ap.add_argument("--base-repo", default="", help="this repository")
     args = ap.parse_args()
 
     files = [json.loads(line) for line in sys.stdin if line.strip()]
     paths = [p for f in files for p in (f["filename"], f.get("previous_filename")) if p]
     hits = touched(paths) + removed_tests(files)
+    if args.head_repo != args.base_repo:
+        # the checks prove a change works, not that it is well meant, and this code holds the agent token
+        hits.append(f"opened from {args.head_repo or 'a deleted fork'}, outside {args.base_repo}")
     if not hits:
         print("PASS: touches no guardrail; it merges when its checks are green.")
         return
