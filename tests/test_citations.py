@@ -210,3 +210,16 @@ def test_two_bare_numerals_before_a_named_chapter_are_not_book_and_chapter():
     assert C.find("S. Thom., Contra Gentes 1. 1, c. 68.") == []
     assert [c.target.split(":")[1] for c in C.find("S. Thom., Contra Gent. 3. 140. Item c. 141 dicit")] == ["liber.3/capitulum.140"]
     assert [c.target.split(":")[1] for c in C.find("S. Thom., Contra Gent. l. 3. c. 140.")] == ["liber.3/capitulum.140"]
+
+
+def test_a_citation_hangs_from_the_same_word_before_and_after_its_neighbour_is_linked():
+    """Supplementum, q. 70: the note's « Part. I, qu. XCIII » hangs from « Philosophus » and stays plain. With
+    « I de Anima » linked, it hung from the link's target and the gate asked for a link the linker never makes."""
+    plain = "Unde dicit Philosophus, in I *de Anima*^[Cf. Part. I, qu. XCIII, art. 7, ad 2, 3.], quod, *hoc corrupto*"
+    linked = plain.replace("I *de Anima*", "[[I *de Anima*|aristotle-de-anima:liber.i]]")
+    assert [c.target for c in scripture.find_links(plain, scripture.index())] == ["aristotle-de-anima:liber.i"]
+    assert scripture.find_links(linked, scripture.index()) == []
+    # and the rest of a citation whose first part is linked is still found, where it stands in the text
+    chain = "S. Thomas [[1. 2. q. 73. a. 9|summa-theologiae-prima-secundae:pars.i-ii/quaestio.73/articulus.9]]. et 2. 2. q. 61. a. 2. ad 3."
+    (found,) = scripture.find_links(chain, scripture.index())
+    assert (chain[found.start:found.end], found.target) == ("2. 2. q. 61. a. 2", "summa-theologiae-secunda-secundae:pars.ii-ii/quaestio.61/articulus.2")

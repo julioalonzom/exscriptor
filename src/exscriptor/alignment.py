@@ -150,6 +150,22 @@ def blocks(content: str) -> list[str]:
     return [b.strip() for b in out if b.strip()]
 
 
+def links(text: str) -> list[tuple[int, int, int, int]]:
+    """Each link of the text as (start, display start, display end, end), as `link_display` reads them."""
+    out, cursor = [], 0
+    while True:
+        opening = text.find("[[", cursor)
+        closing = text.find("]]", opening + 2) if opening >= 0 else -1
+        if opening < 0 or closing < 0:
+            return out
+        inner = text[opening + 2:closing]
+        if "[[" in inner or "]" in inner.rpartition("|")[2]:  # a link's own bracket is in its display
+            cursor = opening + 2
+            continue
+        out.append((opening, opening + 2, opening + 2 + len(inner.split("|", 1)[0]), closing + 2))
+        cursor = closing + 2
+
+
 def link_display(text: str) -> str:
     """The text as the reader shows it: a citation's target (« [[Rom. 5,
     12|epistula-ad-romanos:5:12]] ») is apparatus, not words. A printed
@@ -160,20 +176,10 @@ def link_display(text: str) -> str:
     (a link's bracket is in its display, « [[[Rom. 4]|...]] »): « ^[[Note by Scotus, n.17] This avails... category.]] » is a note,
     whether or not a link stands inside it."""
     out, cursor = [], 0
-    while True:
-        opening = text.find("[[", cursor)
-        closing = text.find("]]", opening + 2) if opening >= 0 else -1
-        if opening < 0 or closing < 0:
-            out.append(text[cursor:])
-            return "".join(out)
-        inner = text[opening + 2:closing]
-        out.append(text[cursor:opening])
-        if "[[" in inner or "]" in inner.rpartition("|")[2]:  # a link's own bracket is in its display
-            out.append("[[")
-            cursor = opening + 2
-            continue
-        out.append(inner.split("|", 1)[0])
-        cursor = closing + 2
+    for start, shown, shown_end, end in links(text):
+        out += [text[cursor:start], text[shown:shown_end]]
+        cursor = end
+    return "".join(out) + text[cursor:]
 
 
 def sha(text: str) -> str:
