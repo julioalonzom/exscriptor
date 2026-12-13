@@ -201,3 +201,12 @@ def test_a_link_after_a_note_that_opens_on_a_bracket_keeps_the_display():
 def test_the_last_of_several_numbers_before_a_title_is_not_its_book():
     assert found("S. Augustini tum locis aliis, tum l. VIII. c. 3. n. 4. 5. de Trin. Postquam") == []
     assert found("ut Augustinus 5. de Trin. c. 2 docet")[0][1] == "de-trinitate:liber.5"
+
+
+def test_two_bare_numerals_before_a_named_chapter_are_not_book_and_chapter():
+    """« Contra Gent. 1. 3. c. 140 » is book 3, chapter 140, with « l. » read as « 1. »: it was linked to
+    book 1, chapter 3 (Meyer, wave 3 of the citation links, 2026-12-13)."""
+    assert C.find("S. Thom., Contra Gent. 1. 3. c. 140.") == []
+    assert C.find("S. Thom., Contra Gentes 1. 1, c. 68.") == []
+    assert [c.target.split(":")[1] for c in C.find("S. Thom., Contra Gent. 3. 140. Item c. 141 dicit")] == ["liber.3/capitulum.140"]
+    assert [c.target.split(":")[1] for c in C.find("S. Thom., Contra Gent. l. 3. c. 140.")] == ["liber.3/capitulum.140"]

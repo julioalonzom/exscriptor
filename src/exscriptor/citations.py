@@ -317,6 +317,12 @@ def _titled(title: Title, matches: list[re.Match[str]], text: str, context: str,
             continue
         if title.books and match.start("b") < match.start("t") and _BOOK_FOLLOWS.match(text, match.end()):
             continue
+        # « Contra Gent. 1. 3. c. 140 »: the chapter is the one named after, so the two bare numerals are
+        # not book and chapter (« l. 3 » read as « 1. 3 »): nothing here is settled
+        if (title.books and "bo" in match.re.groupindex and match["c"]
+                and not re.search(_CAP, text[match.end("bo"):match.start("c")])
+                and re.match(rf"[,.]?\s*(?:{_CAP})\s*[\dIVXLC]", text[match.end():])):
+            continue
         governed = _governed(context, match.start(), author, title.rivals)
         if governed is None and title.named:
             governed = _named(context, match.start(), author)
