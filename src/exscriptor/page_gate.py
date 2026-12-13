@@ -4,7 +4,11 @@
 Every check is mechanical: a page passes, or it names what is wrong. A
 weak agent never judges a page by reading it: it runs this, re-reads a
 refused page with the reasons, and sends a page refused twice to
-adjudication with the messages.
+adjudication with the messages. A page the batch reader withheld (finishReason
+RECITATION, SAFETY: ``unfinished``) has no reading to refuse: the gate names
+the finish, ``reread`` tries it once more with a changed request, and a page
+withheld twice is read from its scan by another reader, never requested a
+third time.
 
     python3 -m exscriptor.page_gate check works/<w> --run runs/read --pages 326-646 [--promote]
     python3 -m exscriptor.page_gate reread works/<w> --run runs/read --prompt-file works/<w>/reader-prompt.txt \\
@@ -23,7 +27,10 @@ lines) whose title must follow as one bold line, as the assembler takes it.
 ``reread`` reads each refused page again (synchronous API, a handful of
 pages), with the gate's messages appended to the prompt and never the
 refused text, so the reader reads the image again. The refused reading moves
-to ``<run>/failed/pg-NNN.vK.md``. Paid route: ``--model`` is required, on a
+to ``<run>/failed/pg-NNN.vK.md``. A withheld page (no reading file, only
+non-STOP rows in ``<run>/usage.jsonl``) has nothing to move and no reasons to
+send: one more request at a lower resolution, and ``escalate.json`` from
+``--max-attempts`` withheld requests on, with no call. Paid route: ``--model`` is required, on a
 job the owner authorized.
 """
 from __future__ import annotations
@@ -367,6 +374,25 @@ def ocr_word_count(pdf: Path, page: int) -> int:
     return len(re.findall(r"\w+", out))
 
 
+def unfinished(*runs: Path) -> dict[int, list[str]]:
+    """{page: finish reasons} for pages the runs' usage.jsonl shows requested and never finished (no STOP).
+    Rows without an int ``page`` (a translation run keys by ``id``) are ignored."""
+    seen: dict[int, list[str]] = {}
+    for run in runs:
+        try:
+            lines = (run / "usage.jsonl").read_text().splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and type(row.get("page")) is int:
+                seen.setdefault(row["page"], []).append(str(row.get("finish")))
+    return {p: f for p, f in seen.items() if "STOP" not in f}
+
+
 def _work(work: Path) -> dict:
     return json.loads((work / "work.json").read_text())
 
@@ -387,7 +413,7 @@ def check_cmd(work: Path,
               title_after: Annotated[str, typer.Option(help="Regex of heading lines whose title follows as one bold line")] = "",
               lexicon: Annotated[Path, typer.Option(help="Corpus lexicon JSON, for words split at a line end")] = None):
     w = _work(work)
-    margins = margin_spec(w)
+    margins = None  # declared by work.json; read at the first reading to check, a withheld page has none
     pdf = work / w["source_pdf"] if w.get("source_pdf") else None
     offset = int(w.get("pages", {}).get("pdf_offset", 0))
     pf = work / w.get("page_files", {}).get("dir", "diplomatic")
@@ -397,6 +423,7 @@ def check_cmd(work: Path,
     vocab |= {fold(x) for f in [*pf.glob("pg-*.md"), *rd.glob("pg-*.md")]
               for x in re.findall(r"[^\W\d_]+", re.sub(r"\w-\s*\w", " ", f.read_text()))}
     prev_text = ""
+    withheld = unfinished(rd)
     for p in _pages(pages):
         f, dest = rd / f"pg-{p:03d}.md", pf / f"pg-{p:03d}.md"
         if promote and dest.exists():
@@ -405,8 +432,14 @@ def check_cmd(work: Path,
             continue
         if not f.exists():
             report[p] = ["no reading"]
+            if fin := withheld.get(p):
+                why = f"the reader withheld the page (finishReason {', '.join(fin)})"
+                report[p] = [f"no reading: {why}; page_gate reread tries it once more" if len(fin) == 1 else
+                             f"no reading: {why}, {len(fin)} requests; another reader reads the page from its scan "
+                             f"into {run}/pg-{p:03d}.md, and it is not submitted again"]
             prev_text = ""
             continue
+        margins = margins or margin_spec(w)
         text, n_glyphs = repair(f.read_text(), title_after or None, vocab,
                                 quote_open=bool(prev_text) and open_quote(prev_text))
         dup_catch = None
@@ -446,29 +479,37 @@ def reread(work: Path,
     rd = work / run
     images = work / _work(work).get("page_files", {}).get("scans", "pages")
     gate = json.loads((rd / "gate.json").read_text())
+    withheld = unfinished(rd)
     failed = rd / "failed"
     failed.mkdir(exist_ok=True)
     escalate = {}
     for page, problems in sorted(gate.items(), key=lambda kv: int(kv[0])):
-        if not problems or problems == ["no reading"]:
+        if not problems:
             continue
         name = f"pg-{int(page):03d}"
-        tries = len(list(failed.glob(f"{name}.v*.md")))
+        # no reading file: only a page the reader withheld has anything to try again
+        no_file = not (rd / f"{name}.md").exists()
+        if no_file and int(page) not in withheld:
+            continue
+        tries = len(withheld[int(page)]) if no_file else len(list(failed.glob(f"{name}.v*.md")))
         if tries >= max_attempts:
             escalate[page] = problems
             continue
-        (rd / f"{name}.md").rename(failed / f"{name}.v{tries + 1}.md")
-        feedback = ("\n\n# This page was read before, and the reading was refused for these reasons:\n"
-                    + "\n".join(f"- {p}" for p in problems)
-                    + "\nRead the page again from the image, following every rule above.")
+        feedback = ""
+        if not no_file:
+            (rd / f"{name}.md").rename(failed / f"{name}.v{tries + 1}.md")
+            feedback = ("\n\n# This page was read before, and the reading was refused for these reasons:\n"
+                        + "\n".join(f"- {p}" for p in problems)
+                        + "\nRead the page again from the image, following every rule above.")
         req = {"contents": [{"role": "user", "parts": [
                    {"text": prompt_file.read_text() + feedback},
                    {"inline_data": {"mime_type": "image/jpeg",
                                     "data": base64.b64encode((images / f"{name}.jpg").read_bytes()).decode()}}]}],
                "generationConfig": {**config, "maxOutputTokens": 32000,
                                     # a second refusal changes the input too: the same image at the same
-                                    # resolution looped twice (Leonine pg-071)
-                                    "mediaResolution": "MEDIA_RESOLUTION_HIGH" if tries == 0 else "MEDIA_RESOLUTION_MEDIUM"}}
+                                    # resolution looped twice (Leonine pg-071); a withheld page's trigger
+                                    # is the request, so its retry changes it too
+                                    "mediaResolution": "MEDIA_RESOLUTION_HIGH" if tries == 0 and not no_file else "MEDIA_RESOLUTION_MEDIUM"}}
         r = call(f"{model}:generateContent", req, method="POST", timeout=600)
         cand = (r.get("candidates") or [{}])[0]
         um = r.get("usageMetadata", {})
