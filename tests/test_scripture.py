@@ -183,6 +183,63 @@ if __name__ == "__main__":
 # exscriptor: the form « Io. », the parity rule, and a manifest's texts
 # ---------------------------------------------------------------------------
 
+def test_num_at_the_head_of_a_note_counts_the_paragraphs_of_the_work_just_cited():
+    find = lambda text: [c.target for c in C.find(text, index())]
+    for note in (
+        "ut ibidem^[Num. 2.] Philosophus dicit",  # the Leonine's notes
+        "VI *Ethic.*, cap. I^[Num. 12, 3. – S. Th. lect. I.] et cap. penult.",
+        "the Philosopher says (Rhet. ii, 8)^[Leonine edition: Num. 12, 3.] that evil",
+        "Hilary says (De Trin. x)^[Leonine edition: Num 1.]: It is an unruly will",
+        "in XII libro *De Trinitate*^[146. Num. 24 (PL 10, 449 A).] ait",
+        "^[48. (Printed p. 64) Num. 16 (PL 10, 92 A-B).]",
+        "ivit^[Vita B. Dominici, auct. Iordano a Saxon. - Num. 1.].",
+        "ergo.^[*Num. 12. et 16.*] Secundo probatur",
+        "⁴ Rom. 8:21.\n\n*Numbers 1–2.* *Summa sententiarum*",
+        "**Numbers 1–2:** Augustine, *Ordinary Gloss*",
+        "**Num. 1–2:** *Summa sententiarum*",
+        "(PL 178, 1104 D–1105 B). Num. 2: *Prothemata* of the *Glossa ordinaria*",
+        "2 I Cor. 3, 8. 3 Num. 24 (PL 42, 939). 4 Num. 12 et 16. 5 I Cor. 6, 17.",  # an apparatus of bare numbers
+        "in X de *Trin.*^[Num 1.]: *Immoderata est*",
+    ):
+        assert not [t for t in find(note) if t.startswith("numeri")], note
+    # the book: cited in a sentence, or by its siglum, which has no stop
+    assert find("adducit illud Num. 24. ubi refertur, Balaam") == ["numeri:caput.24"]
+    assert find("Balaam,^[25. Num 12, 3.] Zacharias") == ["numeri:12:3"]
+    assert find("poenam mortis: Num. 12. Mariam Moysis sororem") == ["numeri:caput.12"]
+    assert find("he adduces the passage in Numbers 24, where Balaam") == ["numeri:caput.24"]
+    assert find("the Church of Israel (Num. XXIV. 2; Deut. XXX. 1)")[0] == "numeri:24:2"
+    assert find("1 Ibid., c. 46 (PL 40, 254s). 2 Num. 12, 3; Deut. 30, 9.")[0] == "numeri:12:3"
+    assert find("Scripturae textibus. Primo quidem, Num. 16. Non est Deus") == ["numeri:caput.16"]
+    assert find("Iussit Deus quondam Moysi (Num. 12.) septuaginta seniores") == ["numeri:caput.12"]
+
+
+def test_an_abbreviation_shared_with_another_work_is_known_by_the_word_before_it():
+    find = lambda text: [c.target for c in C.find(text, {**index(), "marcus": {16: 20}, "epistula-iii-ioannis": {1: 14}})]
+    for text in (
+        "ut VII. Synodo Act. 2. dixit Ioannes Cancellarius",  # a council's session
+        "Gregorius VII dicit^[Concil. Rom. V, can. XII.]",  # a council held at Rome
+        "Tertullianus, adv. Marc. XVI, 13; Hieronymus, ep. 121",
+        "*digesta* Ecclesiae a Tertulliano (cont. Marc. XVI. c. 3.)",
+        "Denique in priori epist. Joann. cap. III. *Hic est verus Deus*",  # a letter of his, which one unsaid
+        "Cyr. Al. in Ioh. XV, 4; Bern. serm. in Cant. 2, n. 8; 68, n. 1, 3",  # his second sermon
+        "refellit Cyrillus lib. I in Jo. cap. 4 et 7.",  # book and chapter of his commentary
+        "Cyrillus Alexandrinus lib. XI. in Jo. cap. 6. «Putabant»",
+        "seraph V. 5–6 Seraphin] seraphim MT. 16 Seraph] seraphi",  # two manuscripts
+    ):
+        assert find(text) == [], text
+    assert find("pulsate et aperietur vobis ». — Act Ap 13, 1: « Crede »") == []  # the Acts, not the Apocalypse
+    assert find('plenum gratiae et veritatis."^[3. Io 1, 14.]') == []  # note 3 on the Gospel, or the third letter
+    assert find("dilectio ex Deo est^[1. Ioan. 4. et alibi]") == ["epistula-i-ioannis:caput.4"]  # an old print's margin
+    assert find('"Non potest solvi Scriptura."^[4. Io 6, 35 sq.]') == ["ioannes:6:35"]  # no fourth letter
+    assert find("Unde S. Augustinus, serm. 2 in Psal. 50: *Crux*") == ["psalmi:caput.50"]  # a psalm names its sermon
+    assert find("Et enarratione in Psal. 50. *Ad hoc exigit*") == ["psalmi:caput.50"]
+    assert find('nominantur "presbyteri",^[123. 1 Io 4, 1.]') == ["epistula-i-ioannis:4:1"]
+    assert find("EVANGELIUM SECUNDUM MT. 16") == ["matthaeus:caput.16"]
+    assert find("ut patet Act. 2. et Rom. 5. ubi dicitur") == ["actus-apostolorum:caput.2", "epistula-ad-romanos:caput.5"]
+    assert find("Marc. XVI. 16; contra Rom. V. 12") == ["marcus:16:16", "epistula-ad-romanos:5:12"]
+    assert find("Chrysost., In Rom. 4, 8 hom. 2, n. 1") == ["epistula-ad-romanos:4:8"]
+
+
 def test_io_is_john_and_its_numeral_the_epistle():
     [gospel] = find("Io. VI. 44")
     [epistle] = find("1. Io. IV. 8")

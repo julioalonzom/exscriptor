@@ -22,7 +22,10 @@ Rules (house style; tested in tests/test_scripture.py):
 - **An ambiguous abbreviation never links without a verse.** "Num. II." is
   "number 2" in this corpus, not Numbers 2; "Pet. III." is not a letter of
   Peter; "Jud." is Judges or Jude; "Tit." is Titus or a heading. Those books
-  are marked `needs_verse`, so only `Num. 12, 3` links.
+  are marked `needs_verse`, so only `Num. 12, 3` links. Where an editor's note
+  or an apparatus entry opens with it (« ibidem^[Num. 3.] », « ^[Leonine
+  edition: Num. 8, 10.] »), « Num. » counts the paragraphs of the work just
+  cited, with or without a second number, and never links.
 - **Numbered books need their numeral.** "Cor. 13" does not say which letter;
   "I Cor. 13" does. "Reg." alone is not a book.
 - **The numerals are the print's.** Roman or Arabic, as printed; the Vulgate's
@@ -313,6 +316,56 @@ def find(
     return _drop_overlaps(candidates)
 
 
+# « Num. » is also an editor's « number »: the paragraph of the work just cited, or a note of the apparatus.
+# Where a note opens: after « ^[ » (and the note's own number, and the house's « (Printed p. 64) »), after a
+# dash, after the label of an edition's notes.
+_NOTE_OPENS = re.compile(
+    r"(?:\^\[|[-–—]|(?P<label>(?:Leonine edition|Apparatus):))[\s*]*(?:\d+\.\s*)?(?:\(Printed p\. \d+\)\s*)?$"
+)
+# An apparatus that numbers its entries bare: « 3 Num. 49 (PL 42, 939). 4 Num. 36 et 41. »
+_ENTRY_NUMBER = re.compile(r"(?:^|[\s\]])(?:\d{1,3}|[⁰¹²³⁴⁵⁶⁷⁸⁹]+)\s+$")
+_RANGE_OR_COLON = re.compile(r"\s*(?:[-–]\s*\d|:)")
+
+
+def _counts_paragraphs(match: re.Match[str], text: str) -> bool:
+    """Whether this « Num. » is a number and not the book.
+
+    At the head of a note it is the paragraph of the work just cited, with a second number or none:
+    « ibidem^[Num. 3.] », « VI *Ethic.*, cap. I^[Num. 5, 6. – S. Th. lect. I.] », « ^[48. Num. 23 (PL 10, 92 A).] »,
+    « auct. Iordano a Saxon. - Num. 1. », « ^[Leonine edition: Num 1.] ». Without a verse it is a number too after
+    an apparatus's entry number (« 4 Num. 36 et 41. ») and before a range or a colon that it heads
+    (« **Num. 5–7:** *Summa sententiarum* », « Num. 4: *Prothemata* »).
+
+    The book is cited in a sentence (« illud Num. 24. ubi refertur… », « (Num. 11.) »), with its verse in an
+    apparatus (« 2 Num. 14, 18; Deut. 5, 9. »), or by its siglum, which has no stop (« ^[25. Num 23, 24.] »).
+    """
+    start = match.start("book")  # an entry's number before it was read as a book's numeral: Numbers has none
+    before = text[max(0, start - 60):start]
+    verse = bool(match.group("verse"))
+    if opening := _NOTE_OPENS.search(before):
+        siglum = match.group("book").lower() == "num" and text[match.end("book"):match.end("book") + 1] != "."
+        return bool(opening.group("label")) or not (siglum and verse)
+    if verse:
+        return False
+    if _ENTRY_NUMBER.search(before):
+        return True
+    heads = start == 0 or before.endswith(("\n", "*", ". "))
+    return heads and bool(_RANGE_OR_COLON.match(text, match.end("chap")))
+
+
+# An abbreviation a book shares with another work, known by the word before it.
+_JOHN = {"jo", "jn", "joan", "ioan", "joann", "ioann", "ioannis", "joannis", "ioannes", "john", "joh", "io"}
+_ANOTHER_WORK = (
+    ({"act"}, re.compile(r"\b(?:Synod\w*|Concil\w*|Conc)\.?[\s*]*$")),  # « in VII. Synodo Act. 6 »: a council's session
+    ({"rom"}, re.compile(r"\b(?:Synod\w*|Concil\w*|Conc)\.?[\s*]*$")),  # « Concil. Rom. V, can. XII »: a council held at Rome
+    ({"marc"}, re.compile(r"\b(?:adv|advers\w*|contra|cont|c)\.?[\s*]*$")),  # Tertullian against Marcion
+    ({"ap", "apoc"}, re.compile(r"\bAct\.?\s*$")),  # « Act Ap 16, 31 »: the Acts of the Apostles
+    (_JOHN, re.compile(r"\bepist\w*\.?[\s*]*$")),  # « in priori epist. Joann. cap. V »: a letter of his, not the Gospel
+)
+# A work in numbered pieces on a book: the number after the book is the piece's.
+_NUMBERED_PIECE = re.compile(r"\b(?:serm|hom|homil|tract|orat|enarr)\w*\.?[\s*]*$")
+
+
 def _candidate(
     match: re.Match[str], text: str, chapter_verses: dict[str, dict[int, int]]
 ) -> Candidate | None:
@@ -334,6 +387,28 @@ def _candidate(
         between = text[match.end("chap"):match.start("verse")] if match.group("verse") else ""
         if not (match.group("verse") and "." in between and "," not in between):
             return None
+    # "Is. l. III" is Isaiah, book III: a bare « l. » is liber/lectio in these
+    if any(book.chapter_arabic for book in books) and _counts_paragraphs(match, text):
+        return None
+    start = match.start("ord") if match.group("ord") else match.start("prep") if match.group("prep") else match.start("book")
+    before = text[max(0, start - 40):start]
+    if any(token in tokens and governor.search(before) for tokens, governor in _ANOTHER_WORK):
+        return None
+    if _NUMBERED_PIECE.search(before) and match.group("prep") and books[0].key != "psalmi":
+        return None  # « Bern. serm. in Cant. 1, n. 8 »: his first sermon, not the first chapter (a psalm names its sermon)
+    if match.group("book") == "MT" and not text[:start].split()[-1:] == [w for w in text[:start].split()[-1:] if w.isupper()]:
+        return None  # « seraphim MT. 6 Seraph] » : two manuscripts of an apparatus; Matthew in capitals only in a line of capitals
+    if (
+        token in _JOHN
+        and re.match(r"[1-3]\.", match.group(0))
+        and text[max(0, start - 2):start] == "^["
+        and text[match.end("book"):match.end("book") + 1] != "."
+    ):
+        # « veritatis."^[3. Io 1, 14.] »: where notes are numbered and books go by their sigla, note 3 on the
+        # Gospel or the third letter; the text does not say. (« ^[1. Ioan. 2.] » in an old margin is the letter.)
+        return None
+    if match.group("ord") and match.group("prep") in ("in", "In") and re.search(r"\b(?:lib|l)\.\s*$", before):
+        return None  # « Cyrillus lib. XI in Jo. cap. 20 »: book and chapter of his commentary
     # "Is. l. III" is Isaiah, book III: a bare « l. » is liber/lectio in these
     # prints, not the numeral 50. (The same guard as « c. » for caput.)
     if match.group("chap").lower() == "l" and text[match.end("chap"):match.end("chap") + 1] == ".":
