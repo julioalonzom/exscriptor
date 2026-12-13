@@ -293,6 +293,32 @@ def test_a_fathers_commentary_and_a_councils_session():
     assert find("before the council itself,^[578. Act 4, 10; 5, 30.]") == [("actus-apostolorum:4:10", "Act 4, 10")]
 
 
+def test_a_word_before_a_numbered_book_does_not_take_its_numeral():
+    idx = {**index(), "ioannes": {3: 36}, "epistula-i-ioannis": {3: 24}, "epistula-i-ad-corinthios": {13: 13}}
+    find = lambda text: [(c.target, text[c.start:c.end]) for c in C.find(text, idx)]
+    assert find("into charity itself. Thus 1 John 3: *Behold what manner") == [("epistula-i-ioannis:caput.3", "1 John 3")]
+    assert find("Sic 1. Ioan. 3. *Videte qualem caritatem") == [("epistula-i-ioannis:caput.3", "1. Ioan. 3")]
+    assert find("Et 1. Cor. 13. *Caritas patiens est*") == [("epistula-i-ad-corinthios:caput.13", "1. Cor. 13")]
+    assert find("Sic Ioan. 3. *Nisi quis renatus*") == [("ioannes:caput.3", "Ioan. 3")]
+    # A numeral that counts the arguments: the book it would number has no such place, the Gospel has.
+    idx = {**idx, "ioannes": {3: 36, 5: 47, 21: 25}, "epistula-i-ioannis": {3: 24, 5: 21}, "epistula-iii-ioannis": {1: 14}}
+    assert find("the whole Church.  3. Io 21, 15-17: Christ conferred") == [("ioannes:21:15-21:17", "Io 21, 15-17")]
+    assert find("probat Bellarm. 1. ex Ioan. v. v. 43. *Si venerit alius*") == [("ioannes:5:43", "ex Ioan. v. v. 43")]
+    assert find("Et I Ioan. v. vers. 7. *Tres sunt*") == [("epistula-i-ioannis:5:7", "I Ioan. v. vers. 7")]
+
+
+def test_a_fathers_exposition_is_cited_by_its_own_paragraph():
+    idx = {**index(), "psalmi": {49: 23, 68: 37, 103: 35, 118: 176}}
+    find = lambda text: [(c.target, text[c.start:c.end]) for c in C.find(text, idx)]
+    assert find("generantis »^[257. Enarr. in Ps. 49, 2; ML 36, 565]") == [("psalmi:caput.49", "in Ps. 49")]
+    assert find("Hilarius, Tractatus in Ps 118, 14; R 892") == [("psalmi:caput.118", "in Ps 118")]
+    assert find("^[Enarrat. in Psalm. ciii, vers. 14, Serm. III.]") == [("psalmi:103:14", "in Psalm. ciii, vers. 14")]
+    assert find("3 Enarr. in Ps. 68, 3, sermo 1, n. 4 (PL 36)") == [("psalmi:68:3", "in Ps. 68, 3")]
+    assert find("ut dicitur in Ps. 49, 2: Ex Sion") == [("psalmi:49:2", "in Ps. 49, 2")]
+    idx["lucas"] = {2: 52}
+    assert find("(Theophylact., Enarr. in Luc. ii, 8)") == [("lucas:2:8", "in Luc. ii, 8")]
+
+
 def test_io_is_john_and_its_numeral_the_epistle():
     [gospel] = find("Io. VI. 44")
     [epistle] = find("1. Io. IV. 8")
