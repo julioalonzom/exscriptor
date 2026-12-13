@@ -263,6 +263,18 @@ def test_the_number_of_an_apparatus_entry_is_not_a_letter_of_john():
     assert find("(August., Quaestion. super Levit. 3, 57)") == []
 
 
+def test_latin_words_that_look_like_a_citation():
+    idx = {**index(), "exodus": {6: 30}, "ecclesiasticus": {5: 18}, "marcus": {4: 41}}
+    find = lambda text: [(c.target, text[c.start:c.end]) for c in C.find(text, idx)]
+    assert find("vice-materia permanente. Ex vi siquidem primi miraculi") == []
+    assert find("ut dicitur Ex. vi, et Exod. VI") == [("exodus:caput.6", "Ex. vi"), ("exodus:caput.6", "Exod. VI")]
+    assert find("ut dum Iudex Ecclesiasticus v. g. dimittit a sua iurisdictione") == []
+    assert find("signatum reliquerunt» (Adv. Marc. 4, 5; cf. De praescr. 36)") == []
+    assert find("Tertull. contr. Marc. IV. c. 18") == []
+    # the passage treated, not a tractate on it
+    assert find("locus satis tractatus ad Rom. 5") == [("epistula-ad-romanos:caput.5", "ad Rom. 5")]
+
+
 def test_io_is_john_and_its_numeral_the_epistle():
     [gospel] = find("Io. VI. 44")
     [epistle] = find("1. Io. IV. 8")
