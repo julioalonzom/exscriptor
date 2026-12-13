@@ -328,3 +328,11 @@ def test_a_bracketed_citation_link_is_still_one_citation():
     assert al._plain("[[[Rom. 4]|epistula-ad-romanos:caput.4]]") == "[Rom. 4]"
     assert al.cited("[[[Rom. 4]|epistula-ad-romanos:caput.4]]") == al.cited("[Rom. 4]")
     assert al.cited("[[Rom. 5, 12|epistula-ad-romanos:5:12]]") == al.cited("Rom. 5, 12")
+
+
+def test_a_note_opening_on_a_printed_bracket_is_text_before_and_after_a_link_goes_into_it():
+    """« ^[[Note by Scotus, n.17] This avails... category.]] »: no link, though it runs from « [[ » to « ]] ».
+    Read as one, its brackets left the display, and came back once a citation inside it was linked."""
+    note = "^[[*Note* *by* *Scotus*, cf. *Ord*. II d.1, n.17] This avails, as in Rom. 5, where it is said.]]"
+    linked = note.replace("Rom. 5", "[[Rom. 5|epistula-ad-romanos:caput.5]]")
+    assert al.link_display(note) == note == al.link_display(linked)

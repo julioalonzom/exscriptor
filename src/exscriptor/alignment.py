@@ -156,7 +156,9 @@ def link_display(text: str) -> str:
     bracket around a citation stays in the display. A « [[ » with another
     before its « ]] » opens no link, as on the platform: a note that opens on
     a printed bracket (« ^[[haec autem... entis], 1605 add.] ») is text, and
-    the link after it is still a link."""
+    the link after it is still a link. So is one whose last « ] » has no « | » after it
+    (a link's bracket is in its display, « [[[Rom. 4]|...]] »): « ^[[Note by Scotus, n.17] This avails... category.]] » is a note,
+    whether or not a link stands inside it."""
     out, cursor = [], 0
     while True:
         opening = text.find("[[", cursor)
@@ -166,7 +168,7 @@ def link_display(text: str) -> str:
             return "".join(out)
         inner = text[opening + 2:closing]
         out.append(text[cursor:opening])
-        if "[[" in inner:
+        if "[[" in inner or "]" in inner.rpartition("|")[2]:  # a link's own bracket is in its display
             out.append("[[")
             cursor = opening + 2
             continue
