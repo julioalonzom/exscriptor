@@ -191,7 +191,7 @@ _ORDINAL_WORDS = {"prima": 1, "secunda": 2, "tertia": 3, "quarta": 4}
 BOOK_RE = re.compile(
     r"(?<![\w])"
     # The numeral of a numbered book: "I Cor.", "1. Cor.", "Prima ad Cor."
-    r"(?:(?P<ord>[1-4]|[IVX]{1,3}|Prima|Secunda|Tertia|Quarta)\.?\s+)?"
+    r"(?:(?P<ord>[1-4]|[IVX]{1,3}|Prima|Secunda|Tertia|Quarta)(?:\.\s*|\s+))?"  # « 1.Io. » too: set tight
     r"(?:(?P<prep>[Aa]d|[Ii]n|[Ee]x)\s+)?"  # "ad Rom." / "in Ps." / "ex Ps."
     # The book's own token, then a separator: a dot ("Rom. 5", "Rom.5") or
     # whitespace ("Rom 5"). Without one there is no citation — "Isai." is not
@@ -448,6 +448,8 @@ def _candidate(
             match.group("ord") and re.search(r"(?i)\b(?:lib|l)\.\s*$", before)
             or re.search(r"(?i)\b(?:lib|l)\.\s*(?:\d+|[IVXLC]+)\.?\s*$", before)):
         return None  # « Cyrillus lib. XI in Jo. cap. 20 », « lib. 6. in Ioan. cap. 14 »: book and chapter of his commentary
+    if match.group("prep") in ("in", "In") and match.group("verse") and re.match(r"\.?\s*c\.\s*\d", text[match.end():]):
+        return None  # « Cyrill. Alex. in Io. IX. 1. c. 10 »: his commentary by its own book and chapter, no verse of John
     wide = text[max(0, start - 90):start]
     if (token == "act" and _COUNCIL.search(wide) and not _OF_THE_APOSTLES.search(wide)
             and not (match.group("chap").isdigit() and (match.group("verse") or "").isdigit())):
@@ -458,6 +460,8 @@ def _candidate(
         return None
     verse = to_number(match.group("verse")) if match.group("verse") else None
     verse_end = to_number(match.group("verse2")) if match.group("verse2") else None
+    if match.group("verse") == "l" and text[match.end("verse"):match.end("verse") + 1] == ".":
+        verse = verse_end = None  # « in Io. VI. l. V »: lectio V on the chapter, not its fiftieth verse
 
     def places(books: list[Book]) -> tuple[list, list]:
         settled, chapter_only = [], []

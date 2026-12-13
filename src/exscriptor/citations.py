@@ -271,8 +271,9 @@ _ORDINALS = "prim secund terti quart quint sext septim octav non decim undecim d
 _N = rf"(?:[0-9]{{1,3}}|[IVXLC]{{1,7}}|(?:{'|'.join(_ORDINALS)})o)"
 _LIB = r"(?:[Ll]ib(?:ro|ri|er|\.)?|[Bb]ook|[Bb]k\.?|l\.)"
 _CAP = r"(?:[Cc]ap(?:itulo|ite|ut|\.)?|c\.|[Cc]h(?:apter|ap\.|\.)?)"
-# a numeral that belongs to the reference before it: « cap. 8. de Trinitate vero », « in 4. dist. 1. q. 3 »
-_TAKEN = re.compile(rf"(?:{_CAP}|{_LIB}|{_Q}|{_A}|n\.|num\.|§|dist\w*\.?|d\.|[Pp]\.|[Pp]art\.|Sent\w*\.?|Quodl\w*\.?|tom\.|vol\.|disp\.|tract\.)\s*$")
+# a numeral that belongs to the reference before it: « cap. 8. de Trinitate vero », « in 4. dist. 1. q. 3 »,
+# « l. VIII. c. 3. n. 4. 5. de Trin. » (numbers 4 and 5)
+_TAKEN = re.compile(rf"(?:{_CAP}|{_LIB}|{_Q}|{_A}|n\.|num\.|§|dist\w*\.?|d\.|[Pp]\.|[Pp]art\.|Sent\w*\.?|Quodl\w*\.?|tom\.|vol\.|disp\.|tract\.|n\.\s*\d+[.,])\s*$")
 
 
 # a part of a distinction, not of the Summa: « in 1. dist. 17. p. 1. quaest. 2 » is Bonaventure on the Sentences

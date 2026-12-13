@@ -418,3 +418,20 @@ def test_additive_numerals_of_old_prints_are_read():
     [candidate] = C.find("Psal. XXXX", local)
     assert candidate.target == "psalmi:caput.40"
     assert C.roman_value("IIII") == 4 and C.roman_value("LXXXX") == 90 and C.roman_value("IC") is None
+
+
+def test_a_numeral_set_tight_against_its_book_is_still_the_books():
+    idx = {**index(), "ioannes": {3: 36, 6: 72, 9: 41}, "epistula-i-ioannis": {3: 24},
+           "epistula-i-ad-corinthios": {13: 13}}
+    find = lambda text: [(c.target, text[c.start:c.end]) for c in C.find(text, idx)]
+    assert find("obiecto 1.Cor. XIII. 10; 1.Io. III. 2. Deus") == [
+        ("epistula-i-ad-corinthios:13:10", "1.Cor. XIII. 10"), ("epistula-i-ioannis:3:2", "1.Io. III. 2")]
+    assert find("secundum illud (1.Io.III.2.): cum") == [("epistula-i-ioannis:3:2", "1.Io.III.2")]
+
+
+def test_a_commentary_cited_by_its_own_divisions_gives_no_verse():
+    idx = {**index(), "ioannes": {6: 72, 9: 41}}
+    find = lambda text: [(c.target, text[c.start:c.end]) for c in C.find(text, idx)]
+    assert find("Cyrill. Alex. in Io. IX. 1. c. 10, praescivisse") == []  # book IX of his commentary
+    assert find("S. Thomas. Cf. in Io. VI. l. V. ed. de Rubeis") == [("ioannes:caput.6", "in Io. VI")]  # lectio V
+    assert find("ut dicitur in Io. IX. 1: Et praeteriens") == [("ioannes:9:1", "in Io. IX. 1")]
