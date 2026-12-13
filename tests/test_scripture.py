@@ -536,3 +536,11 @@ def test_a_lecture_on_a_chapter_is_not_the_chapter():
 def test_a_book_of_a_commentary_on_a_numbered_book_is_not_its_chapter():
     """Billot: « Gregorius Magnus, l. 4 in 1 Reg. c. 3, n. 49 » is book 4 of his commentary, linked to 1 Kings 3."""
     assert whole("Gregorius Magnus, l. 4 in 1 Reg. c. 3, n. 49: « Eorum") == []
+
+
+def test_a_summary_of_two_entries_and_a_pope_named_in_brackets():
+    """Wave 5's rebuild: a summary of two entries (Briceño) and « the present Pope (John VIII.) » (Hefele) were
+    still linked."""
+    assert whole("*Sententia Sancti Thomae ad aeternitatem.* Num. 1. *Manifestos esse futurorum interpretantur.* Num. 7. "
+                 "*Opposita sententia.*") == []
+    assert whole("but the present Pope (John VIII.) had made an excellent distinction") == []

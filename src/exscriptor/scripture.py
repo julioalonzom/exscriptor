@@ -365,9 +365,9 @@ def _counts_paragraphs(match: re.Match[str], text: str) -> bool:
         return True
     heads = start == 0 or before.endswith(("\n", "*", ". "))
     # A question's summary points to its paragraphs: « *Refutatio Ludovici Molina.* Num. 1. » closing each entry.
-    # ponytail: three such entries make a summary; a text that closes three paragraphs on the book loses those links
+    # ponytail: two such entries make a summary; a text that closes two paragraphs on the book loses those links
     if (re.search(r"[A-Za-zÀ-ÿ]{3}[.?]\*?[ \t]+$", before) and re.match(r"\.?\*?[ \t]*(?:\n|$|\*)", text[match.end("chap"):])
-            and len(_SUMMARY_ENTRY.findall(text)) >= 3):
+            and len(_SUMMARY_ENTRY.findall(text)) >= 2):
         return True
     if (start == 0 or before.endswith("\n")) and re.match(r"\.\s+[A-Z]", text[match.end("chap"):]):
         return True  # « Num. 1. Quia Prooemium… »: a paragraph opens on its own number
@@ -377,7 +377,7 @@ def _counts_paragraphs(match: re.Match[str], text: str) -> bool:
 # An abbreviation a book shares with another work, known by the word before it.
 _JOHN = {"jo", "jn", "joan", "ioan", "joann", "ioann", "ioannis", "joannis", "ioannes", "john", "joh", "io"}
 # The office of a man who bears a book's name and a number: « Pope John IV », « the deacon John. I pray… »
-_OFFICE = re.compile(r"(?i)\b(?:pope|papa[em]?|antipope|king|emperor|patriarch|bishop|abbot|deacon|under)\s+$")
+_OFFICE = re.compile(r"(?i)\b(?:pope|papa[em]?|antipope|king|emperor|patriarch|bishop|abbot|deacon|under)\s+\(?$")
 _ANOTHER_WORK = (
     ({"act"}, re.compile(r"\b(?:Synod\w*|Concil\w*|Conc)\.?[\s*]*$")),  # « in VII. Synodo Act. 6 »: a council's session
     ({"rom"}, re.compile(r"\b(?:Synod\w*|Concil\w*|Conc)\.?[\s*]*$")),  # « Concil. Rom. V, can. XII »: a council held at Rome
