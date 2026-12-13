@@ -352,6 +352,8 @@ def test_residue_tells_the_numeral_thirty_from_a_placeholder():
     # a Roman numeral in a citation (Latin disputation or article numbers), not a placeholder
     assert not rx.search("Praesertim quia disputatione XXX dixisse me recordor")
     assert not rx.search("quod disputat. XXIX et XXX constituimus inter concursum")
+    # a citation set tight and then linked: the stop after it gave way to the link's bar (Molina, 2026-12-13)
+    assert not rx.search("quam regius Propheta, [[Psalm.XXX|psalmi:caput.30]], illis verbis postulabat")
     assert rx.search("Dixit XXX et constituit")
     assert not rx.search("Psalmo XXX ait regius Propheta")
     assert not rx.search("in Psalmi XXX versu 4")
