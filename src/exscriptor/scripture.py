@@ -369,6 +369,10 @@ def _counts_paragraphs(match: re.Match[str], text: str) -> bool:
     if (re.search(r"[A-Za-zÀ-ÿ]{3}[.?]\*?[ \t]+$", before) and re.match(r"\.?\*?[ \t]*(?:\n|$|\*)", text[match.end("chap"):])
             and len(_SUMMARY_ENTRY.findall(text)) >= 2):
         return True
+    # « …refellendis immorari. Num. 6. ait: «Si unusquisque Apostolorum… »: the author answered, in his number 6
+    if heads and re.match(r"\.\s+(?:ait|inquit|dicit|addit|scribit|pergit|obiicit|respondet)\s*[:,]?\s*[«\"“*]",
+                          text[match.end("chap"):]):
+        return True
     if (start == 0 or before.endswith("\n")) and re.match(r"\.\s+[A-Z]", text[match.end("chap"):]):
         return True  # « Num. 1. Quia Prooemium… »: a paragraph opens on its own number
     return heads and bool(_RANGE_OR_COLON.match(text, match.end("chap")))

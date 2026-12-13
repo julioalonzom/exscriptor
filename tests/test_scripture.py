@@ -544,3 +544,9 @@ def test_a_summary_of_two_entries_and_a_pope_named_in_brackets():
     assert whole("*Sententia Sancti Thomae ad aeternitatem.* Num. 1. *Manifestos esse futurorum interpretantur.* Num. 7. "
                  "*Opposita sententia.*") == []
     assert whole("but the present Pope (John VIII.) had made an excellent distinction") == []
+
+
+def test_an_author_s_numbered_paragraph_that_speaks_is_not_the_book_of_numbers():
+    """Wave 6, Vindiciae Bellarminianae: « Num. 6. ait: «Si unusquisque Apostolorum… » is Bellarmine's number 6."""
+    assert whole("specialiter refellendis immorari. Num. 6. ait: «Si unusquisque Apostolorum") == []
+    assert whole("ut praecipitur Num. 28. ait enim Dominus") == [("numeri:caput.28", "Num. 28")]

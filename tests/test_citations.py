@@ -236,3 +236,10 @@ def test_a_book_before_the_title_and_a_chapter_after_it_is_not_that_book():
     to book 7."""
     assert C.find("secundum quod recitat Augustinus VIII *De civitate Dei* 7 cap., qui vult", C.index()) == []
     assert [c.target for c in C.find("ut dicit Augustinus *De civitate Dei* 7, qui vult", C.index())] == ["de-civitate-dei:liber.7"]
+
+
+def test_a_distinction_with_a_capital_is_still_the_sentences():
+    """Wave 6, Cornoldi: « L. III. Dist. III. qu. 1, art. 1, quaestiuncula 2ª » was linked to the Tertia Pars."""
+    text = ("liberaretur (In III. P. quaest. 27, art. 2).» Sed de argumentis hactenus.\n\n**37.** Ut autem pateat germana "
+            "Aquinatis sententia, expedit ea quae habentur L. III. Dist. III. qu. 1, art. 1, quaestiuncula 2ª exhibere")
+    assert [c.display for c in C.find(text, C.index())] == ["III. P. quaest. 27, art. 2"]
