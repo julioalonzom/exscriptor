@@ -138,7 +138,7 @@ _NUMBERED = ("chapter", "chapters", "question", "questions", "cuestión", "cuest
 XXX_PLACEHOLDER = (
     "".join(f"(?<!(?i:{re.escape(w)}) )" for w in _NUMBERED)
     + r"(?<![IVXLCDM] et )"  # a numeral joined by "et" (« disput. XXIX et XXX »)
-    + r"(?<![.*,] )(?<!\bin )\bXXX\b(?![.,;:)\]^])(?!\s*\*)"  # « in XXX *Moral.* »: a book
+    + r"(?<![.*,] )(?<!\bin )\bXXX\b(?![.,;:)\]^|])(?!\s*\*)"  # « in XXX *Moral.* »: a book; « [[Psalm.XXX|… »: a link's own words
     + r"(?!\s+(?:and|et|y|e|ac|atque|vel|or|o)\s+[IVXLCDM]+\b)(?!\s+Distinc)"
 )
 # An asterisk after a space that opens nothing: an emptied italic (« ** »,
