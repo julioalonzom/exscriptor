@@ -462,3 +462,11 @@ def test_a_numeral_before_a_numbered_book_is_the_books_in_a_list():
     # the first letter of John has no sixth chapter: the numeral is still the letter's, so nothing is settled
     assert whole("(Eph. VI. 12; 1. Io. VI. 19; 1. Cor. II. 6)") == [
         ("epistula-ad-ephesios:6:12", "Eph. VI. 12"), ("epistula-i-ad-corinthios:2:6", "1. Cor. II. 6")]
+
+
+def test_corinthians_spelled_with_two_rs_still_takes_its_numeral():
+    """« ad Rom. cap. 1. 1. ad Corr. 2 »: the print's spelling was no book, so its numeral became a verse of Romans."""
+    assert whole("sic habetur Ioan. 1. ad Rom. cap. 1. 1. ad Corr. 2. quae et alia") == [
+        ("ioannes:caput.1", "Ioan. 1"), ("epistula-ad-romanos:caput.1", "ad Rom. cap. 1"),
+        ("epistula-i-ad-corinthios:caput.2", "1. ad Corr. 2")]
+    assert whole("Aug. de Corr. et grat. c. 12. et de Corr. c. 5") == []
