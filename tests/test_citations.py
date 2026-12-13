@@ -196,3 +196,8 @@ def test_a_link_after_a_note_that_opens_on_a_bracket_keeps_the_display():
     assert scripture.plain(linked) == text
     assert scripture._linked_targets(linked) == ["summa-theologiae:pars.I/quaestio.11/articulus.2"]
     assert not scripture.pending({"la": linked})  # the gate sees it linked, and asks for nothing
+
+
+def test_the_last_of_several_numbers_before_a_title_is_not_its_book():
+    assert found("S. Augustini tum locis aliis, tum l. VIII. c. 3. n. 4. 5. de Trin. Postquam") == []
+    assert found("ut Augustinus 5. de Trin. c. 2 docet")[0][1] == "de-trinitate:liber.5"
