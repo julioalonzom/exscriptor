@@ -377,6 +377,12 @@ _ANOTHER_WORK = (
 # council is named in the words before; the council of the Apostles is in the book (« Concilium Hierosolymitanum, Act. XV »).
 _COUNCIL = re.compile(r"(?i)\b(?:synod|concil|conc\.|council)")
 _OF_THE_APOSTLES = re.compile(r"(?i)apostol|[hi]ierosol|jerusal|\bluc")
+# A work by its own books and chapters on a book of Scripture: « Augustinus 4. super Genes. c. 23 » (De Genesi ad
+# litteram IV), « Gregorius in praefatione libri Iob cap. 2 » (the Moralia's preface), « Magister Histor., Liber
+# Deut. c. 6 », « Magister Histor. (Petrus Comestor), I. Reg. c. 6 » (the Historia scholastica on that book).
+_ON_THE_BOOK = re.compile(
+    r"(?:\b(?:\d+|[IVXLC]+)\.?[\s*]*super|(?i:\bpr(?:ae|e)fat\w*\.?(?:[\s*]*libr\w*)?"
+    r"|\bhistor\w*\.?(?:\s*\([^)]*\))?,?(?:\s*lib(?:er|ro|\.))?))[\s*]*(?:(?:[1-4]|[IV]{1,3})\.?\s*)?(?:[Ii]n\s+)?$")
 # A work in numbered pieces on a book: the number after the book is the piece's.
 _NUMBERED_PIECE = re.compile(r"\b(?:serm|hom|homil|tract|orat|enarr|quaest)\w*\.?[\s*]*(?:super[\s*]+)?$")
 
@@ -421,8 +427,10 @@ def _candidate(
     before = text[max(0, start - 40):start]
     if any(token in tokens and governor.search(before) for tokens, governor in _ANOTHER_WORK):
         return None
-    if token == "eccles" and re.search(r"\bunit\w*\.?[\s*]*$", before):
-        return None  # « Aug. de unit. Eccles. c. 19 »: his book on the unity of the Church
+    if token == "eccles" and re.search(r"\b(?:unit|[Hh]ist)\w*\.?[\s*]*$", before):
+        return None  # « Aug. de unit. Eccles. c. 19 », « Eusebius lib. III hist. Eccles. cap. 21 »: of the Church
+    if _ON_THE_BOOK.search(before) and books[0].key != "psalmi":
+        return None  # the chapter after the book is that work's own
     if match.group("chap").islower() and (
             match.group("book") == "Ex" and text[match.end("book"):match.end("book") + 1] != "."
             or match.group("chap") == "v" and re.match(r"\.\s*g\.", text[match.end("chap"):])):
@@ -486,7 +494,8 @@ def _candidate(
         plain = places(_LOOKUP.get((0, token), []))
         if (match.group("prep") or "").lower() in ("in", "ex"):
             settled, chapter_only = plain
-        elif not settled and not chapter_only and plain[0] and re.search(r"(?:^|[.:;—\n])\s*$", text[:match.start()]):
+        # (« Eph. VI. 12; 1. Io. VI. 19; 1. Cor. II. 6 »: in a list the numeral is the book's, whatever the place)
+        elif not settled and not chapter_only and plain[0] and re.search(r"(?:^|[.:—\n])\s*$", text[:match.start()]):
             settled, chapter_only = plain
     # A verse the Vulgate does not hold there leaves the chapter; an address
     # two books can carry is no link at all.
@@ -536,6 +545,13 @@ def _candidate(
             and match.group("chap").isupper() == match.group("verse").isupper()
             and not re.search(r"[a-z]", text[match.end("chap"):match.start("verse")])):
         verse = verse_end = None
+        end = match.end("chap")
+
+    # « Coloss. 3. 1. Petri 1 », « Rom. 9. 1. Cor. 10 »: the numeral of the numbered book that follows, not a verse
+    if (verse is not None and verse <= 4 and verse_end is None
+            and (after := re.match(r"\.?\s*(?:ad\s+)?([A-Z][A-Za-z]{1,14})\.?\s*(?:c(?:ap)?\.\s*)?[\dIVXLCivxlc]", text[match.end():]))
+            and any(b.ordinal for b in _LOOKUP.get((verse, after[1].lower()), []))):
+        verse = None
         end = match.end("chap")
 
     if verse is not None:

@@ -435,3 +435,30 @@ def test_a_commentary_cited_by_its_own_divisions_gives_no_verse():
     assert find("Cyrill. Alex. in Io. IX. 1. c. 10, praescivisse") == []  # book IX of his commentary
     assert find("S. Thomas. Cf. in Io. VI. l. V. ed. de Rubeis") == [("ioannes:caput.6", "in Io. VI")]  # lectio V
     assert find("ut dicitur in Io. IX. 1: Et praeteriens") == [("ioannes:9:1", "in Io. IX. 1")]
+
+
+def whole(text):
+    """Against the packaged verse index: every book of the Vulgate."""
+    return [(c.target, text[c.start:c.end]) for c in C.find(text, C.index())]
+
+
+def test_a_work_cited_by_its_own_chapters_on_a_book_is_not_the_book():
+    """Wave 3 of the citation links, 2026-12-13: each was linked to the chapter of Scripture."""
+    for text in ("secundum S. Augustinum 4. super Genes. c. 23. dies illi sex",
+                 "Eusebium lib. III hist. Eccles. cap. 21. Duodecima haeresis",
+                 "*Magister Histor., I. Reg. c. 6; Migne 198, 1299 C.*",
+                 "*Magister Histor. (Petrus Comestor), liber Deut. c. 6; Migne 198, 1253 A.*",
+                 "S. Gregorius Magnus in praefatione libri Iob cap. 2. Angelus, inquit"):
+        assert whole(text) == [], text
+    assert whole("ut dicitur Iob cap. 2. et super Genes. c. 23 glossa") == [
+        ("iob:caput.2", "Iob cap. 2"), ("genesis:caput.23", "Genes. c. 23")]
+
+
+def test_a_numeral_before_a_numbered_book_is_the_books_in_a_list():
+    assert whole("ex Act. c. 10. Eph. 6. Coloss. 3. 1. Petri 1. sed haec") == [
+        ("actus-apostolorum:caput.10", "ex Act. c. 10"), ("epistula-ad-ephesios:caput.6", "Eph. 6"),
+        ("epistula-ad-colossenses:caput.3", "Coloss. 3"), ("epistula-i-petri:caput.1", "1. Petri 1")]
+    assert whole("Rom. 9. 1. verba sunt Apostoli") == [("epistula-ad-romanos:9:1", "Rom. 9. 1")]
+    # the first letter of John has no sixth chapter: the numeral is still the letter's, so nothing is settled
+    assert whole("(Eph. VI. 12; 1. Io. VI. 19; 1. Cor. II. 6)") == [
+        ("epistula-ad-ephesios:6:12", "Eph. VI. 12"), ("epistula-i-ad-corinthios:2:6", "1. Cor. II. 6")]
