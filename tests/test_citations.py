@@ -249,3 +249,11 @@ def test_the_eudemian_ethics_in_the_prints_spellings_is_no_nicomachean_link():
     # Suárez writes « lib. 7 Ethic. ad Eudonum »: not the Nicomachean Ethics
     assert found("licet aliter in hoc sentiat lib. 7 Ethic. ad Eudonum, cap. 18.") == []
     assert found("Aristoteles 7 Ethic. ad Eudomum c. 2") == []
+
+
+def test_the_short_titles_the_prints_use_link():
+    # the Summa's « XIV *de Civ. Dei* », Franzelin's « Civ. Dei l. XII. c. 18 » and « contr. gent. l. III. c. 163 »
+    assert found("Augustinus dicit, XIV *de Civ. Dei*, quod") == [("XIV *de Civ. Dei*", "de-civitate-dei:liber.14")]
+    assert found("Aug. Civ. Dei l. XII. c. 18. Cf.") == [("Civ. Dei l. XII. c. 18", "de-civitate-dei:liber.12/caput.18")]
+    assert found("S. Th. contr. gent. l. III. c. 163") == [
+        ("contr. gent. l. III. c. 163", "summa-contra-gentiles-liber-tertius:liber.3/capitulum.163")]

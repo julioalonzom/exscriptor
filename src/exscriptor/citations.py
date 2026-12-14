@@ -84,9 +84,9 @@ class Title:
 TITLES = (
     Title(("summa-contra-gentiles-liber-primus", "summa-contra-gentiles-liber-secundus",
            "summa-contra-gentiles-liber-tertius", "summa-contra-gentiles-liber-quartus"),
-          r"(?:Summa\s+)?[Cc]ont(?:ra|\.)\s+[Gg]ent(?:iles|es|il\.|\.)|C\.\s?G\.|SCG|(?:Summa\s+)?[Aa]gainst\s+the\s+Gentiles",
+          r"(?:Summa\s+)?[Cc]ont(?:ra|r?\.)\s+[Gg]ent(?:iles|es|il\.|\.)|C\.\s?G\.|SCG|(?:Summa\s+)?[Aa]gainst\s+the\s+Gentiles",
           r"Thom(?!ist)|Th\.|Tho\.|Angelic|Aquin", probe=r"Gent|gent|C\. ?G\.|SCG"),
-    Title(("city-of-god",), r"(?:[Dd]e\s+)?[Cc]ivit(?:ate|\.)\s*Dei|(?:The\s+)?City\s+of\s+God|Ciudad\s+de\s+Dios",
+    Title(("city-of-god",), r"(?:[Dd]e\s+)?[Cc]iv(?:it(?:ate|\.)|\.)\s*Dei|(?:The\s+)?City\s+of\s+God|Ciudad\s+de\s+Dios",
           r"Aug"),
     Title(("confessions",), r"Confess(?:ionum|ionibus|iones|ions|\.)|Confesiones", r"Aug"),
     # ponytail: the book alone. A medieval text's chapters of the De Trinitate are not the Maurists'
