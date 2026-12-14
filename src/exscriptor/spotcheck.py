@@ -137,6 +137,10 @@ def clean_body_words(page_text: str) -> list[str]:
         lines.append(line)
     body = strip_notes("\n".join(lines))
     body = re.sub(r"[*_`~]", "", body)
+    # A tight setting (``tempus,aut``, ``nobis:ergo``) is one whitespace token but two words to a
+    # reader: count words as a reader sees them, so ``words_to_read`` is the number he reads
+    # (Cajetan logic, Lyons 1579: 5 of 6 spot-check "errors" were this window shift).
+    body = re.sub(r"(?<=[^\W\d_])([,;:.)])(?=[^\W\d_(])", r"\1 ", body)
     return re.findall(r"[^\s]+", body)
 
 
