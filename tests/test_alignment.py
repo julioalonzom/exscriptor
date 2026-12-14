@@ -341,3 +341,26 @@ def test_a_note_opening_on_a_printed_bracket_is_text_before_and_after_a_link_goe
 def test_a_footnote_definition_and_its_indented_paragraphs_are_no_block():
     text = "First.\n\n  Second, indented.\n\n[^1]:\tPrevented.\n\n    More of note 1.\n\n[^2]: Rom. viii. 26."
     assert al.blocks(text) == ["First.", "Second, indented."]
+
+
+def test_a_pair_whose_notes_alone_change_alike_keeps_the_live_reading():
+    # An apparatus the translation carries untranslated (the Leonine Contra Gentiles: each « *N » of the page)
+    # restored to the note its page prints: the words outside the notes are the live ones, and the notes are
+    # the source's word for word, so the pair is the published one. The anchor's spacing is the note's own.
+    live = {"id": 3, "slug": "w", "sections": [{"id": 7, "parent_id": None, "slug": "q1", "section_type": "quaestio",
+                                               "texts": {"la": {"content": LA + " ut probatum est ^[Cap. CXI.]."},
+                                                         "en": {"content": EN + " as was proved ^[Cap. CXI.]."}},
+                                               "children": []}]}
+
+    def edit(la, en):
+        return {"works": [{"slug": "w", "import_mode": "edit", "operations": [
+            {"op": "put_text", "section_id": 7, "language": lang, "content": content, "expected_text_id": i}
+            for i, (lang, content) in enumerate((("la", la), ("en", en)), 1)]}]}
+
+    la = LA + " ut probatum est^[Cap. IX, « Ineffabilis Deus ».]."
+    en = EN + " as was proved^[Cap. IX, “Ineffabilis Deus”.]."
+    assert al.pairs_by_section(edit(la, en), "la", "en", [live]) == {}
+    assert al.pairs_by_section(edit(la, en.replace("Cap. IX", "Chapter IX")), "la", "en", [live])  # notes apart
+    assert al.pairs_by_section(edit(la, en.replace("number 3", "no. 3")), "la", "en", [live])  # a word of the English
+    assert al.pairs_by_section(edit(la, en.replace("number 3, ", "number 3,\n\n")), "la", "en", [live])  # a block
+    assert al.pairs_by_section(edit(la, en), "la", "en")  # without the live text there is nothing to compare
