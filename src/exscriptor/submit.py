@@ -159,7 +159,8 @@ def main(
     after_batch_id: Annotated[Optional[list[int]], typer.Option(
         help="A pending batch on the same work that this one is built on (repeatable). The platform does not "
              "enforce the order: say in the batch summary which batch is approved first")] = None,
-    timeout: Annotated[float, typer.Option(help="Seconds to wait for the staging report")] = 120,
+    timeout: Annotated[Optional[float], typer.Option(
+        help="Seconds to wait for the staging report (default: by size, as validate.timeout_for)")] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help="Validate via /api/corpus-imports/validate without staging")] = False,
 ) -> None:
     """Stage the manifest as a pending batch and record it in staged.jsonl."""
@@ -176,6 +177,7 @@ def main(
         m = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as e:
         sys.exit(f"Invalid JSON in {path}: {e}")
+    timeout = timeout or validate.timeout_for(json.dumps({"manifest": m}).encode("utf-8"))
     if found := refusals(path, m, api):
         sys.exit("REFUSED:\n  " + "\n  ".join(found))
     try:

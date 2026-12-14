@@ -265,3 +265,21 @@ def test_a_page_list_refresh_that_drops_no_leaf_is_not_a_finding():
     assert not refreshes_pages("Work w: facsimile replaces 4 existing pages", m)  # 4 rows, 3 leaves
     assert not refreshes_pages("Work x: facsimile replaces 1 existing pages", m)
     assert not refreshes_pages("Work w: something else", m)
+
+
+def test_timeout_grows_with_the_batch(monkeypatch):
+    """The platform's dry run applies the whole batch: a 36-work wave of 11.5 MB outran a flat two minutes."""
+    assert validate.timeout_for(b"{}") == 120.0
+    assert validate.timeout_for(b"x" * 11_500_000) == 120.0 + 60.0 * 10.5
+    seen = {}
+
+    def urlopen(req, timeout):
+        seen["timeout"] = timeout
+        raise OSError("stop")
+
+    monkeypatch.setattr(validate.https, "urlopen", urlopen)
+    validate.validate_manifest({"works": [{"slug": "w", "body": "x" * 3_000_000}]}, api="http://127.0.0.1:1",
+                               token="stci_abc")
+    assert 230 < seen["timeout"] < 250
+    validate.validate_manifest({"works": []}, api="http://127.0.0.1:1", token="stci_abc", timeout=5.0)
+    assert seen["timeout"] == 5.0

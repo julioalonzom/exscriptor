@@ -68,13 +68,20 @@ def _parse_422(raw: str) -> list[str]:
     return [f"HTTP 422: {raw[:400]}"]
 
 
+def timeout_for(data: bytes) -> float:
+    """Seconds to wait for the platform's dry run of a request of ``data``: it applies the whole batch, so it
+    grows with the batch. Two minutes, and a minute for every MB past the first (a 36-work wave of 11.5 MB
+    did not answer within the old flat two minutes)."""
+    return 120.0 + 60.0 * max(0.0, len(data) / 1e6 - 1)
+
+
 def validate_manifest(
     manifest: dict,
     *,
     api: str | None = None,
     token: str | None = None,
     supersedes_batch_id: int | None = None,
-    timeout: float = 120.0,
+    timeout: float | None = None,
 ) -> dict:
     """POST ``manifest`` to ``/api/corpus-imports/validate``.
 
@@ -103,9 +110,11 @@ def validate_manifest(
     body: dict = {"manifest": manifest}
     if supersedes_batch_id is not None:
         body["supersedes_batch_id"] = supersedes_batch_id
+    data = json.dumps(body).encode("utf-8")
+    timeout = timeout or timeout_for(data)
     req = urllib.request.Request(
         f"{base}/api/corpus-imports/validate",
-        data=json.dumps(body).encode("utf-8"),
+        data=data,
         method="POST",
         headers={
             "Authorization": f"Bearer {tok}",
@@ -214,7 +223,7 @@ def gate_server_validate(
     api: str | None = None,
     token: str | None = None,
     supersedes_batch_id: int | None = None,
-    timeout: float = 120.0,
+    timeout: float | None = None,
 ) -> tuple[list[str], dict]:
     """Preflight gate wrapper: returns ``(findings, info)``.
 
@@ -254,7 +263,7 @@ def main(
         Optional[int],
         typer.Option(help="Optional pending batch id this revision would supersede"),
     ] = None,
-    timeout: Annotated[float, typer.Option(help="Seconds to wait for validation")] = 120.0,
+    timeout: Annotated[Optional[float], typer.Option(help="Seconds to wait for validation (default: by size)")] = None,
     as_json: Annotated[bool, typer.Option("--json", help="Print the raw JSON result")] = False,
 ) -> None:
     """Validate a manifest against POST /api/corpus-imports/validate without staging."""
