@@ -1,0 +1,34 @@
+schema_version: 1
+id: proclus-elementatio-theologica
+author: Proclus
+title: Elementatio theologica
+language: la
+status: source_selected
+edition:
+  type: manuscript
+  translator: William of Moerbeke
+  translation_year: 1268
+  rationale: A standalone witness to Moerbeke's translation through proposition 211; no need to extract the remainder from Berthold of Moosburg's commentary.
+source:
+  holding_institution: Biblioteca Apostolica Vaticana
+  host: DigiVatLib
+  shelfmark: Vat. lat. 2419
+  folios: 91r–105v
+  colophon: 105va
+  item_url: https://digi.vatlib.it/view/MSS_Vat.lat.2419?ling=en
+  iiif_manifest_url: https://digi.vatlib.it/iiif/MSS_Vat.lat.2419/manifest.json
+  access_checked: '2026-12-14'
+  verification: The Vatican viewer lists the folios; the Thomas-Institut catalogue identifies the range and Calma and King transcribe the colophon after proposition 211. No folio-by-folio audit or transcription was performed.
+rights:
+  original_latin_text: public_domain
+  publication_scope: Link to the Vatican scans; do not redistribute their images without permission. Any future transcription should be independent of the modern editions.
+textual_notes:
+  - Vetera Novis has all 211 propositions with proof text in Greek and English. Its Moerbeke Latin, as quoted by Berthold, currently covers propositions 1–65.
+  - This is a separate witness to the same translation, not a continuation of Berthold's commentary. Attribute any future manuscript-based text to its own witness and retain the existing attribution for propositions 1–65.
+  - The exact manuscript folio for proposition 66 has not been verified. The early printed Latin versions by Patrizi and Portus are different translations and should not be spliced into Moerbeke.
+references:
+  thomas_institut_mikrofilm_catalogue: https://ti-mikrofilme.uni-koeln.de/
+  calma_king_colophon: https://tile.loc.gov/storage-services/master/gdc/gdcebookspublic/20/21/02/53/50/2021025350/2021025350.pdf#page=8
+  vansteenkiste_1951_bibliography: https://hiw.kuleuven.be/dwmc/research/ancientphilosophy/proclus/proclused.html
+  boese_1987_critical_edition: https://lup.be/book/elementatio-theologica-translata-a-guillelmo-de-morbecca/
+  veteranovis_work: https://veteranovis.org/works/elementatio-theologica-proclus
