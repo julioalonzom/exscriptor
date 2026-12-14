@@ -243,3 +243,9 @@ def test_a_distinction_with_a_capital_is_still_the_sentences():
     text = ("liberaretur (In III. P. quaest. 27, art. 2).» Sed de argumentis hactenus.\n\n**37.** Ut autem pateat germana "
             "Aquinatis sententia, expedit ea quae habentur L. III. Dist. III. qu. 1, art. 1, quaestiuncula 2ª exhibere")
     assert [c.display for c in C.find(text, C.index())] == ["III. P. quaest. 27, art. 2"]
+
+
+def test_the_eudemian_ethics_in_the_prints_spellings_is_no_nicomachean_link():
+    # Suárez writes « lib. 7 Ethic. ad Eudonum »: not the Nicomachean Ethics
+    assert found("licet aliter in hoc sentiat lib. 7 Ethic. ad Eudonum, cap. 18.") == []
+    assert found("Aristoteles 7 Ethic. ad Eudomum c. 2") == []
