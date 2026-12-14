@@ -103,7 +103,7 @@ TITLES = (
           r"[Dd]e\s+[Gg]enerat(?:ione|\.)(?:\s+et\s+[Cc]orrupt(?:ione|\.))?|(?:On\s+)?Generation\s+and\s+Corruption",
           _ARISTOTLE, chapters=False, stop=_COMMENT + r"|[Aa]nimal", rivals=_THOMAS_TOO),
     Title(("aristotle-nicomachean-ethics",), r"Ethic(?:orum|ae|a|\.)|Eth\.|(?:Nicomachean\s+)?Ethics",
-          _ARISTOTLE, chapters=False, stop=_COMMENT + r"|(?:ad\s+)?Eudem", rivals=_THOMAS_TOO),
+          _ARISTOTLE, chapters=False, stop=_COMMENT + r"|(?:ad\s+)?Eud(?:em|on|om)", rivals=_THOMAS_TOO),
     Title(("aristotelis-analytica-posteriora",), r"Poster(?:iorum|\.)|Posterior\s+Analytics",
           _ARISTOTLE, chapters=False, stop=_COMMENT, rivals=_THOMAS_TOO),
     Title(("boethius-consolation-of-philosophy",),
