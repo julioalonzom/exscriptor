@@ -336,3 +336,8 @@ def test_a_note_opening_on_a_printed_bracket_is_text_before_and_after_a_link_goe
     note = "^[[*Note* *by* *Scotus*, cf. *Ord*. II d.1, n.17] This avails, as in Rom. 5, where it is said.]]"
     linked = note.replace("Rom. 5", "[[Rom. 5|epistula-ad-romanos:caput.5]]")
     assert al.link_display(note) == note == al.link_display(linked)
+
+
+def test_a_footnote_definition_and_its_indented_paragraphs_are_no_block():
+    text = "First.\n\n  Second, indented.\n\n[^1]:\tPrevented.\n\n    More of note 1.\n\n[^2]: Rom. viii. 26."
+    assert al.blocks(text) == ["First.", "Second, indented."]
