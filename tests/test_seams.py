@@ -300,3 +300,9 @@ def test_a_bracketed_citation_link_reads_as_its_display():
     # a printed bracket joins the link: [[[Rom. 4]|epistula-ad-romanos:caput.4]]
     linked = "Patet ex eo quod dicit Apostolus.^[[[Rom. 4]|epistula-ad-romanos:caput.4]]"
     assert seams.note_violations(linked) == []
+
+
+def test_a_reference_number_milestone_is_not_a_lowercase_start():
+    text = "{{89b23}}Quaestiones sunt aequales numero. {{89b24}}Scimus.\n\n{{89b33}}Hoc autem si est, dico."
+    assert seams.seam_violations(text, language="la") == []
+    assert seams.seam_violations("{{89b23}}quaestiones sunt.", language="la")  # a real lower-case start still is one

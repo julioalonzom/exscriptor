@@ -317,9 +317,13 @@ _GREEK_END = re.compile(r"[;;··][\s'\"”’»)\]*_]*$")
 _BLOCKQUOTE = re.compile(r"^\s*>")
 
 
+# A reference-number milestone (« {{89b23}} », Bekker's or Stephanus's) is markup, not a word: its letter is
+# no lower-case start (live audit 2026-12-14: 553 false seams on four Aristotle works after the Bekker rollout)
+_MILESTONE = re.compile(r"\{\{[^{}\n]*\}\}")
+
+
 def seam_violations(text: str, *, has_children: bool = False, language: str = ""):
-    text = _link_display(text)
-    text = _link_display(text)
+    text = _MILESTONE.sub("", _link_display(text))
     blocks = [x.strip() for x in text.split("\n\n")
               if x.strip() and not x.strip().startswith("^[")]
     greek = language.startswith("grc")
