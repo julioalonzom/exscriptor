@@ -2121,3 +2121,12 @@ def test_parity_counts_links_not_every_doubled_bracket():
     es = "Cf. Thomas de Vio [[Cayetano](/works/caietani)], q. 1. Y se demuestra por [[Lucas 10|lucas:caput.10]]."
     assert not [f for f in pf.parity({"la": la, "es": es}) if f.startswith("links")]
     assert [f for f in pf.parity({"la": la, "es": es.replace("[[Lucas 10|lucas:caput.10]]", "Lucas 10")})] == ["links differ: es=0, la=1"]
+
+
+def test_parity_counts_no_footnote_definition_as_a_block():
+    # Bernard, De gratia et libero arbitrio, with Watkin Williams's English: his notes are more than the Latin's
+    la = "Primum.\n\nSecundum.\n\n[^1]: Rom. VIII, 26."
+    en = "First.\n\nSecond.\n\n[^1]: Prevented.\n\n[^2]: Rom. viii. 26."
+    assert not [f for f in pf.parity({"la": la, "en": en}) if f.startswith("blocks")]
+    three = "Primum.\n\nSecundum.\n\nTertium.\n\n[^1]: Rom. VIII, 26."
+    assert pf.parity({"la": three, "en": en})[0].startswith("blocks differ")  # a paragraph more still counts
