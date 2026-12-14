@@ -759,8 +759,10 @@ def link_section(
         # a psalm whose every side gives a verse, and not the same verse, is two psalms: a translation may number
         # the Psalter by the Hebrew (Deane's Proslogion « Psalms xxxvi. 8 » for the Vulgate's 35, 9, beside the
         # Latin's « Psal. XXXVI, 39 »). A side that cites the psalm alone (« Psalmi XLV ») still pairs by chapter.
-        cited = {_chapter(c.target) for language in texts for c in rest[language]
-                 if c.target.startswith("psalmi:caput.")}
+        # (a side's link already in the text counts as its citation: Anselm's Latin was linked before Deane's English)
+        cited = {_chapter(t) for language in texts
+                 for t in [c.target for c in rest[language]] + list(have[language])
+                 if t.startswith("psalmi:caput.")}
         rest = {language: [c for c in candidates if not c.target.startswith("psalmi:") or _chapter(c.target) in cited]
                 for language, candidates in rest.items()}
         spare = {language: Counter(_chapter(t) for t in (have[language] - Counter(want)).elements())

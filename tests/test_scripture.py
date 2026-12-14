@@ -382,6 +382,8 @@ def test_a_psalm_cited_by_verse_on_every_side_pairs_only_by_its_address():
     assert out["en"][0] == "a broken spirit (Ps. 50:17)."
     same = C.link_section({"la": "ut ait Psal. L, 19.", "en": "as Ps. 50:19 says."}, index())
     assert same["en"][0] == "as [[Ps. 50:19|psalmi:50:19]] says."  # the same address still pairs
+    linked = C.link_section({"la": "ut ait [[Psal. XXXVI, 39|psalmi:36:39]].", "en": "as Ps. 36:8 says."}, index())
+    assert linked["en"][0] == "as Ps. 36:8 says."  # nor when the Latin's verse is linked already
     alone = C.link_section({"la": "Psalmi L dicitur.", "en": "Ps. 50:19 says."}, index())
     assert alone["en"][0] == "[[Ps. 50:19|psalmi:50:19]] says."  # a Latin that names the psalm alone still pairs
     other = C.link_section({"la": "ut ait Rom. IV, 3.", "en": "as Romans iv. 5 says."}, index())
