@@ -2115,6 +2115,16 @@ def test_the_ratchet_counts_a_finding_whose_example_holds_an_apostrophe():
     assert pf._ratchet_key("text-screen", now) == ("section-12439 [en]: unpaired_quotes", 4)
 
 
+def test_the_ratchet_counts_a_lower_case_numeral_whatever_example_it_quotes():
+    """The finding quotes its first match; a batch that capitalizes « cap. xiv » leaves « q. xlii » first, and the
+    live text's six were not recognised (Ferrariensis on the Contra Gentiles IV, notes restored, 2026-12-14)."""
+    tail = "; house style rule 1: `expand run` capitalizes them; `python3 -m exscriptor.house citations <files>` for a translation)"
+    live = "section-8388 [la]: 6 × lower-case roman numeral in a citation ('cap. xiv'" + tail
+    now = "section-8388 [la]: 2 × lower-case roman numeral in a citation ('q. xlii'" + tail
+    assert pf._ratchet_key("residue", live)[0] == pf._ratchet_key("residue", now)[0]
+    assert (pf._ratchet_key("residue", live)[1], pf._ratchet_key("residue", now)[1]) == (6, 2)
+
+
 def test_parity_counts_links_not_every_doubled_bracket():
     """Bañez, Spanish: « [[Cayetano](/works/…)] » is a bracketed Markdown link, and was counted as a citation."""
     la = "Et probatur ex illo [[Luc. 10|lucas:caput.10]]: Qui vos audit."

@@ -2876,6 +2876,9 @@ def _ratchet_key(gate: str, finding: str) -> tuple[str, int]:
     if gate == "translation" and (m := TRANSLATION_KIND.match(finding)):
         return f"{m[1]}: {m[2]}", 1  # an edit shifts block numbers and the quoted words
     f = re.sub(r" near (['\"]).*\1$", "", finding, flags=re.S)  # repr quotes with " when the words hold an apostrophe
+    # « 3 × lower-case roman numeral in a citation ('q. xlii'; house style… »: the example is the first match, so
+    # capitalizing one numeral changes which is quoted (Ferrariensis, notes restored, 2026-12-14)
+    f = re.sub(r"\((['\"]).*?\1; ", "(", f, count=1, flags=re.S)
     m = re.match(r"(.*?: )(\d+) × (.*)$", f, flags=re.S)
     return (m[1] + m[3], int(m[2])) if m else (f, 1)
 
