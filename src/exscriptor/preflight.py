@@ -725,15 +725,10 @@ def _seam_findings(key: str, lang: str, content: str, *, has_children: bool = Fa
     )
 
 
-NOTE_DEFINITION = re.compile(r"\[\^[^\]\n]+\]:")
-
-
 def parity(langs: dict[str, str]) -> list[str]:
     """Block, footnote and link counts that differ across one section's languages."""
     out = []
-    # a « [^1]: … » definition is no block to the platform's parallel reader (vetera-novis
-    # parallel_alignment.py): a translator's own notes add definitions, never paragraphs (Bernard, 2026-12-14)
-    for label, measure in (("blocks", lambda c: sum(not NOTE_DEFINITION.match(b.lstrip()) for b in alignment.blocks(c))),
+    for label, measure in (("blocks", lambda c: len(alignment.blocks(c))),
                            ("footnotes", lambda c: len(FOOTNOTE.findall(c)) - len(EDITORIAL.findall(c))),
                            ("links", scripture.link_count)):  # a link, not every « [[ »: « [[Cayetano](/works/…)] » is none
         counts = {lang: measure(c) for lang, c in langs.items()}
