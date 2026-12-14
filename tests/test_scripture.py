@@ -312,12 +312,13 @@ def test_a_word_before_a_numbered_book_does_not_take_its_numeral():
 
 
 def test_a_fathers_exposition_is_cited_by_its_own_paragraph():
-    idx = {**index(), "psalmi": {49: 23, 68: 37, 103: 35, 118: 176}}
+    idx = {**index(), "psalmi": {49: 23, 57: 12, 68: 37, 103: 35, 118: 176}}
     find = lambda text: [(c.target, text[c.start:c.end]) for c in C.find(text, idx)]
     assert find("generantis »^[257. Enarr. in Ps. 49, 2; ML 36, 565]") == [("psalmi:caput.49", "in Ps. 49")]
     assert find("Hilarius, Tractatus in Ps 118, 14; R 892") == [("psalmi:caput.118", "in Ps 118")]
     assert find("^[Enarrat. in Psalm. ciii, vers. 14, Serm. III.]") == [("psalmi:103:14", "in Psalm. ciii, vers. 14")]
     assert find("3 Enarr. in Ps. 68, 3, sermo 1, n. 4 (PL 36)") == [("psalmi:68:3", "in Ps. 68, 3")]
+    assert find("S. Augustinus, Enarrat. in Ps. 57, 9. n. 18.") == [("psalmi:57:9", "in Ps. 57, 9")]
     assert find("ut dicitur in Ps. 49, 2: Ex Sion") == [("psalmi:49:2", "in Ps. 49, 2")]
     idx["lucas"] = {2: 52}
     assert find("(Theophylact., Enarr. in Luc. ii, 8)") == [("lucas:2:8", "in Luc. ii, 8")]
