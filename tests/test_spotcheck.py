@@ -270,3 +270,7 @@ def test_a_page_the_run_reader_never_finished_is_always_sampled(tmp_path):
     m = sc.sample(wd, count=1, words_per_sample=14)
     other = [t["page"] for t in m["tasks"] if t["kind"] == "other-reader"]
     assert other and set(other) == {"pg-005.md"}
+
+
+def test_clean_body_words_counts_a_tight_setting_as_two_words():
+    assert sc.clean_body_words("tempus,aut quod est:ergo (nobis)sed 3.5 a.b") == ["tempus,", "aut", "quod", "est:", "ergo", "(nobis)", "sed", "3.5", "a.", "b"]
