@@ -201,10 +201,16 @@ def screen_text(content: str, language: str = "la", *, codes: set[str] | None = 
     return out
 
 
+_NOTE_DEFINITION = re.compile(r"^\[\^[^\]\n]+\]:.*(?:\n(?:[ \t]+\S.*|[ \t]*(?=\n[ \t]+\S)))*", re.M)
+
+
 def markdown_block_count(content: str) -> int | None:
     """Top-level CommonMark alignment-unit count (matching Vetera Novis parallel_block_counts)."""
     if _MARKDOWN is None:
         return None
+    # the platform lifts « [^1]: … » definitions (and their indented paragraphs) out before it counts
+    # (vetera-novis parallel_alignment.py); CommonMark without the footnote plugin reads each as a paragraph
+    content = _NOTE_DEFINITION.sub("", content)
     count = 0
     for tok in _MARKDOWN.parse(content):
         if tok.type == "list_item_open":
