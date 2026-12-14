@@ -147,7 +147,19 @@ def blocks(content: str) -> list[str]:
         out.append(text[start:m.start()])
         start = m.end()
     out.append(text[start:])
+    # nor is a « [^1]: … » definition a paragraph: the reader lifts it out with the notes (a translator's own
+    # notes, Bernard's De gratia with Watkin Williams's English, 2026-12-14); its indented paragraphs go with it
+    if "[^" in text:
+        kept, in_note = [], False
+        for b in out:
+            in_note = bool(_NOTE_DEFINITION.match(b.strip())) or (in_note and b[:1] in " \t")
+            if not in_note:
+                kept.append(b)
+        out = kept
     return [b.strip() for b in out if b.strip()]
+
+
+_NOTE_DEFINITION = re.compile(r"\[\^[^\]\n]+\]:")
 
 
 def links(text: str) -> list[tuple[int, int, int, int]]:
