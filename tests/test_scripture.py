@@ -374,6 +374,20 @@ def test_a_chapter_the_latin_cites_pairs_with_the_verse_its_translation_gives():
         "epistula-ad-romanos:caput.5", "epistula-ad-romanos:5:1"]
 
 
+def test_a_psalm_cited_by_verse_on_every_side_pairs_only_by_its_address():
+    # Anselm's Proslogion 25 with Deane's English (2026-12-14): the Latin's « Psal. XXXVI, 39 » and the English
+    # « Psalms xxxvi. 8 », Hebrew numbering for the Vulgate's 35, 9, are two verses: neither is linked to the other's
+    out = C.link_section({"la": "sacrificium Deo (Psal. L, 19).", "en": "a broken spirit (Ps. 50:17)."}, index())
+    assert out["la"][0] == "sacrificium Deo (Psal. L, 19)."
+    assert out["en"][0] == "a broken spirit (Ps. 50:17)."
+    same = C.link_section({"la": "ut ait Psal. L, 19.", "en": "as Ps. 50:19 says."}, index())
+    assert same["en"][0] == "as [[Ps. 50:19|psalmi:50:19]] says."  # the same address still pairs
+    alone = C.link_section({"la": "Psalmi L dicitur.", "en": "Ps. 50:19 says."}, index())
+    assert alone["en"][0] == "[[Ps. 50:19|psalmi:50:19]] says."  # a Latin that names the psalm alone still pairs
+    other = C.link_section({"la": "ut ait Rom. IV, 3.", "en": "as Romans iv. 5 says."}, index())
+    assert other["en"][0] == "as [[Romans iv. 5|epistula-ad-romanos:4:5]] says."  # another book still pairs by chapter
+
+
 def test_a_translation_of_fixed_live_text_gets_only_the_links_the_source_has():
     linked = "Ut [[Rom. 5, 12|epistula-ad-romanos:5:12]] dicit."
     out = C.link_section({"la": linked, "en": "As Rom. 5:12 says."}, index(), fixed=frozenset({"la"}))
