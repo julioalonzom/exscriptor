@@ -134,6 +134,24 @@ def note_spans(text: str) -> list[tuple[int, int]]:
     return spans
 
 
+QUOTE_MARKS = re.compile(r"\s*[«»“”\"]\s*")
+
+
+def apart(content: str) -> tuple[list[str], list[str]]:
+    """Each block's words without its inline notes (links shown as printed; the spacing of
+    a note's anchor is the note's), and every note's words, quotation marks aside."""
+    words, notes = [], []
+    for block in blocks(content):
+        at, kept = 0, []
+        for start, end in note_spans(block):
+            kept.append(block[at:start])
+            notes.append(" ".join(QUOTE_MARKS.sub(" ", link_display(block[start + 2:end - 1])).split()))
+            at = end
+        kept.append(block[at:])
+        words.append(re.sub(r"\s+", "", link_display("".join(kept))))
+    return words, notes
+
+
 def blocks(content: str) -> list[str]:
     """Paragraphs as the parallel reader pairs them. The reader moves each
     inline note out before numbering, so a blank line inside ``^[…]`` (a
@@ -219,6 +237,15 @@ def pairs_by_section(manifest: dict, source: str, target: str,
         """The live text with link targets added: the words a reader sees are the live ones."""
         return (key, lang) in was and link_display(content) == link_display(was[key, lang])
 
+    def notes_only(key: str, content: str) -> bool:
+        """Both texts are the live ones outside their inline notes, block by block, and the
+        notes are the source's word for word: an untranslated apparatus, mended alike in both."""
+        if key not in own_source or (key, source) not in was or (key, target) not in was:
+            return False
+        s, t = apart(own_source[key]), apart(content)
+        return (s[0] == apart(was[key, source])[0] and t[0] == apart(was[key, target])[0]
+                and len(s[0]) == len(t[0]) and s[1] == t[1])
+
     own_source = {key: content for key, lang, content in manifest_texts(manifest) if lang == source}
     for key, lang, content in manifest_texts(manifest):
         if lang != target or key in live:
@@ -230,6 +257,9 @@ def pairs_by_section(manifest: dict, source: str, target: str,
         # So does a pair this batch only links (a citation given its target, in both texts or
         # one): it is the published pair, word for word.
         if linked_only(key, target, content) and (key not in own_source or linked_only(key, source, own_source[key])):
+            continue
+        # So does a pair whose notes alone the batch changes, and alike in both texts.
+        if notes_only(key, content):
             continue
         tgt[key] = content
     return {k: (src.get(k), v) for k, v in tgt.items()}
