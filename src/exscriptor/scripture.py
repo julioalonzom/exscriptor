@@ -557,11 +557,11 @@ def _candidate(
 
     # « Enarr. in Ps. 49, 2; ML 36, 565 », « Tractatus in Ps 118, 14 »: a Father's exposition is cited by the psalm
     # and its own paragraph. (« Enarrat. in Psalm. ciii, vers. 14 » names the verse; so does « Enarr. in Ps. 68, 3,
-    # sermo 1, n. 4 », where the paragraph follows.)
+    # sermo 1, n. 4 » and « Enarrat. in Ps. 57, 9. n. 18 », where the paragraph follows.)
     if (verse is not None and match.group("prep") in ("in", "In") and book.key == "psalmi"
             and re.search(r"(?i)\b(?:enarr|tract)\w*\.?[\s*]*$", before)
             and not re.search(r"(?i)\bv\w*\.?\s*$", text[match.end("chap"):match.start("verse")])
-            and not re.match(r",\s*(?:serm|n\.)", text[match.end():])):
+            and not re.match(r"[,.]\s*(?:serm|n\.)", text[match.end():])):
         verse = verse_end = None
         end = match.end("chap")
 
