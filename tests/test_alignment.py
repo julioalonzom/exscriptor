@@ -364,3 +364,28 @@ def test_a_pair_whose_notes_alone_change_alike_keeps_the_live_reading():
     assert al.pairs_by_section(edit(la, en.replace("number 3", "no. 3")), "la", "en", [live])  # a word of the English
     assert al.pairs_by_section(edit(la, en.replace("number 3, ", "number 3,\n\n")), "la", "en", [live])  # a block
     assert al.pairs_by_section(edit(la, en), "la", "en")  # without the live text there is nothing to compare
+
+
+def test_rescreen_keeps_the_reports_source_language_and_never_drops_readings(tmp_path):
+    """A Greek report re-screened without --source-language once became a report of errors
+    (« no source text »), its 46 readings gone (Plato's Phaedrus, 2026-12-18)."""
+    m = {"works": [{"slug": "w", "sections": [
+        {"section_key": "s1", "texts": [{"language": "grc", "content": "Πρῶτον.\n\nΔεύτερον."},
+                                        {"language": "en", "content": "First.\n\nSecond."}]}]}]}
+    mp, rp = tmp_path / "m.json", tmp_path / "r.json"
+    mp.write_text(json.dumps(m))
+    runner = CliRunner()
+    assert runner.invoke(al.app, ["screen", str(mp), "--report", str(rp), "--source-language", "grc"]).exit_code == 0
+    keys = [l.split()[1] for l in runner.invoke(al.app, ["show", str(mp), "--report", str(rp)]).output.splitlines()
+            if l.startswith("=== ")]
+    dp = tmp_path / "d.json"
+    dp.write_text(json.dumps({k: {"verdict": "aligned", "note": f"pair {k}: the ordinal rendered in both"}
+                              for k in keys}))
+    assert runner.invoke(al.app, ["dispose", str(mp), "--report", str(rp), "--dispositions", str(dp)]).exit_code == 0
+    read = rp.read_text()
+    r = runner.invoke(al.app, ["screen", str(mp), "--report", str(rp)])  # no --source-language: the report's
+    assert r.exit_code == 0, r.output
+    assert runner.invoke(al.app, ["check", str(mp), "--report", str(rp)]).exit_code == 0
+    r = runner.invoke(al.app, ["screen", str(mp), "--report", str(rp), "--source-language", "la"])
+    assert r.exit_code == 1 and "not written" in r.output
+    assert rp.read_text() == read
