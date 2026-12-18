@@ -39,6 +39,9 @@ Gates:
   library      the same for every other work in the library the finder knows
                (``citations.find``: the Summa, the Contra Gentiles, Augustine,
                Aristotle…): a citation its outline settles is a link.
+  link-targets every Scripture link goes where its words say: the finder, run on the
+               text with each link reduced to its words, reads that target there. A
+               printer's wrong numeral is corrected in the words (house style rule 4).
   alignment    a batch carrying any translation (with the live source via
                ``--source`` when the batch has none) has a complete alignment report for its
                current text, one per translated language (``alignment check``; default
@@ -783,6 +786,32 @@ def gate_parity(manifest, sources: list[dict] = (), *, store: cache.Store | None
 
 def gate_scripture(manifest, sources: list[dict] = (), *, store: cache.Store | None = None) -> list[str]:
     return gate_links(manifest, sources, store=store)[0]
+
+
+def gate_link_targets(manifest, *, store: cache.Store | None = None) -> list[str]:
+    """A Scripture link the finder would not make at its place: the words cite another place or none
+    (« [[Psalm. 8|psalmi:81:6]] », « Pope [[John XI|ioannes:caput.11]] »). A printer's wrong numeral is
+    corrected in the words, with its editor's note (house style rule 4), never linked past them. A right link
+    the finder alone does not make takes a waiver saying why."""
+    cached = store is not None and store.enabled
+    bible, out, live = scripture.index(), [], set()
+    for key, langs in sections_by_key(manifest).items():
+        for lang, text in langs.items():
+            if "[[" not in text:
+                continue
+            ck = cache.hash_str(text)
+            hit = store.get("link_targets", ck) if cached else None
+            if hit is None:
+                hit = [f"{key} [{lang}]: link {display!r} -> {target}, where the words read "
+                       f"{('as ' + finder) if finder else 'as no citation'}"
+                       for display, target, finder in scripture.contradicted(text, bible)]
+                if cached:
+                    store.set("link_targets", ck, hit)
+            live.add(ck)
+            out.extend(hit)
+    if cached:
+        store.prune("link_targets", live)
+    return out
 
 
 def gate_links(manifest, sources: list[dict] = (), *, store: cache.Store | None = None) -> tuple[list[str], list[str]]:
@@ -2802,7 +2831,7 @@ def _work_spot_check_config(work_dir: Path) -> tuple[bool, float]:
 # gates over it, and a finding the live text already had is pre-existing: reported,
 # counted in the live debt, but not the batch's to carry. Without the live text
 # (offline, a text since replaced) the whole section answers, as before.
-RATCHET = ("residue", "orthography", "breathing", "spelling", "quotes", "seams", "parity", "scripture", "library", "duplicates", "translation")
+RATCHET = ("residue", "orthography", "breathing", "spelling", "quotes", "seams", "parity", "scripture", "library", "link-targets", "duplicates", "translation")
 
 
 def live_before(manifest: dict, api: str | None = None) -> dict[tuple[int, str], str]:
@@ -3043,6 +3072,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         "parity": gate_parity(manifest, src_docs, store=store),
         "scripture": (links := gate_links(manifest, src_docs, store=store))[0],
         "library": links[1],
+        "link-targets": gate_link_targets(manifest, store=store),
         "alignment": gate_alignment(manifest, alignment_report, src_docs, source_language),
         "duplicates": gate_duplicates(manifest, store=store),
         "duplicate-pages": [] if edit_only else duplicate_pages(work_dir, store=store),
@@ -3104,6 +3134,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
                  "spelling": gate_spelling(bm, spelling, allow), "quotes": gate_quotes(bm),
                  "seams": gate_seams(bm, src_docs), "parity": gate_parity(bm, src_docs),
                  "scripture": (links_before := gate_links(bm, src_docs))[0], "library": links_before[1],
+                 "link-targets": gate_link_targets(bm),
                  "duplicates": gate_duplicates(bm), "gloss": gate_gloss(bm, source_language),
                  "translation": gate_translation(bm, source_language),
                  **({"unknown": gate_unknown(bm, vocab, judged, own_verdicts, backed=backed)} if judged else {})}

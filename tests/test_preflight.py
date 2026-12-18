@@ -2140,3 +2140,12 @@ def test_parity_counts_no_footnote_definition_as_a_block():
     assert not [f for f in pf.parity({"la": la, "en": en}) if f.startswith("blocks")]
     three = "Primum.\n\nSecundum.\n\nTertium.\n\n[^1]: Rom. VIII, 26."
     assert pf.parity({"la": three, "en": en})[0].startswith("blocks differ")  # a paragraph more still counts
+
+
+def test_link_targets_refuses_a_link_its_words_contradict():
+    """Hurtado, « Psalm. 8 » linked to Psalm 81, 6 (unlink-2, 2026-12-14): a link past the print's numeral."""
+    m = {"works": [{"slug": "w", "sections": [{"section_key": "s", "texts": [
+        {"language": "la", "content": "Obiicies [[Psalm. 8|psalmi:81:6]]. Et [[Psalm. 81|psalmi:caput.81]]."}]}]}]}
+    found = pf.gate_link_targets(m)
+    assert len(found) == 1 and "'Psalm. 8' -> psalmi:81:6, where the words read as psalmi:caput.8" in found[0], found
+    assert "link-targets" in pf.RATCHET
