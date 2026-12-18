@@ -204,7 +204,16 @@ def repair(text: str, title_after: str | None = None, vocab: set | None = None,
     # closing-delimiter rules and renders as stray stars on the platform
     head = text_screen.GLUED_BOLD_NUMERAL.sub(r"\1 ", head)
     head = re.sub(r"(?<=[\w)\]*»”])[ \t]+([,;:])(?!\d)", r"\1", head)
-    text = re.sub(r"(?<=[\w)»”])[ \t]+\.(?=\s|$)", ".", head) + sep + tail
+    head = re.sub(r"(?<=[\w)»”])[ \t]+\.(?=\s|$)", ".", head)
+    # the space a reader drops after a stop where the print is set tight (eſſemus,nec; operari.Idcoq;
+    # abiiciatur(ait)): without it two words are one token to expand and to collation. A stop between
+    # single letters (q.d., i.e.), one inside a figure (1,000) and a link's target stay.
+    def tight(part: str) -> str:
+        part = re.sub(r"(?<=[^\W\d_])([,;:)])(?=[^\W\d_&])", r"\1 ", part)
+        part = re.sub(r"(?<=[^\W\d_]{2})\.(?=[^\W\d_]{2}|\d)|(?<=\d)\.(?=[^\W\d_]{2})", ". ", part)
+        return re.sub(r"(?<=[^\W\d_])\((?=[^\W\d_])", " (", part)
+    head = "".join(x if i % 2 else tight(x) for i, x in enumerate(re.split(r"(\]\([^)\s]*\)|<[^>\n]*>)", head)))
+    text = head + sep + tail
     if not title_after:
         text = re.sub(r"(?m)^(\*\*[^*\n]+\*\*[ \t]*\n\s*)\*\*\*([^*\n]+)\*\*\*[ \t]*$", r"\1*\2*", text)
     text = _carry_italics(text)
