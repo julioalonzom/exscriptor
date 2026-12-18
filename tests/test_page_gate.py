@@ -276,3 +276,11 @@ def test_reread_escalates_a_page_withheld_twice_without_a_paid_call(tmp_path, mo
     monkeypatch.setattr(gemini_batch_run, "call", lambda *a, **k: pytest.fail("a third request is grinding"))
     g.reread(tmp_path, prompt, "models/m")
     assert list(json.loads((run / "escalate.json").read_text())) == ["1"]
+
+
+def test_repair_spaces_a_tight_stop():
+    got, _ = g.repair("eſſemus,nec operari.Idcoq;vt abiiciatur(ait)& q.d. 1,000 art.2.de i.e. a:b\n<!-- notes: joins-next:para -->\n")
+    assert got.startswith("eſſemus, nec operari. Idcoq; vt abiiciatur (ait)& q.d. 1,000 art. 2. de i.e. a: b\n")
+    assert "joins-next:para" in got
+    link = "vt [dicit](aquinas-in-primam:pars.I/quaestio.60/articulus.1) Thomas\n"
+    assert g.repair(link)[0] == link
