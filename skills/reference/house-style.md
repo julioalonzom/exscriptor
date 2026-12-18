@@ -126,6 +126,14 @@ Each of these was once a judgement call. Apply the rule; do not re-decide it.
    *Quiquid*; read *Quidquid*.]]`. Several go in order, each in its own
    brackets; a footnote that runs over pages takes them at the end of its
    last piece (the `⟦CONTINUED-NOTE⟧` block).
+   **A citation's wrong numeral is a printer's error like any other**
+   (2026-12-18: Hurtado's « Psalm. 8 » for *Ego dixi, dii estis*, Psalm
+   81; Franzelin's « 1. Io. VI. 19 », where 1 John has five chapters).
+   When the words it cites settle the place, the numeral is corrected,
+   `^[Editor's note: the print reads Pſalm. 8.; read Pſalm. 81.]` follows,
+   and the link goes where the corrected words say. Never link the print's
+   numeral to another place: preflight's `link-targets` refuses a link whose
+   words name another place or none.
 5. **A missing full stop** at the end of a complete paragraph (typically a
    full, justified line at the foot of a column) is supplied, with a ledger
    row (`normalization`, rung `scan`), and no editor's note.

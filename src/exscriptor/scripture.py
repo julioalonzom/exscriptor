@@ -679,6 +679,31 @@ def find_links(
     return out
 
 
+def contradicted(text: str, chapter_verses: dict[str, dict[int, int]]) -> list[tuple[str, str, str]]:
+    """(display, target, the finder's target or "") for each Scripture link the finder does not make at its place:
+    the words cite another place, or no citation at all (« Pope John XI » linked to John 11). The finders read the
+    words as ``find_links`` does, every link reduced to its display; a library link is not read here."""
+    from exscriptor import citations  # citations imports this module
+    shown, spans, cursor = [], [], 0
+    for start, display, display_end, end in alignment.links(text):
+        shown.append(text[cursor:start])
+        at = sum(map(len, shown))
+        shown.append(text[display:display_end])
+        spans.append((at, at + display_end - display, text[display:display_end], text[display_end + 1:end - 2].strip()))
+        cursor = end
+    shown = "".join(shown) + text[cursor:]
+    verses = find(shown, chapter_verses)
+    found = _drop_overlaps(verses + citations.find(shown, others=[(c.start, c.end) for c in verses]))
+    out = []
+    for at, to, display, target in spans:
+        if target.split(":")[0] not in chapter_verses:
+            continue
+        here = [c for c in found if c.start < to and c.end > at]
+        if target not in [c.target for c in here]:
+            out.append((display, target, here[0].target if here else ""))
+    return out
+
+
 def breaks_emphasis(text: str, candidate: Candidate) -> bool:
     """Whether linking the citation would leave its italic markers literal.
 

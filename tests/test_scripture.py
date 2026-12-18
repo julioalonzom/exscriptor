@@ -565,3 +565,20 @@ def test_an_author_s_numbered_paragraph_that_speaks_is_not_the_book_of_numbers()
     """Wave 6, Vindiciae Bellarminianae: « Num. 6. ait: «Si unusquisque Apostolorum… » is Bellarmine's number 6."""
     assert whole("specialiter refellendis immorari. Num. 6. ait: «Si unusquisque Apostolorum") == []
     assert whole("ut praecipitur Num. 28. ait enim Dominus") == [("numeri:caput.28", "Num. 28")]
+
+
+class Contradicted(unittest.TestCase):
+    """A link the finder would not make at its place: the words cite another place, or nothing (unlink-2, 2026-12-14:
+    181 such links went live because no gate read the links a batch already carried)."""
+
+    def test_a_link_to_a_place_its_words_do_not_name(self):
+        text = "Obiicies, [[Psalm. 50|psalmi:118:6]]. Ego dixi; et [[Psalm. 118|psalmi:caput.118]]."
+        self.assertEqual(C.contradicted(text, index()), [("Psalm. 50", "psalmi:118:6", "psalmi:caput.50")])
+
+    def test_a_link_whose_words_name_no_citation(self):
+        text = "Pope [[John VI|ioannes:caput.6]] wrote; but [[Io. VI|ioannes:caput.6]] says."
+        found = C.contradicted(text, index())
+        self.assertEqual([(d, t) for d, t, _ in found], [("John VI", "ioannes:caput.6")])
+
+    def test_a_library_link_is_not_read(self):
+        self.assertEqual(C.contradicted("ut [[Infra, art. 4|summa-theologiae:pars.III/quaestio.25/articulus.4]]", index()), [])
