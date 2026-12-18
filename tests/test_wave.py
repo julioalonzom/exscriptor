@@ -71,3 +71,23 @@ def test_join_refuses_a_work_whose_preflight_is_stale(tmp_path):
     p.write_text(p.read_text() + " ")
     with pytest.raises(SystemExit, match="preflight has not passed"):
         wave.join([p], tmp_path / "w", "pass", "T", "S")
+
+
+def test_join_carries_create_works_whole(tmp_path):
+    ps = []
+    for slug in ("a", "b"):
+        p = _work(tmp_path, slug)
+        m = json.loads(p.read_text())
+        w = m["works"][0]
+        del w["operations"], w["mode"]
+        w.update(import_mode="create", sections=[{"section_key": "c1", "texts": [{"language": "en", "content": "A."}]}])
+        p.write_text(json.dumps(m))
+        p.with_name(p.stem + ".preflight.json").write_text(json.dumps(
+            {"passed": True, "sha256": hashlib.sha256(p.read_bytes()).hexdigest(), "gates": {}}))
+        ps.append(p)
+    (path,) = wave.join(ps, tmp_path / "w", "new", "Two works", "New works.")
+    batch = json.loads(path.read_text())
+    assert [w["slug"] for w in batch["works"]] == ["a", "b"]
+    assert all("operations" not in w and w["sections"][0]["section_key"] == "c1" for w in batch["works"])
+    rep = json.loads((tmp_path / "w" / "alignment" / "new-1.json").read_text())
+    assert set(rep["sections"]) == {"a/dialogue", "b/dialogue"}

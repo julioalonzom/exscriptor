@@ -1,7 +1,7 @@
 """Join per-work manifests into a few wave batches, and stage them in order.
 
 A corpus-wide pass (a reference scheme over every work of an author, say) builds one
-manifest per work, and each passes its own preflight. The editor approves a handful of
+manifest per work, and each passes its own preflight; so do new works (``create``), which ride whole. The editor approves a handful of
 waves, not one batch per work:
 
     python3 -m exscriptor.wave join <work>/manifests/x-*.json --out <work> --stem x-wave \\
@@ -165,14 +165,15 @@ def join(manifests: list[Path], out: Path, stem: str, title: str, summary: str,
             have.add((gate, f["finding"]))
     wp.write_text(json.dumps(W, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
-    split = {s: parts(w["operations"], lines) for s, w in works.items()}
+    # a create work (new text, nothing deleted) rides whole: one part, the work entry itself
+    split = {s: parts(w["operations"], lines) if "operations" in w else [w] for s, w in works.items()}
     waves = plan(works, split, max_works, max_mb)
     (out / "manifests").mkdir(parents=True, exist_ok=True)
     (out / "alignment").mkdir(parents=True, exist_ok=True)
     paths = []
     for n, wave in enumerate(waves, 1):
         name = f"{stem}-{n}"
-        ws = [dict(works[s], operations=split[s][k]) for s, k in wave]
+        ws = [dict(works[s], operations=split[s][k]) if "operations" in works[s] else works[s] for s, k in wave]
         text = [summary] if any(k == 0 for _, k in wave) else []
         later = [f"{s} (part {k + 1} of {len(split[s])})" for s, k in wave if k]
         if later:
