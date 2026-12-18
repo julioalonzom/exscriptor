@@ -274,6 +274,14 @@ def test_citation_gaps_compare_cited_numerals_as_numbers():
     assert al.citation_gaps("Verbum.^[Ioan. 16, 13.]^[Gal. 4, 6.]", "Word.^[Gal. 4, 6.]") == ([13, 16], [])
 
 
+
+def test_a_plural_abbreviation_is_not_a_numeral():
+    # « ll. cc. » (locis citatis) and « pp. » are plurals; minuscule numerals carry an i, v or x
+    assert al.citation_gaps("SS. Patrum ll. cc. et S. Th. 1. q. 23. a. 4. et aliis ll. cc.",
+                            "the Fathers in the cited works, and St Thomas, 1. q. 23. a. 4. and elsewhere") == ([], [])
+    assert al.citation_gaps("Ita Petav. l. I. c. 5. n. 5. sqq.", "So Petavius, book I, ch. 5, n. 5ff.") == ([], [])
+    assert al.citation_gaps("q. cxl, a. ii", "q. 140, a. 2") == ([], [])
+
 def test_screen_flags_a_pair_whose_citation_changed():
     la = LA.replace("numero 9 satis longa.", "numero nono, Matth. 25. satis longa.")
     en = EN.replace("number 9, long enough.", "number nine, Matt. 24, long enough.")
