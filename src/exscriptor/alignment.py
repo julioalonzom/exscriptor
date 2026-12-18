@@ -445,7 +445,8 @@ def screen_cmd(
     manifest: Annotated[Path, typer.Argument()],
     report: Annotated[Path | None, typer.Option(help="Alignment report JSON (default: <work>/alignment/<stem>.json)")] = None,
     target: Annotated[str, typer.Option(help="Target language")] = "en",
-    source_language: Annotated[str, typer.Option("--source-language")] = "la",
+    source_language: Annotated[str | None, typer.Option(
+        "--source-language", help="Default: the report's own, else la")] = None,
     source: Annotated[list[Path], typer.Option(help="Live snapshot(s) holding the source text")] = None,
     seed: Annotated[int, typer.Option()] = 0,
     rate: Annotated[float, typer.Option(help="Share of internal pairs sampled per section")] = 0.05,
@@ -453,10 +454,20 @@ def screen_cmd(
     """Flag the pairs that must be read; keep dispositions of unchanged pairs."""
     report = report or default_report_path(manifest, target)
     m, srcs = _load(manifest, source)
-    pairs = pairs_by_section(m, source_language, target, srcs)
     prev = json.loads(report.read_text(encoding="utf-8")) if report.exists() else {}
     seed = prev.get("seed", seed)
+    source_language = source_language or prev.get("source_language", "la")
+    pairs = pairs_by_section(m, source_language, target, srcs)
     sections = screen(pairs, seed=seed, rate=rate, previous=prev.get("sections"))
+    # A run that errors where the report holds readings would throw them away: refuse, write nothing.
+    lost = [k for k, e in sections.items() if e.get("error")
+            and any(f.get("disposition") for f in (prev.get("sections") or {}).get(k, {}).get("flags", []))]
+    if lost:
+        for k in lost:
+            print(f"  ERROR {k}: {sections[k]['error']}")
+        print(f"{report} not written: {len(lost)} section(s) holding readings would become errors "
+              f"(source language {source_language}; the report's is {prev.get('source_language')})")
+        raise typer.Exit(1)
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(json.dumps({"source_language": source_language, "target": target, "seed": seed,
                                   "sections": sections}, ensure_ascii=False, indent=1) + "\n",
