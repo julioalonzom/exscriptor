@@ -181,6 +181,10 @@ exits 0. Draw lessons from approved batches only.
 
 ## Revisions and order
 
+- **A pass over many works goes up in a few waves**, not a batch per work: each work's
+  manifest passes its own preflight, then `python3 -m exscriptor.wave join` makes the waves
+  under the platform's limits (100 s a request, 300 report lines a work, one slug per root
+  section) and `python3 -m exscriptor.wave stage` stages them in order. See its docstring.
 - **A pending batch is corrected by a revision:** `<stem>-v2.json` and
   `--supersedes-batch-id`. Approving the tip rejects its pending ancestors.
   A slug is spent even by a refused batch.
