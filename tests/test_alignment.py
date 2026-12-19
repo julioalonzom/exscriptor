@@ -281,6 +281,9 @@ def test_a_plural_abbreviation_is_not_a_numeral():
                             "the Fathers in the cited works, and St Thomas, 1. q. 23. a. 4. and elsewhere") == ([], [])
     assert al.citation_gaps("Ita Petav. l. I. c. 5. n. 5. sqq.", "So Petavius, book I, ch. 5, n. 5ff.") == ([], [])
     assert al.citation_gaps("q. cxl, a. ii", "q. 140, a. 2") == ([], [])
+    # an English « e. g. if » or « i. e. is » cites nothing
+    assert al.citation_gaps("Οἷον εἰ τὸ Α", "e. g. if A is, i. e. is not") == ([], [])
+    assert al.citation_gaps("c. v, n. x", "ch. 5, n. 10") == ([], [])
 
 def test_screen_flags_a_pair_whose_citation_changed():
     la = LA.replace("numero 9 satis longa.", "numero nono, Matth. 25. satis longa.")

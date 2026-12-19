@@ -67,8 +67,9 @@ LOW, HIGH = 0.5, 2.0
 
 # A numeral: Arabic, Roman capitals (a lone I, V or X only before « . » or « , »,
 # so the English pronoun is not one), or Roman minuscules with an i, v or x in
-# them (« l. », « c. », « ll. cc. » are liber, caput and their plurals).
-_N = r"(?:\d+|[IVXLCDM]{2,}|[IVX](?=[.,])|(?=[lc]*[ivx])[ivxlc]{2,}|[ivx])"
+# them (« l. », « c. », « ll. cc. » are liber, caput and their plurals); a lone
+# i, v or x not run on into a word (the « if » and « is » of « e. g. if »).
+_N = r"(?:\d+|[IVXLCDM]{2,}|[IVX](?=[.,])|(?=[lc]*[ivx])[ivxlc]{2,}|[ivx](?![a-z]))"
 # Cited numerals: right after an abbreviation's period, with their list
 # (« c. 3, 4 », « nn. 27–28 ») and a « sqq. ».
 _SQQ = r"(?:s|ss|sq|sqq|f|ff)?(?!\w)"  # « 77s », « 247ff »
