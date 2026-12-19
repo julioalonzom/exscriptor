@@ -641,3 +641,16 @@ def test_a_leaf_is_measured_against_the_text_with_its_scripture_links(tmp_path):
     m = bm.build(w, "create", ["la"], None)
     assert m["works"][0]["sections"][1]["texts"][0]["content"] == linked
     assert m["works"][0]["facsimile"][1]["text_offset"] == linked.index("Finis")
+
+
+def test_refuses_a_canonical_locus_the_platform_cannot_parse(tmp_path):
+    """Aristotle 2026-12-19: a one-section work's « textus » passed every local gate; staging refused it."""
+    work(tmp_path)
+    s = json.loads((tmp_path / "structure.json").read_text())
+    for loc, ok in (("textus", False), ("quaestio.1", True), ("pars.1/quaestio.1", True), ("q.1.2", False)):
+        s["sections"][1]["canonical_locus"] = loc
+        (tmp_path / "structure.json").write_text(json.dumps(s))
+        r = subprocess.run([sys.executable, "-m", "exscriptor.manifest", str(tmp_path), "--mode", "create",
+                            "--languages", "la,en", "--out", str(tmp_path / "m.json")], capture_output=True, text=True)
+        assert (r.returncode == 0) == ok, (loc, r.stdout)
+        assert ok or "type.ordinal" in r.stdout
