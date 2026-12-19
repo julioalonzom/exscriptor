@@ -582,3 +582,11 @@ class Contradicted(unittest.TestCase):
 
     def test_a_library_link_is_not_read(self):
         self.assertEqual(C.contradicted("ut [[Infra, art. 4|summa-theologiae:pars.III/quaestio.25/articulus.4]]", index()), [])
+
+
+def test_an_editions_tome_is_not_a_book():
+    idx = {**index(), "apocalypsis-ioannis": {20: 15}, "psalmi": {134: 21}}
+    find = lambda text: [(c.target, text[c.start:c.end]) for c in C.find(text, idx)]
+    # Reiser's sigla: « Le III. » the Leonine edition's tome III, « Pa XVI. » the Parma's
+    assert find("et in hoc 1. libro lect. 24.^[318. *Le III. Ap. XX.*], iam supra") == []
+    assert find("ut dicitur Ap. XX, 4 et Ps. 134, 7.") == [("apocalypsis-ioannis:20:4", "Ap. XX, 4"), ("psalmi:134:7", "Ps. 134, 7")]
