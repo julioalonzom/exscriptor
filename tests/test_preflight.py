@@ -2149,3 +2149,10 @@ def test_link_targets_refuses_a_link_its_words_contradict():
     found = pf.gate_link_targets(m)
     assert len(found) == 1 and "'Psalm. 8' -> psalmi:81:6, where the words read as psalmi:caput.8" in found[0], found
     assert "link-targets" in pf.RATCHET
+
+
+def test_a_waiver_matches_its_finding_whatever_the_greek_accent_code_point():
+    from exscriptor.preflight import waiver_key
+    oxia = "x block 1: TAIL-TERMINAL: 'no sentence-terminal: \u1f73\u03ba \u03c4\u1ff6\u03bd'"
+    tonos = oxia.replace("\u1f73", "\u03ad")
+    assert waiver_key("seams", oxia) == waiver_key("seams", tonos)

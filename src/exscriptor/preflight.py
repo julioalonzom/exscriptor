@@ -1853,8 +1853,10 @@ def waiver_key(gate: str, finding: str) -> str:
     """A finding as a waiver matches it: without the numbers the tool regenerates. A corpus count
     moves with every lexicon or text change, so a waiver written against « (12905 in the corpus) »
     stopped applying at the next build (Leonine tome II: an afternoon of waivers invalidating each
-    other, schola-thomistica #649); a seam's block number shifts with any change above it."""
-    finding = CORPUS_COUNT.sub("(N in the corpus)", finding)
+    other, schola-thomistica #649); a seam's block number shifts with any change above it. Unicode is
+    compared in NFC: a waiver typed with the tonos (έ, U+03AD) matches a finding quoting the oxia (έ,
+    U+1F73) that First1K's Greek prints (Prior Analytics I 31, 2026-12-19)."""
+    finding = unicodedata.normalize("NFC", CORPUS_COUNT.sub("(N in the corpus)", finding))
     return seams.waiver_key(finding) if gate == "seams" else finding
 
 
