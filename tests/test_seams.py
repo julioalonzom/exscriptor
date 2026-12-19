@@ -7,6 +7,14 @@ def test_emphasized_list_labels_are_not_lowercase_starts():
     assert not [v for v in seams.seam_violations(text) if v[1] == "LOWER-START"]
 
 
+def test_a_bracketed_enumerator_is_a_list_label():
+    # Joachim's De lineis insecabilibus (Oxford 1908) opens his arguments "(ii) Again, ...", "(a) Since ...":
+    # 28 false LOWER-START findings; a word in brackets that is not an enumerator is still a seam
+    text = "Thesis.\n\n(ii) Again, if there is an Idea.\n\n(a) Since the Now.\n\n(12) Twelfth.\n\n(and so) on."
+    found = [v for v in seams.seam_violations(text) if v[1] == "LOWER-START"]
+    assert len(found) == 1
+
+
 def test_letter_marker_with_asterisks_around_the_letter_is_a_list_item():
     # Franzelin's print sets the letter alone in italics: "*a*) Nihil ..." is a list item
     text = "Thesis dicit.\n\n*a*) Nihil omnino aliud.\n\n*b*) Alii ex Patribus."
