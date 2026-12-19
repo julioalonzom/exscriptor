@@ -634,8 +634,8 @@ def rekey_cmd(
     from exscriptor import house
     rep = json.loads(report.read_text(encoding="utf-8"))
     lang, target = rep.get("source_language", "la"), rep["target"]
-    old = pairs_by_section(json.loads(old_manifest.read_text(encoding="utf-8")), lang, target)
-    new = pairs_by_section(json.loads(new_manifest.read_text(encoding="utf-8")), lang, target)
+    old_doc, new_doc = (_load(p, None)[0] for p in (old_manifest, new_manifest))  # keyed as `show` keys them
+    old, new = pairs_by_section(old_doc, lang, target), pairs_by_section(new_doc, lang, target)
     from exscriptor.orthography_screen import manifest_units
     texts = [t for _, t in manifest_units(json.loads(new_manifest.read_text(encoding="utf-8")), lang)]
     carried, unread = rekey(old, new, rep, house.work_rows(house.default_map(), texts)[0])
