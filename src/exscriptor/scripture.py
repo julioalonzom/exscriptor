@@ -400,6 +400,9 @@ _OF_THE_APOSTLES = re.compile(r"(?i)apostol|[hi]ierosol|jerusal|\bluc")
 _ON_THE_BOOK = re.compile(
     r"(?:\b(?:\d+|[IVXLC]+)\.?[\s*]*super|(?i:\bpr(?:ae|e)fat\w*\.?(?:[\s*]*libr\w*)?"
     r"|\bhistor\w*\.?(?:\s*\([^)]*\))?,?(?:\s*lib(?:er|ro|\.))?))[\s*]*(?:(?:[1-4]|[IV]{1,3})\.?\s*)?(?:[Ii]n\s+)?$")
+# An edition's tome before the words: « ^[Le III. Ap. XX.] », « Pa XVI. 353 » (Reiser's sigla for the Leonine and
+# Parma editions of St Thomas): what follows is a place in that edition, not a book of Scripture.
+_EDITION_TOME = re.compile(r"\b(?:Le|Pa)\s+[IVXLC]+\.[\s*]*$")
 # A work in numbered pieces on a book: the number after the book is the piece's.
 _NUMBERED_PIECE = re.compile(r"\b(?:serm|hom|homil|tract|orat|enarr|quaest)\w*\.?[\s*]*(?:super[\s*]+)?$")
 
@@ -449,6 +452,8 @@ def _candidate(
         return None  # « Pope John IV. », « papa Ioan. 2. in extravaganti », and « John IV. » wherever the text names that pope
     if not match.group("verse") and re.match(r"[,.]?\s*lect(?:ure|\.)", text[match.end():]):
         return None  # « Sanctus Thomas I Cor. xi, lect. 3 », « In 1 Cor c. 13 lect. 4 »: his lecture on the chapter
+    if _EDITION_TOME.search(text[max(0, match.start("book") - 20):match.start("book")]):
+        return None  # « Le III. Ap. XX »: the Leonine edition's tome III (not the ordinal of a book), its appendix XX
     if token == "eccles" and re.search(r"\b(?:unit|[Hh]ist)\w*\.?[\s*]*$", before):
         return None  # « Aug. de unit. Eccles. c. 19 », « Eusebius lib. III hist. Eccles. cap. 21 »: of the Church
     if _ON_THE_BOOK.search(before) and books[0].key != "psalmi":
