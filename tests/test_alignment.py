@@ -414,3 +414,25 @@ def test_rekey_carries_a_pair_whose_text_changed_only_in_its_spacing():
     carried, unread = al.rekey(old, new, rep, [])
     assert list(carried) == [al.pair_key("s", 1, "Ὁ μέγας, ἡ δὲ μικρά.", "The great, the small.")]
     assert unread == ["s#2: changed beyond the house rules"]
+
+
+def test_rekey_keys_a_milestoned_text_as_show_does(tmp_path):
+    """Mechanica 2026-12-19: the text carries Bekker milestones; `rekey` hashed them while `show`
+    strips them, so every carried key was refused as stale."""
+    def doc(grc):
+        return {"works": [{"slug": "w", "sections": [{"section_key": "s", "texts": [
+            {"language": "grc", "content": grc}, {"language": "en", "content": "{{847a1}}The great, the small."}]}]}]}
+    old, new, rp, out = (tmp_path / n for n in ("old.json", "new.json", "r.json", "c.json"))
+    old.write_text(json.dumps(doc("{{847a1}}Ὁ μέγας,ἡ δὲ μικρά.")))
+    new.write_text(json.dumps(doc("{{847a1}}Ὁ μέγας, ἡ δὲ μικρά.")))
+    runner = CliRunner()
+    assert runner.invoke(al.app, ["screen", str(old), "--report", str(rp), "--source-language", "grc"]).exit_code == 0
+    key = runner.invoke(al.app, ["show", str(old), "--report", str(rp)]).output.split()[1]
+    (tmp_path / "d.json").write_text(json.dumps({key: {"verdict": "aligned", "note": "the great and the small, one sentence"}}))
+    assert runner.invoke(al.app, ["dispose", str(old), "--report", str(rp), "--dispositions",
+                                  str(tmp_path / "d.json")]).exit_code == 0
+    assert runner.invoke(al.app, ["rekey", str(old), str(new), "--report", str(rp), "--out", str(out)]).exit_code == 0
+    rp2 = tmp_path / "r2.json"
+    runner.invoke(al.app, ["screen", str(new), "--report", str(rp2), "--source-language", "grc"])
+    shown = runner.invoke(al.app, ["show", str(new), "--report", str(rp2)]).output.split()[1]
+    assert list(json.loads(out.read_text())) == [shown]
