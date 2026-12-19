@@ -156,7 +156,14 @@ pages (`diplomatic/`; a legacy modern work without `page_files`:
       adjudicate only the disagreements, letting the OCR layer settle what
       it can first. Each disagreement is a site made with
       `exscriptor.shared witness-sites` and read blind on its own line:
-      `references/hard-sites.md`.
+      `references/hard-sites.md`. Which readers a job pays for is the
+      payer's choice: on 19 benchmark pages an independent second reader,
+      its disagreements adjudicated, took main-text error from 1.53% to
+      1.38%. If the second reader is a model you serve yourself and it
+      returns token log-probabilities, give them to `witness-sites
+      --confidence`: the sites where it doubted its own word are set aside
+      (a third fewer to read, no right correction lost there). A reader
+      that returns none (Gemini): read every site.
    4. **Lexicon**: every unknown word gets one verdict in
       `<work>/lexicon-verdicts.tsv` before staging (`references/unknown-words.md`: the list,
       the verdicts, the print confusions that are never variants). The forms
