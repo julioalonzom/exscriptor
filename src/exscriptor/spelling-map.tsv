@@ -14,6 +14,10 @@ faemin	femin	tier 1: false ae
 foelic	felic	tier 1: false oe
 faelic	felic	tier 1: false ae
 coel	cael	tier 1: false oe for caelum (CT cael- 383 / 1; Vatican 61 / 1)
+coelect	coelect	keep: co-electus, chosen together (1 Pet. 5, 13 « coelecta »), not caelum
+Coele$	Coele	keep: Coele Syria (Greek Κοίλη), a name, not caelum
+Coelen$	Coelen	keep: Coelen Syriam (the Greek accusative), a name, not caelum
+Coeles$	Coeles	keep: Coeles Syriae (the Greek genitive), a name, not caelum
 coena	cena	tier 1: false oe for cena (CT cena 1 / 0); coenobium is not caught (coeno-)
 moer	maer	tier 1: false oe for maeror (Vatican maer- 4 / 0)
 Moerbek	Moerbek	keep: the name Moerbeke (Guillelmus de Moerbeka)
