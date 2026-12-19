@@ -564,6 +564,14 @@
           ],
           "default": null,
           "title": "Description"
+        },
+        "classifications": {
+          "items": {
+            "$ref": "#/$defs/AuthorClassificationReference"
+          },
+          "type": "array",
+          "maxItems": 20,
+          "title": "Classifications"
         }
       },
       "required": [
@@ -832,6 +840,26 @@
           ],
           "default": null,
           "title": "Facsimile"
+        },
+        "contributors": {
+          "items": {
+            "$ref": "#/$defs/CorpusWorkContributorManifest"
+          },
+          "type": "array",
+          "maxItems": 50,
+          "title": "Contributors"
+        },
+        "reference_scheme": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 32
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reference Scheme"
         }
       },
       "required": [
@@ -1846,6 +1874,20 @@
           ],
           "default": null,
           "title": "Role"
+        },
+        "translation_key": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1,
+              "pattern": "^[a-z0-9-]+$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Translation Key"
         }
       },
       "required": [
@@ -1973,6 +2015,109 @@
       ],
       "title": "UpdateWorkOperation",
       "type": "object"
+    },
+    "AuthorClassificationReference": {
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/AuthorClassificationKind"
+        },
+        "slug": {
+          "type": "string",
+          "maxLength": 100,
+          "minLength": 1,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "title": "Slug"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "kind",
+        "slug"
+      ],
+      "title": "AuthorClassificationReference",
+      "description": "A reference to one existing controlled author term."
+    },
+    "AuthorClassificationKind": {
+      "type": "string",
+      "enum": [
+        "intellectual_school",
+        "religious_order",
+        "ecclesial_honor"
+      ],
+      "title": "AuthorClassificationKind"
+    },
+    "CorpusWorkContributorManifest": {
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": [
+            "co_author",
+            "editor",
+            "compiler",
+            "translator",
+            "introduction",
+            "transcriber"
+          ],
+          "title": "Role"
+        },
+        "language": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Language"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 255
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Note"
+        },
+        "author_key": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 255,
+              "pattern": "^[a-z0-9][a-z0-9._:-]*$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Author Key"
+        },
+        "author_slug": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 255,
+              "pattern": "^[a-z0-9-]+$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Author Slug"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "role"
+      ],
+      "title": "CorpusWorkContributorManifest",
+      "description": "One bibliographic credit on a work (translator, editor, transcriber,\netc.), referencing an Author record rather than a platform user account."
     }
   },
   "additionalProperties": false,
