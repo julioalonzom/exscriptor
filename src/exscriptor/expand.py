@@ -104,7 +104,33 @@ DROP_CAP_SMALL = re.compile(r"(?m)^((?:\^\[[^\]\n]*\])?[ \t]*\*{0,2})(?![IVXLCDM
 LIGATURES = {"æ": "ae", "œ": "oe", "Æ": "Ae", "Œ": "Oe"}
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 METADATA = re.compile(r"⟦(?:M|R|R-NOTE|NOTE-CONTINUES|CONTINUED-NOTE)⟧")
-EDITOR_NOTE = re.compile(r"^(?:⟦R-NOTE⟧\s*)?(?:\d+\.\s*)?Editor['’]s note", re.I)
+# a note's label may be its number or « N. » (Scotus Academicus: ^[N. Editor's note: …])
+EDITOR_NOTE = re.compile(r"^(?:⟦R-NOTE⟧\s*)?(?:(?:\d+|N)\.\s*)?Editor['’]s note", re.I)
+# an editor's note set in brackets inside a print's note: ^[*Matth.* 25. [Editor's note: the print reads …]]
+BRACKETED_NOTE = re.compile(r"(?<!\^)\[(?=(?:(?:\d+|N)\.\s*)?Editor['’]s note)", re.I)
+
+
+def _closing(text: str, j: int) -> int:
+    """The index of the bracket that closes the one at ``j`` (the end, if none does)."""
+    depth, k = 0, j
+    while k < len(text):
+        depth += {"[": 1, "]": -1}.get(text[k], 0)
+        if depth == 0:
+            break
+        k += 1
+    return k
+
+
+def _bracketed(text: str) -> list[tuple[bool, str]]:
+    """``text`` with each bracketed editor's note (``[Editor's note: …]``) protected."""
+    out, start = [], 0
+    for m in BRACKETED_NOTE.finditer(text):
+        if m.start() < start:
+            continue
+        k = _closing(text, m.start())
+        out += [(False, text[start:m.start()]), (True, text[m.start():k + 1])]
+        start = k + 1
+    return out + [(False, text[start:])]
 
 
 def split_protected(text: str) -> list[tuple[bool, str]]:
@@ -118,17 +144,12 @@ def split_protected(text: str) -> list[tuple[bool, str]]:
             continue
         start = i = 0
         while (j := part.find("^[", i)) >= 0:
-            depth, k = 0, j + 1
-            while k < len(part):
-                depth += {"[": 1, "]": -1}.get(part[k], 0)
-                if depth == 0:
-                    break
-                k += 1
+            k = _closing(part, j + 1)
             if EDITOR_NOTE.match(part[j + 2:k].strip()):
-                out += [(False, part[start:j]), (True, part[j:k + 1])]
+                out += [*_bracketed(part[start:j]), (True, part[j:k + 1])]
                 start = k + 1
             i = k + 1
-        out.append((False, part[start:]))
+        out += _bracketed(part[start:])
     pieces = []
     for protected, part in out:
         if protected:
