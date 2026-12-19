@@ -257,3 +257,10 @@ def test_the_short_titles_the_prints_use_link():
     assert found("Aug. Civ. Dei l. XII. c. 18. Cf.") == [("Civ. Dei l. XII. c. 18", "de-civitate-dei:liber.12/caput.18")]
     assert found("S. Th. contr. gent. l. III. c. 163") == [
         ("contr. gent. l. III. c. 163", "summa-contra-gentiles-liber-tertius:liber.3/capitulum.163")]
+
+
+def test_no_citation_runs_into_the_next_paragraph():
+    # Cajetan: « librorum *Ethicorum*.⏎⏎III. In responsione »: the III opens the next paragraph
+    assert found("ut patet in processu librorum *Ethicorum*.\n\nIII. In responsione ad primum") == []
+    assert found("ut patet in processu librorum *Ethicorum* III. In responsione") == [
+        ("*Ethicorum* III", "aristotle-nicomachean-ethics:book.3")]

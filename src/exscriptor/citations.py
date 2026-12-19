@@ -363,7 +363,7 @@ def find(text: str, loci=None, others=()) -> list[Candidate]:
         context[start:end] = " " * (end - start)
     context = "".join(context)
     found = _summa(summa, text, context, loci) + [c for title, ms in titled for c in _titled(title, ms, text, context, loci)]
-    return scripture._drop_overlaps(found)
+    return scripture._drop_overlaps([c for c in found if not scripture.ACROSS_PARAGRAPHS.search(c.display)])
 
 
 # --------------------------------------------------------------------------

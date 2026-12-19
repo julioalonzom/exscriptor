@@ -300,6 +300,11 @@ class Candidate:
         return f"[[{self.display}|{self.target}]]"
 
 
+# A citation does not run on into the next paragraph: « [[Eph.⏎⏎I. 11| » is a seam in the text, or the number
+# that opens the next paragraph read as the chapter (« Ethicorum.⏎⏎III. In responsione »). Either way, no link.
+ACROSS_PARAGRAPHS = re.compile(r"\n[ \t]*\n")
+
+
 def find(
     text: str,
     chapter_verses: dict[str, dict[int, int]],
@@ -324,7 +329,7 @@ def find(
             position = candidate.end
         else:
             position = match.end() if match.group("book").lower() in _TOKENS else match.end("book")
-    return _drop_overlaps(candidates)
+    return _drop_overlaps([c for c in candidates if not ACROSS_PARAGRAPHS.search(c.display)])
 
 
 # « Num. » is also an editor's « number »: the paragraph of the work just cited, or a note of the apparatus.
