@@ -291,3 +291,19 @@ def test_citations_command_rewrites_a_translation(tmp_path):
     r = CliRunner().invoke(house.app, ["citations", str(f)])
     assert r.exit_code == 0 and "1 citation numerals" in r.output
     assert f.read_text(encoding="utf-8") == "As he says^[Leonine edition: Qu. IX, art. 6.]."
+
+
+def test_coelectus_and_coele_syria_are_not_caelum():
+    rows = house.read_map(house.default_map())
+    text = "ecclesia coelecta, in discordia coelectum; invasit Coelen Syriam, Coeles Syriae; coelum, Coelestis"
+    assert house.apply_spelling(text, rows)[0] == (
+        "ecclesia coelecta, in discordia coelectum; invasit Coelen Syriam, Coeles Syriae; caelum, Caelestis")
+
+
+def test_labelled_and_bracketed_editors_notes_quote_the_print():
+    rows = house.read_map(house.default_map())
+    text = ("Sic Isaiae 66.^[N. Editor's note: the print reads \"Ieremiae 66\" (Coelum sedes mea).]: *Coelum sedes*"
+            "^[*Matth.* 25. [Editor's note: the print reads tanquam [[Matth. 26|x]].] tanquam] nunquam")
+    assert house.apply_spelling(text, rows)[0] == (
+        "Sic Isaiae 66.^[N. Editor's note: the print reads \"Ieremiae 66\" (Coelum sedes mea).]: *Caelum sedes*"
+        "^[*Matth.* 25. [Editor's note: the print reads tanquam [[Matth. 26|x]].] tamquam] numquam")
