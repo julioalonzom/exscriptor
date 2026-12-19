@@ -62,14 +62,27 @@ classical Latin differs (*intelligere*, *conditio*, *poenitentia*,
   is from *obex*, not *obiicere*.
 - **Give the evidence in the reason**: the class, and counts where you have
   them (`corpus presertim 2`, `Mastrius 1757, d. 1: tamquam 24 / tanquam 7`).
-- **Run the tests**: `python3 -m pytest tests/test_house.py`. The list must
-  parse (a malformed row refuses the whole list), and
+- **Add a test and run them**: `python3 -m pytest tests/test_house.py`. The
+  list must parse (a malformed row refuses the whole list), and
   `test_shipped_list_parses_and_guards_the_known_traps` holds the traps
-  above; add yours to it.
+  above. Add to it a word each new row must change and one it must leave
+  alone: the `proof` check asks every pull request for a test that fails
+  without its change.
 
 `python3 -m exscriptor.house candidates --lexicon <your lexicon>` lists
 variant pairs a text has both of that the list does not decide yet: a good
 place to start (see the README).
+
+### Opening the pull request
+
+Fork the repository, put the rows and their test on a branch, and open a
+pull request. An agent (Claude Code, Codex) can do all of it from a
+spreadsheet or a list of your decisions: point it at this file.
+
+Three checks run: `pytest`, `proof`, and `guardrail`. `guardrail` stays red
+on purpose. The spelling list is editorial policy that no test can judge,
+and a pull request from a fork is never merged automatically: the maintainer
+reads every row and merges it.
 
 ### What happens after a merge
 
