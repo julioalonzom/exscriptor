@@ -228,6 +228,23 @@ confidence, and always for structure and for anything a translation depends
 on. The witness ladder for edge-cut text: `references/screens.md`, "A sixth
 screen".
 
+**Before calling a site unreadable, read it on the scanner's original
+image.** A PDF built for download is compressed, and the compression
+erases faint print first: small marginal notes, superscripts, a light
+asterisk. On archive.org the original leaves sit in the item's
+`<id>_jp2.zip` and one leaf is fetched alone:
+`https://archive.org/download/<id>/<id>_jp2.zip/<id>_jp2%2F<id>_NNNN.jp2`
+(`NNNN` is the PDF page, zero-padded). The five *Contra Gentiles* notes
+three free readers and the escalation left unread (2026-12-19) were all
+plain on those leaves. Faint text that reads backwards is the next page
+showing through: mirror the crop, and compare it with that page.
+
+**A reference mark the print sets without a note** (nothing beside it,
+nothing carried to the next page) is not reproduced: there is nothing to
+transmit. Ledger row `"verdict": "corrected", "deleted": true`, with the
+evidence. The same holds for a speck or a superscript numeral a reader took
+for a mark.
+
 **Printer's errors** (standing policy, no per-edition confirmation):
 
 - *Certain error* (a citation contradicting the verse it quotes, an
