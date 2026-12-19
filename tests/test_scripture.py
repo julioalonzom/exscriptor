@@ -590,3 +590,11 @@ def test_an_editions_tome_is_not_a_book():
     # Reiser's sigla: « Le III. » the Leonine edition's tome III, « Pa XVI. » the Parma's
     assert find("et in hoc 1. libro lect. 24.^[318. *Le III. Ap. XX.*], iam supra") == []
     assert find("ut dicitur Ap. XX, 4 et Ps. 134, 7.") == [("apocalypsis-ioannis:20:4", "Ap. XX, 4"), ("psalmi:134:7", "Ps. 134, 7")]
+
+
+def test_no_citation_runs_into_the_next_paragraph():
+    idx = {**index(), "epistula-ad-ephesios": {1: 23}, "psalmi": {93: 23}, "epistula-ad-romanos": {9: 33}}
+    find = lambda text: [(c.target, text[c.start:c.end]) for c in C.find(text, idx)]
+    assert find("*propositum* Rom. IX.11; Eph.\n\nI. 11; et") == [("epistula-ad-romanos:9:11", "Rom. IX.11")]
+    assert find("Et iterum (Psal.\n \n93): Dominus scit") == []
+    assert find("Et iterum (Psal.\n93): Dominus scit") == [("psalmi:caput.93", "Psal.\n93")]  # a line break is no paragraph
