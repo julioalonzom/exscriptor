@@ -252,6 +252,17 @@ def test_a_latin_title_takes_the_house_pass_its_text_took(tmp_path):
     assert m["works"][0]["sections"][1]["title"] == "De caelo:"
 
 
+def test_create_carries_the_works_reference_scheme(tmp_path):
+    # Aristotle's Parva naturalia, 2026-12-18: a new work's Bekker milestones are refused
+    # unless the create sets reference_scheme, which the builder refused as unknown.
+    d = work(tmp_path)
+    cfg = json.loads((d / "work.json").read_text())
+    cfg["manifest"]["work"]["reference_scheme"] = "bekker"
+    (d / "work.json").write_text(json.dumps(cfg))
+    m = bm.build(d, "create", ["la", "en"], None)
+    assert m["works"][0]["reference_scheme"] == "bekker"
+
+
 def test_create_refuses_a_work_field_the_platform_does_not_take(tmp_path, capsys):
     # Hurtado pilot 3: work.json carried `manifest_key`, retired from the create schema on
     # 2026-10-19; preflight passed and only the submit wrapper's schema check caught it.

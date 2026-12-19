@@ -140,7 +140,8 @@ APPEND_WORK_KEYS = {"slug", "title", "canonical_key", "relations"}
 CREATE_WORK_KEYS = {"import_mode", "author_key", "author_slug", "title", "original_title",
                     "original_language", "slug", "canonical_key", "relations", "description",
                     "publication_year", "catalogue_position", "series_key", "series_slug",
-                    "part_title", "standalone", "is_complete", "align_parallel_paragraphs"}
+                    "part_title", "standalone", "is_complete", "align_parallel_paragraphs",
+                    "contributors", "reference_scheme"}
 # CorpusWorkSeriesManifest in the platform's schema (``skills/reference/manifest-schema.json``).
 WORK_SERIES_KEYS = {"series_key", "author_key", "author_slug", "title", "slug",
                     "description", "unit_label", "catalogue_position"}
