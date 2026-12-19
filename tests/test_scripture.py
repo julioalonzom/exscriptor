@@ -308,7 +308,8 @@ def test_a_word_before_a_numbered_book_does_not_take_its_numeral():
     # No verse of the Gospel, or no sentence opened: the numeral is the book's, and what that book lacks stays plain.
     idx = {**idx, "ioannes": {3: 36, 5: 47, 9: 41, 21: 25}, "epistula-ii-ioannis": {1: 13}, "epistula-i-ioannis": {3: 24, 5: 21}}
     assert find("Deum non habet » 2. Io. 9. (Serm. de amore pauper.)") == []
-    assert find("the print reads “1. Io. V. 26”, but the first Epistle") == [("epistula-i-ioannis:caput.5", "1. Io. V")]
+    assert find("as Augustine reads “1. Io. V. 26”, but the first Epistle") == [("epistula-i-ioannis:caput.5", "1. Io. V")]
+    assert find("the print reads “1. Io. V. 26”, but the first Epistle") == []  # the print's slip a note quotes
 
 
 def test_a_fathers_exposition_is_cited_by_its_own_paragraph():
@@ -598,3 +599,14 @@ def test_no_citation_runs_into_the_next_paragraph():
     assert find("*propositum* Rom. IX.11; Eph.\n\nI. 11; et") == [("epistula-ad-romanos:9:11", "Rom. IX.11")]
     assert find("Et iterum (Psal.\n \n93): Dominus scit") == []
     assert find("Et iterum (Psal.\n93): Dominus scit") == [("psalmi:caput.93", "Psal.\n93")]  # a line break is no paragraph
+
+
+def test_the_prints_reading_a_note_quotes_is_no_citation():
+    # house style rule 4: « the print reads Psalm. 8 » quotes the slip; the place to read is linked, the slip never
+    idx = {**index(), "psalmi": {8: 10, 81: 8}, "proverbia": {3: 35}}
+    find = lambda text: [(c.target, c.display) for c in C.find(text, idx)]
+    assert find("Psalm. 81.^[Editor's note: the print reads Psalm. 8.; read Psalm. 81.] Ego dixi") == [
+        ("psalmi:caput.81", "Psalm. 81"), ("psalmi:caput.81", "Psalm. 81")]
+    assert find("^[Editor's note: the print reads “Psalm. 8”; read Psalm. 81.]") == [("psalmi:caput.81", "Psalm. 81")]
+    assert find("^[Editor's note: the print reads *13*. The quotation is Prov. 3, 19.]") == [
+        ("proverbia:3:19", "Prov. 3, 19")]

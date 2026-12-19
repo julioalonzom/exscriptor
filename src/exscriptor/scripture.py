@@ -303,6 +303,15 @@ class Candidate:
 # A citation does not run on into the next paragraph: « [[Eph.⏎⏎I. 11| » is a seam in the text, or the number
 # that opens the next paragraph read as the chapter (« Ethicorum.⏎⏎III. In responsione »). Either way, no link.
 ACROSS_PARAGRAPHS = re.compile(r"\n[ \t]*\n")
+# « ^[Editor's note: the print reads 1. Io. VI. 19; read 1. Io. V. 19.] »: the reading the note quotes is the print's
+# slip, not a citation (house style rule 4: the print's numeral is never linked); the place it names after is.
+PRINTS_READING = re.compile(r"\bthe print (?:reads|has)\s*[\"“«*]?\s*$", re.I)
+
+
+def kept(candidates: list[Candidate], text: str) -> list[Candidate]:
+    """The candidates that are citations: none runs into the next paragraph, none is the print's reading a note quotes."""
+    return [c for c in candidates
+            if not ACROSS_PARAGRAPHS.search(c.display) and not PRINTS_READING.search(text, max(0, c.start - 40), c.start)]
 
 
 def find(
@@ -329,7 +338,7 @@ def find(
             position = candidate.end
         else:
             position = match.end() if match.group("book").lower() in _TOKENS else match.end("book")
-    return _drop_overlaps([c for c in candidates if not ACROSS_PARAGRAPHS.search(c.display)])
+    return _drop_overlaps(kept(candidates, text))
 
 
 # « Num. » is also an editor's « number »: the paragraph of the work just cited, or a note of the apparatus.
