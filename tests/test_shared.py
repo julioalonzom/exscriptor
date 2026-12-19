@@ -238,3 +238,22 @@ def test_waive_settled_waives_only_what_two_agreeing_readers_settle(tmp_path):
     assert waivers[0]["reason"].startswith("blind read: confessione.")
     S.waive_settled(w, report=rep)                                   # idempotent
     assert len(json.loads((w / "preflight-waivers.json").read_text())) == 1
+
+
+def test_witness_sites_set_aside_what_the_second_reader_doubted(tmp_path):
+    import json
+    from exscriptor import shared
+    d, w = tmp_path / "diplomatic", tmp_path / "witness"
+    d.mkdir(), w.mkdir()
+    (d / "pg-001.md").write_text("alpha beta gamma delta epsilon zeta eta\n")
+    (w / "pg-001.md").write_text("alpha bota gamma dolta epsilon zota eta\n")
+    own = tmp_path / "own.jsonl"          # the second reader's read: sure of bota, not of dolta or zota
+    own.write_text(json.dumps({"unit": "pg-001", "words": [["alpha", -.01], ["bota", -.02], ["gamma", 0], ["dolta", -2.0],
+                                                           ["epsilon", 0], ["zota", -1.5], ["eta", 0]]}) + "\n")
+    forced = tmp_path / "forced.jsonl"    # the page file's words as it scored them: zeta very unlikely
+    forced.write_text(json.dumps({"unit": "pg-001", "words": [["alpha", 0], ["beta", -.4], ["gamma", 0], ["delta", -.1],
+                                                              ["epsilon", 0], ["zeta", -6.0], ["eta", 0]]}) + "\n")
+    rows = shared.witness_sites([d / "pg-001.md"], w, confidence=own, forced=forced)
+    assert [(r["b"], r["unsure"]) for r in rows] == [("bota", False), ("dolta", True), ("zota", False)]
+    assert rows[1]["own_logprob"] == -2.0 and rows[2]["reader_logprob"] == -6.0
+    assert "unsure" not in shared.witness_sites([d / "pg-001.md"], w)[0]

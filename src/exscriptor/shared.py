@@ -313,11 +313,43 @@ def _plain_words(text: str) -> list[str]:
     return [w for w in text.split() if _witness_fold(w)]
 
 
-def witness_sites(pages: list[Path], witness_dir: Path, columns: int = 1) -> list[dict]:
+def _word_logprobs(path: Path | None) -> dict[str, list]:
+    """{unit: [[word, log-probability], ...]} from JSON lines {"unit": "pg-012", "words": [[word, lp], ...]}:
+    a page as a model wrote or scored it, each word with the lowest log-probability of its tokens."""
+    if not path:
+        return {}
+    return {r["unit"]: r["words"] for r in map(json.loads, path.read_text(encoding="utf-8").splitlines()) if r}
+
+
+def _lowest(words: list[str], scored: list | None, i1: int, i2: int) -> float | None:
+    """The lowest log-probability among the scored words that stand for words[i1:i2], or None when
+    the scored page has none there. The two lists are one text split two ways, so they are aligned."""
+    if not scored or i1 >= i2:
+        return None
+    import difflib
+    sm = difflib.SequenceMatcher(None, [_witness_fold(w) for w in words], [_witness_fold(w) for w, _ in scored], autojunk=False)
+    got = [scored[j1 + k - i1_][1] for op, i1_, i2_, j1, j2 in sm.get_opcodes() if op == "equal"
+           for k in range(max(i1, i1_), min(i2, i2_))]
+    return min(got) if got else None
+
+
+OWN_SURE, READER_UNLIKELY = -0.5, -3.0
+
+
+def witness_sites(pages: list[Path], witness_dir: Path, columns: int = 1,
+                  confidence: Path | None = None, forced: Path | None = None) -> list[dict]:
     """Every word where a second reading of the page disagrees with the page file, as a site
     whose context is the page's own words at that spot. A form looked up by itself is found at
-    its first occurrence, not at the disputed one (Hurtado p3-018: 5 of 8 sites read other lines)."""
+    its first occurrence, not at the disputed one (Hurtado p3-018: 5 of 8 sites read other lines).
+
+    ``confidence``: the second reader's log-probability for each word it wrote, when it is a model
+    that gives them. ``forced``: its log-probability for each word of the page file, when it was
+    made to score that text on the image. Each site then carries ``own_logprob`` and
+    ``reader_logprob``, and ``unsure`` where the second reader doubted its own word (below
+    OWN_SURE) and did not find the page file's word very unlikely (below READER_UNLIKELY):
+    on 19 benchmark pages those were 53 of 139 sites and held no right correction."""
     import difflib
+    own, other = _word_logprobs(confidence), _word_logprobs(forced)
     out = []
     for p in sorted(pages):
         w = witness_dir / p.name
@@ -330,10 +362,15 @@ def witness_sites(pages: list[Path], witness_dir: Path, columns: int = 1) -> lis
             if op == "equal":
                 continue
             i2 = max(i2, i1 + 1) if i1 < len(raw) else i2  # an insertion is read at the word it precedes
-            out.append({"unit": p.stem, "id": f"w{len(out) + 1:02d}", "a": " ".join(raw[i1:i2]),
-                        "b": " ".join(wit[j1:j2]), "kind": "witness",
-                        "key": f"{p.stem}-c1" if columns > 1 else p.stem,
-                        "context": " ".join(raw[max(i1 - 6, 0):i1]) + " […] " + " ".join(raw[i2:i2 + 6])})
+            row = {"unit": p.stem, "id": f"w{len(out) + 1:02d}", "a": " ".join(raw[i1:i2]),
+                   "b": " ".join(wit[j1:j2]), "kind": "witness",
+                   "key": f"{p.stem}-c1" if columns > 1 else p.stem,
+                   "context": " ".join(raw[max(i1 - 6, 0):i1]) + " […] " + " ".join(raw[i2:i2 + 6])}
+            if own or other:
+                lo, lr = _lowest(wit, own.get(p.stem), j1, j2), _lowest(raw, other.get(p.stem), i1, i2)
+                row.update(own_logprob=lo, reader_logprob=lr,
+                           unsure=lo is not None and lo <= OWN_SURE and not (lr is not None and lr < READER_UNLIKELY))
+            out.append(row)
     return out
 
 
@@ -343,11 +380,16 @@ def witness_sites_cmd(
     witness_dir: Annotated[Path, typer.Option(help="Another reading of the same pages, same file names")],
     out: Annotated[Path, typer.Option(help="sites JSONL, for `crop`")],
     columns: Annotated[int, typer.Option(help="As `ocr --columns`: keys <page>-c1 ...")] = 1,
+    confidence: Annotated[Path | None, typer.Option(help="The second reader's word log-probabilities (JSON lines: unit, words [[word, lp], ...]); sites where it doubted its own word go to <out>.unsure.jsonl instead")] = None,
+    forced: Annotated[Path | None, typer.Option(help="The same reader's log-probabilities for the page files' words (same format)")] = None,
 ) -> None:
     """Write a site per disagreement between the page files and a second reader, for `crop`."""
-    rows = witness_sites(pages, witness_dir, columns)
-    _write_jsonl(out, rows)
-    typer.echo(f"{out}: {len(rows)} sites")
+    rows = witness_sites(pages, witness_dir, columns, confidence, forced)
+    keep = [r for r in rows if not r.get("unsure")]
+    _write_jsonl(out, keep)
+    if len(keep) < len(rows):
+        _write_jsonl(out.with_suffix(".unsure.jsonl"), [r for r in rows if r.get("unsure")])
+    typer.echo(f"{out}: {len(keep)} sites" + (f"; {len(rows) - len(keep)} where the second reader was unsure of its own word -> {out.with_suffix('.unsure.jsonl')}" if len(keep) < len(rows) else ""))
 
 
 DOUBT = re.compile(r"⟦([^⟦⟧]+?)\?⟧")

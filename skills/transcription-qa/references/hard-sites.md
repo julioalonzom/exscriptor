@@ -23,12 +23,18 @@ the disputed one. On that print, 5 of 8 hand-made sites read other lines.
 S=tmp/misreadings      # or tmp/witness-<reader> for a second reader
 python3 -m exscriptor.shared misreading-sites manifests/<stem>.preflight.json edition/pg-*.md --out $S/sites.jsonl --columns 2
 python3 -m exscriptor.shared witness-sites diplomatic/pg-*.md --witness-dir <witness dir> --out $S/sites.jsonl --columns 2
+#   a second reader that gives log-probabilities: add --confidence own.jsonl [--forced forced.jsonl]
 python3 -m exscriptor.shared ocr <the sites' leaf scans> --out $S/ocr.json --lines $S/lines.json --columns 2 --engine tesseract
 python3 -m exscriptor.shared crop $S/sites.jsonl --lines $S/lines.json --image '<scan dir>/{leaf}.jpg' --out-dir $S/crops
 ```
 
 Use `misreading-sites` or `witness-sites` (one per run dir), then `ocr` and
 `crop`.
+`--confidence` is JSON lines, one page each: `{"unit": "pg-012", "words":
+[["word", -0.02], …]}`, every word the second reader wrote with the lowest
+log-probability of its tokens; `--forced` is the same for the page file's
+words when the model was made to score them on the image. Sites it doubted
+go to `sites.unsure.jsonl` and are not read.
 
 ## The reader
 
