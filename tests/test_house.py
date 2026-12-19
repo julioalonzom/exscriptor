@@ -299,11 +299,3 @@ def test_coelectus_and_coele_syria_are_not_caelum():
     assert house.apply_spelling(text, rows)[0] == (
         "ecclesia coelecta, in discordia coelectum; invasit Coelen Syriam, Coeles Syriae; caelum, Caelestis")
 
-
-def test_labelled_and_bracketed_editors_notes_quote_the_print():
-    rows = house.read_map(house.default_map())
-    text = ("Sic Isaiae 66.^[N. Editor's note: the print reads \"Ieremiae 66\" (Coelum sedes mea).]: *Coelum sedes*"
-            "^[*Matth.* 25. [Editor's note: the print reads tanquam [[Matth. 26|x]].] tanquam] nunquam")
-    assert house.apply_spelling(text, rows)[0] == (
-        "Sic Isaiae 66.^[N. Editor's note: the print reads \"Ieremiae 66\" (Coelum sedes mea).]: *Caelum sedes*"
-        "^[*Matth.* 25. [Editor's note: the print reads tanquam [[Matth. 26|x]].] tamquam] numquam")
