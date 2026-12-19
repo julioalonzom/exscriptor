@@ -284,3 +284,14 @@ def test_repair_spaces_a_tight_stop():
     assert "joins-next:para" in got
     link = "vt [dicit](aquinas-in-primam:pars.I/quaestio.60/articulus.1) Thomas\n"
     assert g.repair(link)[0] == link
+
+
+def test_repair_drops_an_accent_set_one_letter_late_before_the_enclitic():
+    got, _ = g.repair("genuinuḿq; cæteriśq; id́q; liberuḿque diuerſéq; quòd Pośnaniæ\n<!-- notes: joins-next:para -->\n")
+    assert got.startswith("genuinumq; cæterisq; idq; liberumque diuerſéq; quòd Pośnaniæ\n")
+
+
+def test_repair_writes_ij_for_a_y_only_where_that_is_a_known_word():
+    vocab = {"subiicio", "subycio", "abiiciat", "mysterium", "moyses"}       # the page's own ſubycio is in it
+    got, _ = g.repair("ſubycio abyciat myſterium Moyſes ydea\n<!-- notes: joins-next:para -->\n", vocab=vocab)
+    assert got.startswith("ſubijcio abijciat myſterium Moyſes ydea\n")
