@@ -27,7 +27,7 @@ Rules 1–6 apply handbook **§latin-orthography**, 7 **§punctuation**, 9
    repository or job is a leftover nothing reads unless `--spelling-map`
    names it (`expand run`, `exscriptor.house`), and preflight judges by the
    shipped list alone.
-   - **Pairs** (`tanquam$|tamquam$  majority`): two spellings both
+   - **Pairs** (`quatuor|quattuor  majority`): two spellings both
      legitimate: a variant in
      common use in this literature, not a printer's slip. Lewis & Short's
      headword is the standard; a variant it prints beside the headword is

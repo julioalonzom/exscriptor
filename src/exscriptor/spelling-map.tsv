@@ -1,9 +1,9 @@
 form	edition	reason
 # The spelling list of the Vetera Novis corpus (veteranovis.org/handbook, Latin orthography). It is exscriptor's default list: `expand run`, `house apply`, `house screen` and `preflight` read it, and `--spelling-map` replaces it for a project with its own policy. It grows by pull request; CONTRIBUTING.md says what a row must satisfy. Every expand record and preflight report names the sha of the list it used.
 # form: the print's spelling, as the beginning of a word, matched in any case, and a changed word keeps its capitals (CHARITAS becomes CARITAS); a trailing $ means the whole word only; a form with a capital matches only that form and its capitals (a name: Sylvius and SYLVIUS are kept). A name the list would change is kept by the work's editor.
-# edition: the form the edition writes. A row whose edition equals its form keeps that form; the longest matching form decides (coetern keeps coeternus, though coeter becomes ceter).
-# A pair row, edition `majority`, names two spellings that are both legitimate (form `a$|b$`; a side `-x` is an ending, as in -cunque|-cumque): each work writes the one its print uses more often, a tie keeps the first. Nothing is imposed across works.
-# tier 1: a printer's spelling, classicized (the standard is Lewis & Short, its first spelling of the headword). tier 2: a scholastic or ecclesiastical spelling, kept. Counts (CT, Vatican) are from a 2026-10-30 sample of 231,328 words of Corpus Thomisticum and 153,836 words of vatican.va Latin; "corpus" counts are the Vetera Novis corpus lexicon of 2026-11-06.
+# edition: the form the edition writes. A row whose edition equals its form keeps that form; the longest matching form decides (coetern keeps coeternus, though coeter becomes ceter). A form `-x` with edition `-y` is an ending (-cunque becomes -cumque: quicumque, ubicumque).
+# A pair row, edition `majority`, names two spellings that are both legitimate (form `a|b` or `a$|b$`; a side `-x` is an ending): each work writes the one its print uses more often, a tie keeps the first. Nothing is imposed across works.
+# tier 1: a printer's spelling, or a spelling of the period that carries no sense of its own (tanquam, quicunque), classicized (the standard is Lewis & Short, its first spelling of the headword). tier 2: a scholastic or ecclesiastical spelling, kept. Counts (CT, Vatican) are from a 2026-10-30 sample of 231,328 words of Corpus Thomisticum and 153,836 words of vatican.va Latin; "corpus" counts are the Vetera Novis corpus lexicon of 2026-11-06.
 caeter	ceter	tier 1: false ae (CT ceter- 45 / caeter- 0; Vatican 113 / 1); Renemann's Mastrius list
 coeter	ceter	tier 1: false oe (Renemann's Mastrius list)
 coetern	coetern	keep: co-aeternus is genuine, not ceter-
@@ -86,12 +86,12 @@ diffini	defini	tier 1: the medieval diffinio (L&S definio; corpus diffini- 300+)
 humid	humid	keep, tier 2: the scholastic humidus (L&S umidus); Renemann, Mastrius (2026-11-02)
 humor	humor	keep, tier 2: the scholastic humor (L&S umor); Renemann, Mastrius (2026-11-02)
 ceremon	ceremon	keep, tier 2: the ecclesiastical ceremonia (L&S caerimonia); Renemann, Mastrius (2026-11-02)
-tanquam$|tamquam$	majority	both legitimate: the scholastic tanquam (CT 52 / 1) and the classical tamquam (Mastrius 1757, d. 1: tamquam 24 / tanquam 7)
-nunquam$|numquam$	majority	both legitimate (CT nunquam 33 / numquam 6)
-unquam$|umquam$	majority	both legitimate (CT unquam 8 / umquam 0)
-quanquam$|quamquam$	majority	both legitimate
--cunque|-cumque	majority	both legitimate, the ending of quicunque, ubicunque (Mastrius 1757, d. 1: -cumque 28 / -cunque 10)
-utrunque$|utrumque$	majority	both legitimate
-loquut|locut	majority	both in common use in this literature (corpus locut- 1224 / loquut- 61; L&S loquor, cūtus (quūtus); Alvarez, De auxiliis, writes loquut- only); Renemann, Mastrius (2026-11-02)
-enunci|enunti	majority	both in common use in this literature (corpus enunti- 660 / enunci- 123; L&S e-nuntio (enuncio)); Renemann, Mastrius (2026-11-02)
+tanquam$	tamquam	tier 1: a spelling of the period, classicized by decision of 2026-12-19 (a per-work majority pair before) (CT tanquam 52 / tamquam 1; Mastrius 1757, d. 1: tamquam 24 / tanquam 7)
+nunquam$	numquam	tier 1: a spelling of the period, classicized by decision of 2026-12-19 (a per-work majority pair before) (CT nunquam 33 / numquam 6)
+unquam$	umquam	tier 1: a spelling of the period, classicized by decision of 2026-12-19 (a per-work majority pair before) (CT unquam 8 / umquam 0)
+quanquam$	quamquam	tier 1: a spelling of the period, classicized by decision of 2026-12-19 (a per-work majority pair before)
+-cunque	-cumque	tier 1: a spelling of the period, classicized by decision of 2026-12-19 (a per-work majority pair before); the ending of quicunque, ubicunque (Mastrius 1757, d. 1: -cumque 28 / -cunque 10)
+utrunque$	utrumque	tier 1: a spelling of the period, classicized by decision of 2026-12-19 (a per-work majority pair before)
+loquut	locut	tier 1: a spelling of the period, classicized by decision of 2026-12-19 (a per-work majority pair before) (corpus locut- 1224 / loquut- 61; L&S loquor, cūtus (quūtus)); Renemann, Mastrius (2026-11-02)
+enunci	enunti	tier 1: a spelling of the period, classicized by decision of 2026-12-19 (a per-work majority pair before) (corpus enunti- 660 / enunci- 123; L&S e-nuntio (enuncio)); Renemann, Mastrius (2026-11-02)
 quatuor|quattuor	majority	both legitimate, quatuordecim with it (corpus quatuor 1105 / quattuor 158)
