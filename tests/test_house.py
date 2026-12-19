@@ -170,20 +170,6 @@ def test_rekey_carries_only_pairs_changed_by_the_house_rules(rows):
     assert unread == ["s#2: changed beyond the house rules"]
 
 
-def test_rekey_carries_a_pair_whose_text_changed_only_in_its_spacing(rows):
-    """Mechanica 2026-12-19: First1K's Greek ran stops into the next word ("μέγας,ἡ"); restoring
-    the space after the readers had read the pairs sent 15 of 36 back to be read again."""
-    from exscriptor import alignment as al
-    old = {"s": ("Ὁ μέγας,ἡ δὲ μικρά.\n\nἌλλο ὥσ περ.", "The great, the small.\n\nOther.")}
-    new = {"s": ("Ὁ μέγας, ἡ δὲ μικρά.\n\nἌλλο ὥσπερ τι.", "The great, the small.\n\nOther.")}
-    rep = {"sections": {"s": {"flags": [
-        {"index": 1, "disposition": {"verdict": "aligned", "note": "one two three four five six"}},
-        {"index": 2, "disposition": {"verdict": "aligned", "note": "six five four three two one"}}]}}}
-    carried, unread = al.rekey(old, new, rep, rows)
-    assert list(carried) == [al.pair_key("s", 1, "Ὁ μέγας, ἡ δὲ μικρά.", "The great, the small.")]
-    assert unread == ["s#2: changed beyond the house rules"]
-
-
 def test_join_decisions_survive_a_house_pass_and_nothing_else(rows):
     """A scan-adjudicated join is about the seam, which a house pass never moves:
     rebind it when each page changed by the house pass alone (Billot 1907: nine

@@ -400,3 +400,17 @@ def test_rescreen_keeps_the_reports_source_language_and_never_drops_readings(tmp
     r = runner.invoke(al.app, ["screen", str(mp), "--report", str(rp), "--source-language", "la"])
     assert r.exit_code == 1 and "not written" in r.output
     assert rp.read_text() == read
+
+
+def test_rekey_carries_a_pair_whose_text_changed_only_in_its_spacing():
+    """Mechanica 2026-12-19: First1K's Greek ran stops into the next word ("μέγας,ἡ"); restoring
+    the space after the readers had read the pairs sent 15 of 36 back to be read again."""
+    from exscriptor import alignment as al
+    old = {"s": ("Ὁ μέγας,ἡ δὲ μικρά.\n\nἌλλο ὥσ περ.", "The great, the small.\n\nOther.")}
+    new = {"s": ("Ὁ μέγας, ἡ δὲ μικρά.\n\nἌλλο ὥσπερ τι.", "The great, the small.\n\nOther.")}
+    rep = {"sections": {"s": {"flags": [
+        {"index": 1, "disposition": {"verdict": "aligned", "note": "one two three four five six"}},
+        {"index": 2, "disposition": {"verdict": "aligned", "note": "six five four three two one"}}]}}}
+    carried, unread = al.rekey(old, new, rep, [])
+    assert list(carried) == [al.pair_key("s", 1, "Ὁ μέγας, ἡ δὲ μικρά.", "The great, the small.")]
+    assert unread == ["s#2: changed beyond the house rules"]
