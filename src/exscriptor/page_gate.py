@@ -218,8 +218,12 @@ def repair(text: str, title_after: str | None = None, vocab: set | None = None,
         text = re.sub(r"(?m)^(\*\*[^*\n]+\*\*[ \t]*\n\s*)\*\*\*([^*\n]+)\*\*\*[ \t]*$", r"\1*\2*", text)
     text = _carry_italics(text)
     text = _join_intra_page_hyphens(text)
-    # Stray combining acute on enclitic q; (q́; -> q;) breaks expand's QUE_MARK rule.
+    # Stray combining acute on enclitic q; (q́; -> q;) breaks expand's QUE_MARK rule. So does the
+    # vowel's accent set one letter late, on the consonant before the enclitic (genuinuḿq;, cæteriśq;,
+    # id́q; for -úmq; -ísq; ídq;): no fount has that sort, and the build splits the word at it.
     text = re.sub(r"q\u0301;", "q;", unicodedata.normalize("NFC", text))
+    text = unicodedata.normalize("NFC", re.sub("(?<=[b-df-hj-np-tv-xzſ])\u0301(?=q(?:;|ue\\b))", "",
+                                               unicodedata.normalize("NFD", text)))
     # Footnote opener missing stop after digits (^[71 text -> ^[71. text) and stray space before ^[.
     text = re.sub(r"\^\[(\d{1,3})[ \t]+(?!\.)", r"^[\1. ", text)
     text = re.sub(r"(?<=[^\s(\[—–])[ \t]+\^\[", "^[", text)
@@ -237,10 +241,15 @@ def repair(text: str, title_after: str | None = None, vocab: set | None = None,
     if vocab:
         text = "\n".join(SPLIT.sub(lambda m: m[1] + m[2] if _joinable(m, vocab) else m[0], line)
                          for line in text.split("\n"))
+        # the ij ligature read as y (ſubycio, abyciat): written ij where that is a known word. The y
+        # form may be "known" only because this very page has it, so it is not asked about.
+        text = Y_FOR_IJ.sub(lambda m: m[0].replace("y", "ij") if fold(m[0].replace("y", "ii")) in vocab else m[0], text)
     return STRAY_GLYPH.subn(" ", text)
 
 
 SPLIT = re.compile(r"(?<![\w-])([^\W\d_]{2,})-[ \t]*([^\W\d_]{2,})(?![\w-])")
+# one y inside a word of five letters or more (never first or last: ydea, Moyses keep theirs by the lexicon)
+Y_FOR_IJ = re.compile(r"(?<![\w-])(?=[^\W\d_]{5,}(?![\w-]))[^\W\d_y]+y[^\W\d_y]+(?![\w-])")
 
 
 def _joinable(m: re.Match, vocab: set) -> bool:
