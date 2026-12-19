@@ -412,6 +412,11 @@ def _build_work(work_dir, mode, languages, keys, work_meta, sections, structure,
             "commented_locus": sec.get("commented_locus"),
             "texts": [],
         }
+        loc = sec.get("canonical_locus")
+        if loc is not None and not re.fullmatch(r"[^./]+\.[^./]+(?:/[^./]+\.[^./]+)*", str(loc)):
+            # the platform's parse_locus_path: type.ordinal steps joined by "/" (« liber.1/caput.2 »);
+            # a bare « textus » passed every local gate and only staging refused it (Aristotle, 2026-12-19)
+            errors.append(f"{sec['key']}: canonical_locus {loc!r} is not type.ordinal steps (« textus.1 »)")
         if "sequence" in sec:  # absent: the server places it in list order
             entry["sequence"] = sec["sequence"]
         if sec.get("citation"):
