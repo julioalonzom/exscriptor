@@ -878,7 +878,9 @@ def tiebreak_verdict(site: dict, reading: dict | None) -> tuple[str, str] | None
     # a line-end hyphen in the crop (« an-|gelicorum »): the page file joins the word
     joined = lambda other: word if "-" in a + other else re.sub(r"(?<=\w)-\s*(?=\w)", "", word)
     if site.get("kind") == "witness" and site.get("b") and norm(word) == norm(site["b"]):
-        word = joined(site["b"])
+        # the witness's own text for the span, where the site has it: the crop's word carries the stop
+        # or the q; that stands after the span in the page file, and pasting it doubled them (vnicuiq;;)
+        word = site.get("b_text") or joined(site["b"])
         return word, f"{how}: print reads {word}, as the keyed witness; the reader had {a!r}"
     if site.get("ocr") and norm(word) == norm(site["ocr"]):
         word = joined(site["ocr"])
