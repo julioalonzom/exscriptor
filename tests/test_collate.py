@@ -432,3 +432,10 @@ def test_page_streams_preserves_unlayered_body_around_dropped_layer():
     streams = C.page_streams(text, 1, {'EXCLUDED'})
     assert [t.raw for t in streams['BODY']] == ['Opening', 'body', 'Closing', 'body']
     assert all(text[t.start:t.end] == t.raw for t in streams['BODY'])
+
+
+def test_tiebreak_writes_the_witness_text_not_the_crop_word_with_its_stop():
+    from exscriptor.collate import tiebreak_verdict
+    site = _site(kind="witness", a="vnicuicq", a_text="vnicuicq", b="vnicuiq", b_text="vnicuiq", ocr="")
+    reading, evidence = tiebreak_verdict(site, {"found": True, "word": "vnicuiq;", "confidence": "high"})
+    assert reading == "vnicuiq" and "as the keyed witness" in evidence
