@@ -21,7 +21,7 @@ file's header says exactly how a row is read.
 |---|---|---|
 | change | `appraeh  appreh  tier 1: false ae …` | a printer's spelling, classicized (below) |
 | keep | `humor  humor  keep, tier 2: …` | a scholastic or ecclesiastical spelling a change row would otherwise touch, or a different real word that looks like a misspelling (`precis$`, the genitive of *prex*) |
-| pair | `tanquam$\|tamquam$  majority  both legitimate …` | two spellings both legitimate in this literature; each work writes its own majority |
+| pair | `quatuor\|quattuor  majority  both legitimate …` | two spellings both legitimate in this literature; each work writes its own majority |
 
 A **change** row classicizes a printer's spelling, by these classes (the
 standard is Lewis & Short, the first spelling of the headword, at
@@ -35,16 +35,18 @@ standard is Lewis & Short, the first spelling of the headword, at
    unread *ę* in the print;
 4. a false *quu* (*quum*, which Lewis & Short calls incorrect);
 5. a medieval spelling the corpus classicizes (*litera*, *nuncius*,
-   *diffinitio*, *saltim*).
+   *diffinitio*, *saltim*);
+6. a spelling of the period that carries no sense of its own (*tanquam*,
+   *nunquam*, *quicunque*, *loquutus*, *enuncio*). A form `-x` with edition
+   `-y` changes an ending (`-cunque  -cumque`).
 
 A form outside these classes is not changed, however odd it looks. The
 standard is the headword's spelling: a variant Lewis & Short prints beside it
 is not exempt by that alone (it prints *cēterus (caet-)* and *caelum
-(coelum)* without comment). Where a variant is in common use in this
-literature rather than a printer's slip (*tanquam*, *-cunque*, *loquutus*,
-*enuncio*, each with corpus counts in its row), the list makes it a **pair**
-and each work follows its print's majority; *sequutus* is such a variant, not
-on the list yet, so it stays as printed.
+(coelum)* without comment). A **pair** is for a variant whose classical form
+is itself unusual in modern editions (*quatuor* beside *quattuor*): each work
+follows its print's majority. *sequutus* is not on the list yet, so it stays
+as printed.
 Scholastic and ecclesiastical spellings are kept even where
 classical Latin differs (*intelligere*, *conditio*, *poenitentia*,
 *obedientia*, *humidus*): they are the authors' own, not their printers'.

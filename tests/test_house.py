@@ -202,11 +202,32 @@ def test_shipped_list_parses_and_guards_the_known_traps():
                    "stomacus": "stomachus", "humidus": "humidus", "coeternus": "coeternus",
                    "Diffinitio": "Definitio", "inherentia": "inhaerentia",
                    "allii": "allii"}
-    assert {p.sides for p in house.read_pairs(path)} >= {("tanquam", "tamquam"), ("cunque", "cumque"), ("loquut", "locut"), ("enunci", "enunti")}
+    assert {p.sides for p in house.read_pairs(path)} == {("quatuor", "quattuor")}
 
 
-def test_pairs_follow_the_works_majority_and_never_impose_across_works():
-    path = house.default_map()
+def test_period_spellings_are_classical_in_every_work():
+    # decided 2026-12-19: these were per-work majority pairs; a print that writes only
+    # tanquam (Thomas) or only loquut- (Alvarez) is classicized like any other
+    rows, report = house.work_rows(house.default_map(), ["x"])
+    text = ("Tanquam homo, tanquam deus, QUICUNQUE, ubicunque, quaecumque; nunquam, unquam, quanquam, "
+            "utrunque; loquutio, loquutus est, enunciatio; nobiscumque, secumque.")
+    assert house.apply_spelling(text, rows)[0] == (
+        "Tamquam homo, tamquam deus, QUICUMQUE, ubicumque, quaecumque; numquam, umquam, quamquam, "
+        "utrumque; locutio, locutus est, enuntiatio; nobiscumque, secumque.")
+    assert report == []
+
+
+def test_ending_row_needs_a_hyphen_on_both_sides(tmp_path):
+    p = tmp_path / house.MAP_NAME
+    p.write_text("form\tedition\treason\n-cunque\tcumque\tx\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="ending row"):
+        house.read_map(p)
+
+
+def test_pairs_follow_the_works_majority_and_never_impose_across_works(tmp_path):
+    path = tmp_path / house.MAP_NAME
+    path.write_text("form\tedition\treason\ntanquam$|tamquam$\tmajority\tx\n-cunque|-cumque\tmajority\tx\n"
+                    "loquut|locut\tmajority\tx\n", encoding="utf-8")
     mastrius = ["Tamquam homo, tamquam deus, tanquam angelus; quicunque, quaecumque, ubicumque."]
     rows, report = house.work_rows(path, mastrius)
     out = house.apply_spelling(mastrius[0], rows)[0]
@@ -234,13 +255,13 @@ def test_expand_run_decides_a_pair_over_the_whole_work(tmp_path):
     from typer.testing import CliRunner
     d = tmp_path / "diplomatic"
     d.mkdir()
-    (d / "pg-001.md").write_text("tamquam primum, tamquam secundum.\n", encoding="utf-8")
-    (d / "pg-002.md").write_text("tanquam tertium.\n", encoding="utf-8")
+    (d / "pg-001.md").write_text("quattuor primum, quattuor secundum.\n", encoding="utf-8")
+    (d / "pg-002.md").write_text("quatuor tertium.\n", encoding="utf-8")
     res = CliRunner().invoke(ex.app, ["run", "--pages", str(d / "*.md"), "--out-dir", str(tmp_path / "edition"),
                                       "--record", str(tmp_path / "expansions.tsv"), "--keep-uv"])
     assert res.exit_code == 0, res.output
-    assert (tmp_path / "edition" / "pg-002.md").read_text() == "tamquam tertium.\n"
-    assert "tamquam 2 / tanquam 1" in res.output
+    assert (tmp_path / "edition" / "pg-002.md").read_text() == "quattuor tertium.\n"
+    assert "quattuor 2 / quatuor 1" in res.output
 
 
 def test_preflight_flags_a_mixed_pair(tmp_path):
@@ -248,11 +269,11 @@ def test_preflight_flags_a_mixed_pair(tmp_path):
     (wd / "manifests").mkdir(parents=True)
     m = {"work": {"slug": "w", "original_language": "la", "sections": [{
         "section_key": "s1", "title": "Prooemium",
-        "texts": [{"language": "la", "role": "source", "content": "Tamquam homo, tamquam deus, tanquam angelus."}]}]}}
+        "texts": [{"language": "la", "role": "source", "content": "Quattuor homines, quattuor dei, quatuor angeli."}]}]}}
     mp = wd / "manifests" / "m.json"
     mp.write_text(json.dumps(m), encoding="utf-8")
     rep = pf.run(mp, work_dir=wd)
-    assert any("tanquam->tamquam" in f for f in rep["gates"]["spelling"]["findings"])
+    assert any("quatuor->quattuor" in f for f in rep["gates"]["spelling"]["findings"])
 
 
 def test_citation_numerals_are_capitals_outside_editors_notes():

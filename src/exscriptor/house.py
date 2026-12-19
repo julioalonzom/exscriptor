@@ -19,10 +19,12 @@ on the manifest by ``preflight``:
    closed list: a form not in it stays as printed, whatever a reader thinks
    of it. Rows are added only by review (``candidates`` lists the forms to
    review; CONTRIBUTING.md says what a row must satisfy).
-   A **pair** row (``tanquam$|tamquam$  majority``) names two spellings that
+   A form ``-cunque`` with edition ``-cumque`` is an **ending** row
+   (*quicunque* -> *quicumque*; *nobiscumque* is not that ending).
+   A **pair** row (``quatuor|quattuor  majority``) names two spellings that
    are both legitimate: each work writes the one its own text uses more often
    (a tie keeps the first), counted over the whole work, never imposed across
-   works. A side ``-cunque`` is an ending.
+   works. A side ``-x`` is an ending.
 2. **Stop spacing** (CC Stylebook [2.10]): no space before ``. , ; : ? !``.
 3. **Quotation marks in an English translation**: “…” with ‘…’ inside, never
    the Latin's « » (``quotes`` converts a file in place).
@@ -216,17 +218,21 @@ def read_map(path: Path) -> list[Row]:
     for n, form, edition, reason in _records(path):
         if "|" in form:
             continue
+        ending = form.startswith("-")
+        if ending != edition.startswith("-"):
+            raise ValueError(f"{path}:{n}: an ending row is `-x  -y  reason`, a hyphen on both")
+        form, edition = form.lstrip("-"), edition.lstrip("-")
         whole = form.endswith("$")
         form = form.rstrip("$")
-        if not WORD.fullmatch(form) or not WORD.fullmatch(edition) or not reason:
+        if not WORD.fullmatch(form) or not WORD.fullmatch(edition) or not reason or (ending and whole):
             raise ValueError(f"{path}:{n}: a row needs a letters-only form and edition, and a reason")
-        exact = form != form.lower()
-        key = (form if exact else form.lower(), whole)
+        exact = form != form.lower() and not ending
+        key = (form if exact else form.lower(), whole, ending)
         if key in seen:
             raise ValueError(f"{path}:{n}: {form!r} is listed twice")
         seen.add(key)
         rows.append(Row(form if exact else form.lower(), edition if exact else edition.lower(),
-                        whole, exact, reason))
+                        whole, exact, reason, ending))
     read_pairs(path)  # a malformed pair row refuses the whole list
     return _sorted(rows)
 

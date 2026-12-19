@@ -57,9 +57,10 @@ If you want to improve the spelling list or anything else here, see
   the Latin orthography of the [Vetera Novis](https://veteranovis.org/handbook)
   corpus as data: printers' spellings classicized (*authoritas* →
   *auctoritas*, *presertim* → *praesertim*), scholastic spellings kept
-  (*intelligere*, *conditio*), and pairs where both spellings are
-  legitimate (*tanquam*/*tamquam*, *-cunque*/*-cumque*) written as each
-  work's own majority. A form not on the list stays as printed. Applied by
+  (*intelligere*, *conditio*), spellings of the period classicized
+  (*tanquam* → *tamquam*, *quicunque* → *quicumque*), and a pair where both
+  spellings are legitimate (*quatuor*/*quattuor*) written as each work's own
+  majority. A form not on the list stays as printed. Applied by
   code, the same way to every work; every change is recorded with its
   reason. It grows by pull request.
 - **Diplomatic → edition** (`expand`) — derives the normalized edition
@@ -133,7 +134,7 @@ copy), and does two things: the spelling list, and no space before a stop
 HTML comment are left alone. Two outputs to read:
 
 - the `pairs` line, which says which spelling of each pair your work
-  writes (`tamquam 24 / tanquam 7`: the print's majority wins);
+  writes (`quatuor 24 / quattuor 7`: the print's majority wins);
 - `changes.tsv`, one row per form changed, with the list's reason.
 
 **Proper names.** The list keeps the names it lists (*Sylvius*), but a name
