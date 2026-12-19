@@ -582,10 +582,14 @@ def _quotes(text: str) -> str | None:
         return None
 
 
+def _ws(text: str) -> str:
+    return re.sub(r"\s+", "", text)
+
+
 def rekey(old: dict, new: dict, report: dict, rows) -> tuple[dict, list[str]]:
     """Dispositions of ``report`` carried to ``new``'s keys where the pair
     changed only by the house rules (``house``: the spelling map and stop
-    spacing in the source, English quotation marks in the target). Returns
+    spacing in the source, English quotation marks in the target) or in its spacing alone. Returns
     (dispositions keyed for ``dispose``, the pairs that must be read again)."""
     from exscriptor import house
     carried, unread = {}, []
@@ -604,7 +608,9 @@ def rekey(old: dict, new: dict, report: dict, rows) -> tuple[dict, list[str]]:
         for f in flagged:
             i = f["index"]
             src = house.fix_spacing(house.apply_spelling(ob[i - 1], rows)[0])[0] if rows else ob[i - 1]
-            if src != nb[i - 1] or nt[i - 1] not in (ot[i - 1], _quotes(ot[i - 1])):
+            # a pair whose words changed only in their spacing renders the same passage: an OCR's
+            # stop run into the next word ("μέγας,ἡ"), a split word ("ὥσ περ"), mended
+            if (_ws(src) != _ws(nb[i - 1]) or _ws(nt[i - 1]) not in (_ws(ot[i - 1]), _ws(_quotes(ot[i - 1])))):
                 unread.append(f"{sec}#{i}: changed beyond the house rules")
                 continue
             d = f["disposition"]
