@@ -654,3 +654,24 @@ def test_refuses_a_canonical_locus_the_platform_cannot_parse(tmp_path):
                             "--languages", "la,en", "--out", str(tmp_path / "m.json")], capture_output=True, text=True)
         assert (r.returncode == 0) == ok, (loc, r.stdout)
         assert ok or "type.ordinal" in r.stdout
+
+
+def test_a_section_takes_its_text_from_another_source_by_name(tmp_path, capsys):
+    """HA X: the work's English is Thompson's, but he has no Book X, which is Cresswell's."""
+    w = work(tmp_path)
+    cfg = json.loads((w / "work.json").read_text())
+    other = dict(EN_SRC, source_key="other-en", title="EN 2")
+    cfg["manifest"]["sources"]["en-other"] = other
+    (w / "work.json").write_text(json.dumps(cfg))
+    st = json.loads((w / "structure.json").read_text())
+    st["sections"][1]["text_sources"] = {"en": "en-other"}
+    (w / "structure.json").write_text(json.dumps(st))
+    m = bm.build(w, "create", ["la", "en"], None)
+    la, en = m["works"][0]["sections"][1]["texts"]
+    assert la["source_key"] == "ed-1639" and en["source_key"] == "other-en"
+    assert {s["source_key"] for s in m["sources"]} == {"ed-1639", "other-en"}  # an unused source is not sent
+    st["sections"][1]["text_sources"] = {"en": "en-missing"}
+    (w / "structure.json").write_text(json.dumps(st))
+    with pytest.raises(SystemExit):
+        bm.build(w, "create", ["la", "en"], None)
+    assert "'en-missing'" in capsys.readouterr().out

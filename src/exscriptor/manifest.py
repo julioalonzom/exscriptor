@@ -10,7 +10,11 @@ Reads the work-dir contract (see ``exscriptor.status``):
                      show_section_label, canonical_locus, commented_locus,
                      printed_start/printed_end, title_translations {lang: title},
                      live_path (an EXISTING section's slug path, for a parent
-                     already on the site: append_sections only)
+                     already on the site: append_sections only),
+                     text_sources {lang: name} (a section whose text in lang
+                     comes from another source: the name of an extra entry in
+                     manifest.sources, e.g. "en-cresswell" for the one book
+                     another translator supplies)
     assembled/<key>.md               the Latin (source language)
     translation-<lang>/<key>.md      each translation
 
@@ -447,9 +451,10 @@ def _build_work(work_dir, mode, languages, keys, work_meta, sections, structure,
                 # texts: [], never an empty text, which the schema refuses.
                 bare = not la and any(x.get("parent") == sec["key"] for x in sections)
                 for lang in ([] if bare else languages):
-                    src = sources.get(lang)
+                    name = (sec.get("text_sources") or {}).get(lang, lang)
+                    src = sources.get(name)
                     if not src:
-                        errors.append(f"work.json manifest.sources has no {lang!r} source")
+                        errors.append(f"work.json manifest.sources has no {name!r} source")
                         continue
                     if lang == source_lang:
                         content = la
