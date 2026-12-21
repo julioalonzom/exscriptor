@@ -25,7 +25,10 @@ Gates:
                (``orthography_screen``; ``<work>/orthography-allow.txt``).
   breathing    no Greek word carries a breathing past its opening vowels: words run
                together (« ἔφη.ἀλλὰ ») or a displaced mark (« δοῦναἰ »); crasis and
-               the medial rho breathing pass (``greek_screen``, after John H. Boyer).
+               the medial rho breathing pass (``greek_screen``, after John H. Boyer). Nor the
+               marks of a converted digital text: a lone rho with a breathing (« παῤ »), an elided
+               word without its apostrophe, « ? », digits or Latin letters inside a word, a
+               line-end fragment printed twice, a « ] » never opened.
   spelling     no form the corpus spelling map changes, and no space before a stop
                (``house``; the corpus list shipped with exscriptor, each pair row at
                the batch's own majority).
@@ -616,28 +619,31 @@ def gate_orthography(manifest, allow: set[str], language: str = "la", *,
 
 
 def gate_breathing(manifest, *, store: cache.Store | None = None) -> list[str]:
-    """Greek words with a breathing past their opening vowels (``greek_screen``)."""
+    """Damaged Greek: a breathing past a word's opening vowels, and the marks a converted digital
+    text carries (``greek_screen``)."""
     out = []
     live: set[str] = set()
-    for key, langs in sections_by_key(manifest).items():
-        for lang, text in sorted(langs.items()):
-            if lang.startswith("grc") and text:
-                if store is not None and store.enabled:
-                    ck = f"{key}:{lang}:{cache.hash_str(text)}"
-                    live.add(ck)
-                    hit = store.get("breathing", ck)
-                    if hit is not None:
-                        out.extend(hit)
-                        continue
-                    res = [f"{key} ({lang}): {n} × {w}: a breathing past the word's opening vowels (words run "
-                           "together, or a displaced mark): fix it on the print; waive a genuine form"
-                           for w, n in greek_screen.screen_text(text).most_common()]
-                    store.set("breathing", ck, res)
-                    out.extend(res)
-                else:
-                    out += [f"{key} ({lang}): {n} × {w}: a breathing past the word's opening vowels (words run "
-                            "together, or a displaced mark): fix it on the print; waive a genuine form"
-                            for w, n in greek_screen.screen_text(text).most_common()]
+    units = [(key, lang, alignment.link_display(text)) for key, langs in sections_by_key(manifest).items()
+             for lang, text in sorted(langs.items()) if lang.startswith("grc") and text]
+    counts = Counter(w for _, _, text in units for w in greek_screen.words(text))
+    for key, lang, text in units:
+        ck = ""
+        if store is not None and store.enabled:
+            # a fragment is judged by how often it stands in the batch
+            ck = f"{key}:{lang}:{cache.hash_str(text)}:{cache.hash_obj(sorted(w for w in set(greek_screen.words(text)) if counts[w] == 1))}"
+            live.add(ck)
+            hit = store.get("breathing", ck)
+            if hit is not None:
+                out.extend(hit)
+                continue
+        res = [f"{key} ({lang}): {n} × {w}: a breathing past the word's opening vowels (words run "
+               "together, or a displaced mark): fix it on the print; waive a genuine form"
+               for w, n in greek_screen.screen_text(text).most_common()]
+        res += [f"{key} ({lang}): {what}: « {excerpt} »: fix it on the print; waive what the print has"
+                for what, excerpt in greek_screen.damage(text, counts)]
+        if ck:
+            store.set("breathing", ck, res)
+        out.extend(res)
     if store is not None and store.enabled:
         store.prune("breathing", live)
     return out
