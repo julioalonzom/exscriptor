@@ -16,10 +16,13 @@ def test_a_word_written_twice_at_a_page_break():
     # Salmanticenses t3 pp. 6, 18, 338; t4 p. 13
     for last, first in [("lib. 5 contra", "contra Arrianos"), ("ut a causa:", "causa: ergo"),
                         ("ab intrinseco,\n<<<END THOMAS>>>", "<<<THOMAS>>>\n\nseco, extensum"),
-                        ("quod in-", "intellectualibus, et")]:
+                        ("quod in-", "intellectualibus, et"),
+                        # catchwords of several words or with a number: 46 sites of eleven works, 2026-12-21
+                        ("resolvitur.\n\n**§ XIII.**", "**§ XIII.**\n\n*Ex dictis*"), ("dictum est.\n\nObiic. 2.", "Obiic. 2. Spiritus"),
+                        ("audiamus manentes in ecclesia", "in ecclesia Petri")]:
         assert g.seam_double(page(last), page(first)), (last, first)
     for last, first in [("velit quid-", "quid Deus"), ("intelli-", "gitur ergo"), ("II", "II dicit"),
-                        ("ergo a", "a quo"), ("dicitur *contra* ^[⟦M⟧ contra.]", "Arrianos")]:
+                        ("ergo a", "a quo"), ("lib. 2. cap. 3.", "cap. 4. dicit"), ("dicitur *contra* ^[⟦M⟧ contra.]", "Arrianos")]:
         assert g.seam_double(page(last), page(first)) is None, (last, first)
 
 
