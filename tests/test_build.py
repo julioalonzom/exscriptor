@@ -122,3 +122,26 @@ def test_a_translation_in_the_folder_is_built_into_the_batch(tmp_path, monkeypat
     assert cmds["manifest"][cmds["manifest"].index("--languages") + 1] == "la,en"  # es: declared, not translated yet
     assert CliRunner().invoke(build.app, [str(tmp_path), "--languages", "la", "--force"]).exit_code == 0
     assert cmds["manifest"][cmds["manifest"].index("--languages") + 1] == "la"  # an explicit choice stands
+
+
+def test_rows_are_stale_when_a_section_moved_under_another_parent(tmp_path):
+    (tmp_path / "assembled").mkdir()
+    (tmp_path / "assembled" / "a-1.md").write_text("Textus.")
+    (tmp_path / "structure.json").write_text(json.dumps({"sections": [
+        {"key": "liber"}, {"key": "tractatus", "parent": "liber"}, {"key": "a-1", "parent": "tractatus"}]}))
+    fm = tmp_path / "facsimile-manifest.json"
+    fm.write_text(json.dumps([{"section_path": "liber/a-1", "filename": "pg-001.jpg"}]))
+    assert "liber/a-1" in build._stale_facsimile(tmp_path, fm)
+    fm.write_text(json.dumps([{"section_path": "liber/tractatus/a-1", "filename": "pg-001.jpg"}]))
+    assert build._stale_facsimile(tmp_path, fm) == ""
+
+
+def test_a_data_file_the_edition_rules_read_rebuilds_the_latin(tmp_path):
+    (tmp_path / "pg-001.md").write_text("Textus.")
+    cfg = {"edition_rules": "edition_rules.py"}
+    before = build.latin_inputs_sha(tmp_path, tmp_path, cfg, {})
+    (tmp_path / "citations.tsv").write_text("a\tb\n")
+    assert build.latin_inputs_sha(tmp_path, tmp_path, cfg, {}) != before
+    before = build.latin_inputs_sha(tmp_path, tmp_path, cfg, {})
+    (tmp_path / "expansions.tsv").write_text("derived")
+    assert build.latin_inputs_sha(tmp_path, tmp_path, cfg, {}) == before

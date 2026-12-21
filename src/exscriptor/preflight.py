@@ -2465,7 +2465,7 @@ def gate_facsimile_start(manifest, ocr: dict[str, str] | None, language: str = "
     same work scores 10-40. Flagged: under ``START_MIN``, or the next leaf
     better by ``START_GAP``. ``ocr`` is ``{filename: text}``, or per column
     (``<leaf>-c1``, ``-c2``…, joined in order); None with facsimile rows
-    present is a finding. A flag is settled on the image: a fix, or a waiver
+    present and no page files is a finding. A flag is settled on the image: a fix, or a waiver
     saying what the leaf shows. The probe is the ``language`` text (the
     print's), never a translation. With ``pages`` (the work's ``edition/``),
     the leaf's own page file is the evidence where it exists: it holds the
@@ -2474,6 +2474,8 @@ def gate_facsimile_start(manifest, ocr: dict[str, str] | None, language: str = "
     rows = [r for w in manifest.get("works") or [] for r in w.get("facsimile") or []]
     if not rows:
         return []
+    if ocr is None and pages and all((pages / (IMAGE_EXT.sub("", r.get("filename") or "") + ".md")).exists() for r in rows):
+        ocr = {}            # the page files are the better witness: no OCR is needed
     if ocr is None:
         return ["facsimile rows but no leaf OCR to check section starts against "
                 "(<work>/tmp/facsimile-ocr.json, or --leaf-ocr). Generate it with: "
@@ -2490,6 +2492,8 @@ def gate_facsimile_start(manifest, ocr: dict[str, str] | None, language: str = "
         w = leaves_cache.get(stem)
         if w is None:
             cs = cols.get(stem) or []
+            if not cs and pages and (page := pages / f"{stem}.md").exists():
+                cs = [(0, facsimile.leaf_text(pages.parent, page))]
             w = leaves_cache[stem] = [t for _, v in sorted(cs) for t in map(norm, v.split()) if t]
         return w
 

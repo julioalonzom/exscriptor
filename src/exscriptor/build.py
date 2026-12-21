@@ -4,9 +4,10 @@
     python3 -m exscriptor.build <work> [--lexicon .cache/latin-lexicon.json] [--languages la,en]
         [--screen "<command that takes the manifest path>"]
 
-expand -> [structure builder] -> assemble -> manifest -> facsimile (aligned the first time, and again
-when the section tree changed; fixed after)
--> manifest -> preflight [-> screen]. Every step reads the work dir's contract
+expand -> [structure builder] -> assemble -> manifest -> facsimile (filed from the page files, again
+whenever they change or the section tree does; offsets fixed after) -> manifest -> preflight [-> screen].
+A ``facsimile-manifest.json`` that something else wrote or edited since (a work's own builder, a hand
+repair) is kept and only its offsets fixed, unless the tree changed. One build of a work runs at a time. Every step reads the work dir's contract
 (``work.json``: ``page_files``, ``pages``, ``manifest.batch_slug``, and
 ``structure_builder`` when the tree is built from the headings; ``structure.json``; ``decisions.tsv``; ``abbreviations.tsv``), so a fix is
 always: edit the page files (or ``decisions.tsv``, ``structure.json``), then run
@@ -17,6 +18,7 @@ Never edits a page file, never stages: staging is the submit wrapper's.
 """
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import shlex
@@ -26,6 +28,8 @@ from pathlib import Path
 
 import typer
 from typing_extensions import Annotated
+
+from exscriptor.facsimile import section_paths
 
 FIX = {
     "structure": "the builder names each missing or duplicated division and the pages to look at: fix the "
@@ -62,8 +66,18 @@ def _hash_paths(work: Path, paths: list[Path], extra: str = "") -> str:
     return h.hexdigest()
 
 
+# Written by the build or the gates, never read to make the text.
+DERIVED = {"BUILD.json", "expansions.tsv", "pending.tsv", "long-s.tsv", "facsimile-manifest.json",
+           "facsimile-uploads.json", "preflight-waivers.json", "lexicon-verdicts.tsv"}
+
+
 def latin_inputs_sha(work: Path, pages: Path, cfg: dict, flags: dict) -> str:
     extra_files = [work / n for n in LATIN_FILES]
+    # a work's own code reads what it likes (``citations.tsv``, ``simpson-paragraphs.json``): with any,
+    # every data file in the work dir is an input. A rebuild too many costs seconds; a stale one, a batch.
+    if cfg.get("edition_rules") or cfg.get("structure_builder"):
+        extra_files += sorted(f for f in work.iterdir()
+                              if f.suffix in (".tsv", ".json", ".txt", ".py") and f.name not in DERIVED)
     if builder := cfg.get("structure_builder"):
         extra_files.append(work / builder)
     else:
@@ -144,14 +158,23 @@ def _run(step: str, cmd: list[str]) -> None:
     typer.echo(f"[{step}] ok  {last[:160]}")
 
 
+def _file_sha(path: Path) -> str | None:
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+
+
 def _stale_facsimile(work: Path, fm: Path) -> str:
     """Why the facsimile rows no longer fit the section tree ('' when they do): a row filed under
     a section the tree no longer has, or a section with text that no row files a leaf under."""
-    keys = {s["key"] for s in json.loads((work / "structure.json").read_text(encoding="utf-8"))["sections"]}
-    filed = {str(r.get("section_path") or "").split("/")[-1] for r in json.loads(fm.read_text(encoding="utf-8"))}
-    gone = sorted(filed - keys)
-    new = sorted(k for k in keys - filed
-                 if (f := work / "assembled" / f"{k}.md").exists() and f.read_text(encoding="utf-8").strip())
+    # whole paths: a section moved under another parent keeps its own slug
+    nodes = json.loads((work / "structure.json").read_text(encoding="utf-8"))["sections"]
+    paths, _ = section_paths(nodes)
+    filed = {str(r.get("section_path") or "") for r in json.loads(fm.read_text(encoding="utf-8"))}
+    if not any(n.get("parent") or n.get("live_path") for n in nodes):    # a flat tree names no parents
+        paths, filed = {n["key"]: n for n in nodes}, {p.split("/")[-1] for p in filed}
+    gone = sorted(filed - set(paths))
+    new = sorted(k for p, node in paths.items() if p not in filed
+                 and (f := work / "assembled" / f"{(k := node['key'])}.md").exists()
+                 and f.read_text(encoding="utf-8").strip())
     return "; ".join(x for x in (f"rows under {gone[:3]} (no longer sections)" if gone else "",
                                  f"no rows for {new[:3]}" if new else "") if x)
 
@@ -162,6 +185,17 @@ def main(work: Annotated[Path, typer.Argument(help="The work dir")],
                                                 "of work.json that has a translation-<lang>/ folder)")] = "",
          screen: Annotated[str, typer.Option(help="A command run with the manifest path appended (the platform screen)")] = "",
          force: Annotated[bool, typer.Option("--force", help="Re-run every stage even when inputs are unchanged")] = False):
+    (work / "tmp").mkdir(exist_ok=True)
+    with open(work / "tmp" / "build.lock", "w") as lock:     # two builds of one work race on its files
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            typer.echo(f"[lock] waiting for the other build of {work}")
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        _build(work, lexicon, languages, screen, force)
+
+
+def _build(work: Path, lexicon: Path | None, languages: str, screen: str, force: bool) -> None:
     py = sys.executable
     cfg = json.loads((work / "work.json").read_text(encoding="utf-8"))
     pf = cfg.get("page_files") or {}
@@ -204,6 +238,10 @@ def main(work: Annotated[Path, typer.Argument(help="The work dir")],
         cmd += [f"--{k.replace('_', '-')}"] if v is True else [f"--{k.replace('_', '-')}", str((work / v).resolve())]
 
     stages = {} if force else _load_stages(work)
+    # the facsimile rows this build last wrote: while the file is still those, it is derived, and remade
+    ours = _load_stages(work).get("facsimile_file")
+    if ours:
+        stages["facsimile_file"] = ours
     lat_sha = latin_inputs_sha(work, pages, cfg, flags)
     latin_cached = (
         not force
@@ -262,6 +300,9 @@ def main(work: Annotated[Path, typer.Argument(help="The work dir")],
         and fm.exists()
         and stages.get("facsimile") == fac_sha
     )
+    owned = not fm.exists() or _file_sha(fm) == ours
+    if with_facsimile and owned and not fac_cached:
+        fm.unlink(missing_ok=True)      # before the manifest, which refuses rows that no longer fit the text
     man_sha = manifest_inputs_sha(work, languages)
     man_rec = (json.loads((work / "BUILD.json").read_text(encoding="utf-8")).get(manifest.name) or {}) if (work / "BUILD.json").is_file() else {}
     manifest_cached = (
@@ -276,14 +317,8 @@ def main(work: Annotated[Path, typer.Argument(help="The work dir")],
         typer.echo("[manifest/facsimile] cached (manifest inputs unchanged)")
     else:
         _run("manifest", build)
-        if with_facsimile and not (work / "facsimile-manifest.json").exists():
-            ocr = work / "tmp" / "facsimile-ocr.json"
-            if not ocr.exists():
-                ocr.parent.mkdir(exist_ok=True)
-                scans = sorted(str(p) for p in (work / (pf.get("scans") or "pages")).glob("pg-*.jpg"))
-                _run("facsimile", [py, "-m", "exscriptor.shared", "ocr", *scans, "--out", str(ocr)])
-            _run("facsimile", [py, "-m", "exscriptor.facsimile", str(manifest), "--align", str(ocr),
-                               "--page-offset", str(-int(cfg["pages"].get("printed_offset", 0)))])
+        if with_facsimile and not fm.exists():
+            _run("facsimile", [py, "-m", "exscriptor.facsimile", str(manifest), "--from-pages"])
             _run("manifest", build)
         if with_facsimile:
             if fac_cached:
@@ -292,6 +327,8 @@ def main(work: Annotated[Path, typer.Argument(help="The work dir")],
                 _run("facsimile", [py, "-m", "exscriptor.facsimile", str(manifest), "--fix", *(["--no-cache"] if force else [])])
                 _run("manifest", build)
                 stages["facsimile"] = facsimile_inputs_sha(work, cfg)
+                if owned:
+                    stages["facsimile_file"] = _file_sha(fm)
         stages["manifest"] = manifest_inputs_sha(work, languages)
         _save_stages(work, stages)
     pre = [py, "-m", "exscriptor.preflight", str(manifest)]
