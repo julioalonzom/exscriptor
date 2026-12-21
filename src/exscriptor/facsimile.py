@@ -28,7 +28,9 @@ Then rebuild the manifest and rerun preflight.
 """
 from __future__ import annotations
 
+import bisect
 from collections import Counter, defaultdict
+import difflib
 import json
 import re
 from pathlib import Path
@@ -436,6 +438,83 @@ def align_pages(
     }
 
 
+def align_from_pages(manifest: dict, work_dir: Path, *, language: str = "la") -> dict:
+    """File every leaf under its sections from the work's page files, which hold the very
+    text the sections were assembled from. An OCR aligner guesses at it (Salmanticenses III:
+    44 leaves misfiled or unplaced, their printed text being mostly the dropped Thomas layer).
+
+    The leaves' words and the sections' words are two copies of one stream: anchored on the
+    4-grams unique in both, each leaf is matched in the stretch its anchors pin (or between
+    its neighbours'), and every section that stretch overlaps gets a row."""
+    from exscriptor.shared import anchors
+    cfg = json.loads((work_dir / "work.json").read_text(encoding="utf-8")) if (work_dir / "work.json").is_file() else {}
+    pages = cfg.get("pages") or {}
+    skip = {n for a, b in pages.get("exclude") or [] for n in range(a, b + 1)}
+    scans = work_dir / ((cfg.get("page_files") or {}).get("scans") or "pages")
+    names = {p.stem: p.name for p in scans.glob("*") if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")}
+    works = manifest.get("works") or [{}]
+    corpus: list[str] = []
+    at: list[tuple[str, int, int]] = []         # per word: (section path, offset, word number in it)
+    for path, text in _source_texts(works[0], language).items():
+        flat, idx = _norm(text)
+        for n, (w, o) in enumerate(_tokenize_with_offsets(flat)):
+            corpus.append(w)
+            at.append((path, idx[o], n))
+
+    stream: list[str] = []
+    leaves: list[tuple[str, int, int]] = []     # (stem, its words' span in stream)
+    for page in sorted((work_dir / "edition").glob("*.md")):
+        m = LEAF_NUM.match(page.name)
+        n = int(m[2]) if m else None
+        if n is not None and pages.get("first") is not None and (not pages["first"] <= n <= pages["last"] or n in skip):
+            continue
+        body = re.sub(r"<!--.*?-->|⟪OMITTED:[^⟫]*⟫", "", leaf_text(work_dir, page), flags=re.S)
+        words = [w for w, _ in _tokenize_with_offsets(_norm(re.sub(r"-\n\s*", "", body))[0])]
+        if words:                               # a blank leaf is not filed
+            leaves.append((page.stem, len(stream), len(stream) + len(words)))
+            stream += words
+
+    pinned = anchors(stream, corpus)
+    firsts = [i for i, _ in pinned]
+    spans = [pinned[bisect.bisect_left(firsts, s):bisect.bisect_left(firsts, e)] for _, s, e in leaves]
+    entries, unplaced, prev_end = [], [], 0
+    for k, (stem, s, e) in enumerate(leaves):
+        words, got = stream[s:e], spans[k]
+        if got:
+            lo = got[0][1] - (got[0][0] - s) - 20
+            hi = got[-1][1] + (e - got[-1][0]) + 20
+        else:                                   # nothing unique on it: look between the neighbours
+            lo = prev_end - 20
+            hi = next((g[0][1] for g in spans[k + 1:] if g), prev_end + 2 * len(words)) + 20
+            hi = min(hi, prev_end + 3 * len(words) + 200)
+        lo = max(lo, 0)
+        blocks = [b for b in difflib.SequenceMatcher(None, words, corpus[lo:hi], autojunk=False).get_matching_blocks()
+                  if b.size >= min(3, len(words))]
+        if not got and sum(b.size for b in blocks) < max(len(words) / 2, 1):
+            blocks = []
+        if not blocks:
+            unplaced.append({"filename": names.get(stem, f"{stem}.jpg"), "words": len(words), "sample": " ".join(words[:12])})
+            continue
+        start, prev_end = lo + blocks[0].b, lo + blocks[-1].b + blocks[-1].size
+        m = LEAF_NUM.match(stem)
+        label = f"p. {int(m[2]) + int(pages.get('printed_offset', 0))}" if m else None
+        first_path = None
+        for path, off, n in at[start:prev_end]:
+            if path == first_path or (entries and entries[-1]["filename"] == names.get(stem, f"{stem}.jpg")
+                                      and entries[-1]["section_path"] == path):
+                continue
+            opening = first_path is None
+            first_path = first_path or path
+            entries.append({"filename": names.get(stem, f"{stem}.jpg"), "section_path": path, "sequence": 0,
+                            "page_label": label, "text_offset": off if opening and n > 5 else 0})
+    seq: Counter = Counter()
+    for r in entries:
+        r["sequence"] = seq[r["section_path"]]
+        seq[r["section_path"]] += 1
+    return {"entries": entries, "unplaced": unplaced,
+            "placed_leaves": len(leaves) - len(unplaced), "total_leaves": len(leaves)}
+
+
 def validate_rows(work: dict, *, language: str | None = None,
                   require_sha256: bool = False) -> list[str]:
     """Check one work's facsimile rows against its sections and server contract.
@@ -663,6 +742,14 @@ def _reseat_early(manifest: dict, work_dir: Path, language: str, kept: list[dict
     return out
 
 
+def _report_alignment(rep: dict, dest: Path) -> None:
+    print(f"aligned {rep['placed_leaves']}/{rep['total_leaves']} leaves -> {len(rep['entries'])} entries in {dest}")
+    if rep["unplaced"]:
+        print(f"INSPECT ({len(rep['unplaced'])} unplaced leaf/leaves):")
+        for u in rep["unplaced"][:20]:
+            print(f"  {u['filename']} ({u['words']} words): {u['sample']}")
+
+
 def key_dict(r: dict) -> dict:
     return {"filename": r["filename"], "section_path": r["section_path"]}
 
@@ -672,7 +759,8 @@ def main(
     work_dir: Annotated[Path | None, typer.Option(help="Work dir (default: the manifests dir's parent)")] = None,
     language: Annotated[str, typer.Option(help="Source language of the offsets")] = "la",
     do_fix: Annotated[bool, typer.Option("--fix", help="Rewrite <work>/facsimile-manifest.json")] = False,
-    align_ocr: Annotated[Path | None, typer.Option("--align", help="Leaf OCR JSON from exscriptor.shared ocr; writes <work>/facsimile-manifest.json")] = None,
+    from_pages: Annotated[bool, typer.Option("--from-pages", help="Write <work>/facsimile-manifest.json from the work's page files (<work>/edition)")] = False,
+    align_ocr: Annotated[Path | None, typer.Option("--align", help="For a work without page files: leaf OCR JSON from exscriptor.shared ocr; writes <work>/facsimile-manifest.json")] = None,
     page_offset: Annotated[int | None, typer.Option("--page-offset", help="file_number - printed_page_number (used with --align)")] = None,
     out: Annotated[Path | None, typer.Option("--out", help="Output path for --align (default <work>/facsimile-manifest.json)")] = None,
     no_cache: Annotated[bool, typer.Option("--no-cache", help="Ignore and do not write <work>/tmp/facsimile-cache.json")] = False,
@@ -683,6 +771,12 @@ def main(
         raise SystemExit(f"REFUSED: no such manifest: {manifest}")
     wd = work_dir or default_work_dir(manifest)
     m = json.loads(manifest.read_text(encoding="utf-8"))
+    if from_pages:
+        rep = align_from_pages(m, wd, language=language)
+        dest = out or (wd / "facsimile-manifest.json")
+        dest.write_text(json.dumps(rep["entries"], ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        _report_alignment(rep, dest)
+        raise typer.Exit(0)
     if align_ocr is not None:
         if not align_ocr.is_file():
             raise SystemExit(f"REFUSED: no such leaf OCR file: {align_ocr}")
@@ -692,11 +786,7 @@ def main(
         rep = align_pages(m, ocr, language=language, page_offset=page_offset, blank=blank_leaves(wd))
         dest = out or (wd / "facsimile-manifest.json")
         dest.write_text(json.dumps(rep["entries"], ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-        print(f"aligned {rep['placed_leaves']}/{rep['total_leaves']} leaves -> {len(rep['entries'])} entries in {dest}")
-        if rep["unplaced"]:
-            print(f"INSPECT ({len(rep['unplaced'])} unplaced leaf/leaves):")
-            for u in rep["unplaced"][:20]:
-                print(f"  {u['filename']} ({u['words']} words): {u['sample']}")
+        _report_alignment(rep, dest)
         raise typer.Exit(0)
     if do_fix:
         rep = fix(m, wd, language, use_cache=not no_cache)
