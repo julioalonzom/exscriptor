@@ -199,6 +199,12 @@ def seam_double(prev_text: str, text: str) -> str | None:
         return None
     last, first = a[-1].rstrip("*_"), b[0].lstrip("*_“«(\"")
     left, right = (re.sub(r"[\W_]", "", w.lower().replace("ſ", "s")) for w in (last, first))
+    # a catchword of two or three words, or with its number: « § XIII. ‖ § XIII. », « Objic. 2. ‖ Objic. 2. »
+    for k in (2, 3):
+        foot, head = (re.sub(r"[\W_]", "", "".join(w).lower().replace("ſ", "s")) for w in (a[-k:], b[:k]))
+        if len(a) > k <= len(b) and foot == head and foot:
+            return (f"ends {' '.join(a[-k:])!r} and the next page begins with the same words: a catchword printed "
+                    "once is written twice. Look at the page foot and keep it once (delete the foot's copy)")
     if not (left.isalpha() and right.isalpha() and len(left) > 1) or re.fullmatch(r"[IVXL]+", last.strip(".,")):
         return None
     if last.endswith("-"):
