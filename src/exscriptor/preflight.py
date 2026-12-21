@@ -3175,6 +3175,8 @@ def _ratchet_key(gate: str, finding: str) -> tuple[str, int]:
         return seams.waiver_key(finding), 1
     if gate == "translation" and (m := TRANSLATION_KIND.match(finding)):
         return f"{m[1]}: {m[2]}", 1  # an edit shifts block numbers and the quoted words
+    # « Joan. v, 39 » and « Ioan. V, 39 »: the house spelling and numerals of a quoted example are no new defect
+    finding = finding.lower().translate(alignment.I_AND_U)
     f = re.sub(r" near (['\"]).*\1$", "", finding, flags=re.S)  # repr quotes with " when the words hold an apostrophe
     # « 3 × lower-case roman numeral in a citation ('q. xlii'; house style… »: the example is the first match, so
     # capitalizing one numeral changes which is quoted (Ferrariensis, notes restored, 2026-12-14)
