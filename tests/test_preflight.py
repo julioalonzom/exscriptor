@@ -2156,3 +2156,46 @@ def test_a_waiver_matches_its_finding_whatever_the_greek_accent_code_point():
     oxia = "x block 1: TAIL-TERMINAL: 'no sentence-terminal: \u1f73\u03ba \u03c4\u1ff6\u03bd'"
     tonos = oxia.replace("\u1f73", "\u03ad")
     assert waiver_key("seams", oxia) == waiver_key("seams", tonos)
+
+
+def _bekker(lines):
+    return " ".join(f"{{{{{l}}}}}w" for l in lines)
+
+
+def _col(p, c, a, b):
+    return [f"{p}{c}{n}" for n in range(a, b + 1)]
+
+
+def test_continuity_finds_a_dropped_chapter_and_passes_column_turns():
+    # HA IX: First1K's chapter « 49b » (632b14-633b8) dropped from the build, 2026-12-21
+    whole = _col(632, "a", 1, 32) + _col(632, "b", 1, 33) + _col(633, "a", 1, 31) + _col(633, "b", 1, 30)
+    lost = [r for r in whole if not ("632b14" <= r <= "632b33" or r.startswith("633a") or "633b1" <= r <= "633b8")]
+    m = {"mode": "create", "works": [{"slug": "ha", "sections": [
+        {"section_key": "c49", "texts": [{"language": "grc", "content": _bekker(whole[:40])}]},
+        {"section_key": "c50", "texts": [{"language": "grc", "content": _bekker(whole[40:])}]}]}]}
+    assert pf.gate_continuity(m) == []
+    m["works"][0]["sections"][1]["texts"][0]["content"] = _bekker([r for r in lost if r in whole[40:]])
+    m["works"][0]["sections"][0]["texts"][0]["content"] = _bekker([r for r in lost if r in whole[:40]])
+    assert any("632b13 to 633b9" in f for f in pf.gate_continuity(m))
+
+
+def test_continuity_allows_a_treatise_first_and_last_page():
+    # Prior Analytics opens below its title in both columns (24a10, 24b10);
+    # Peri hermeneias ends at 24b9, so its column a ends at 24a9
+    opening = _col(24, "a", 10, 30) + _col(24, "b", 10, 33) + _col(25, "a", 1, 3)
+    ending = _col(23, "b", 30, 33) + _col(24, "a", 1, 9) + _col(24, "b", 1, 9)
+    for refs in (opening, ending):
+        assert pf.reference_jumps(_bekker(refs)) == []
+
+
+def test_continuity_reads_stephanus_and_sections_alone_outside_a_create():
+    assert pf.reference_jumps("{{103a}} {{103b}} {{104a}} {{104b}} {{104c}} {{104d}} {{104e}} {{105a}}") == []
+    assert pf.reference_jumps("{{104a}} {{104b}} {{104d}}") == [("104b", "104d")]
+    # an edit batch carries chapters, not the work: no jump between them
+    edit = {"mode": "edit", "works": [{"slug": "x", "sections": [
+        {"section_key": "a", "texts": [{"language": "grc", "content": _bekker(_col(10, "a", 1, 5))}]},
+        {"section_key": "b", "texts": [{"language": "grc", "content": _bekker(_col(20, "a", 1, 5))}]}]}]}
+    assert pf.gate_continuity(edit) == []
+    edit["works"][0]["sections"][0]["commented_locus"] = "x"
+    edit["works"][0]["sections"][1]["texts"][0]["content"] = _bekker(["20a1", "20a9"])
+    assert pf.gate_continuity(edit) == []
