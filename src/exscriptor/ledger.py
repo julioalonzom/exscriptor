@@ -27,7 +27,8 @@ Row fields (one JSON object per line):
   work       the work's slug, when one ledger serves several works  optional
   layer      language of the text in doubt: "la", "en", ...       default "la"
   category   omission | addition | transposition | misreading |
-             normalization | structure | translation              required
+             normalization | punctuation | structure | translation |
+             printer-error                                        required
   quoted     the text exactly as it stood when raised             required
   issue      what looks wrong                                     required
   proposed   the raiser's guess                                   optional
@@ -45,6 +46,8 @@ Row fields (one JSON object per line):
 The categories are the old critical signs' defect classes (omission,
 addition, transposition, misreading) plus the two a pipeline adds
 (normalization, structure) and the translator's own (translation).
+``printer-error`` is the print's own slip, corrected with an editor's note
+(its ``final`` carries the note): the reader read it right.
 ``retained`` means retained as printed: the print really says it.
 ``editorial-note`` means the best reading was taken and an inline
 ``^[N. Editor's note: ...]`` says what the print reads (inside a footnote,
@@ -85,7 +88,7 @@ from typing_extensions import Annotated
 from exscriptor.orthography_screen import drop_editorial_notes
 
 CATEGORIES = {"omission", "addition", "transposition", "misreading", "normalization",
-              "punctuation", "structure", "translation"}
+              "punctuation", "structure", "translation", "printer-error"}
 VERDICTS = {"open", "corrected", "retained", "editorial-note", "withdrawn"}
 RUNGS = {"context", "grammar", "parallel", "witness", "ocr", "scan"}
 CATEGORY_ALIASES = {
@@ -170,6 +173,10 @@ def validate(rows: list[dict]) -> list[str]:
                 and not (r["verdict"] == "corrected" and r.get("deleted") is True):
             # a stray mark removed from the print leaves nothing: say so with deleted: true
             errs.append(f"{where}: {r['verdict']} row needs final (or deleted: true for a removed stray mark)")
+        if r.get("category") == "printer-error" and r["verdict"] not in ("open", "withdrawn") \
+                and not EDITOR_NOTE.search(str(r.get("final") or "")):
+            errs.append(f"{where}: a printer-error row is a slip corrected with an editor's note: put the "
+                        "note in final (^[Editor's note: the print reads ...; read ...])")
         for f in ("quoted", "final", "evidence"):
             if m := SCRATCH.search(str(r.get(f) or "")):
                 errs.append(f"{where}: {f} cites {m.group(0)!r}, a record in scratch that is not kept: copy "
@@ -458,7 +465,8 @@ def summary(rows: list[dict]) -> dict:
         "by_rung": dict(Counter(r.get("rung") for r in rows if r["verdict"] != "open")),
         "best_guesses": [{"id": r["id"], "unit": r["unit"], "final": r.get("final"),
                           "evidence": r.get("evidence")}
-                         for r in rows if r["verdict"] == "editorial-note" or r.get("escalate")],
+                         for r in rows if r.get("escalate") or
+                         (r["verdict"] == "editorial-note" and r.get("category") != "printer-error")],
     }
 
 

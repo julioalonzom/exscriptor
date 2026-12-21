@@ -2224,3 +2224,18 @@ def test_an_adjudication_on_the_print_outweighs_disagreeing_blind_reads(tmp_path
     for bad in ({"print_reading": "meruturum"}, {"page_file_correct": False}, {"evidence": "looked fine"}, {"adjudicator": ""}):
         (qa / "adjudications.jsonl").write_text(json.dumps({**row, **bad}) + "\n")
         assert not adjudicated_forms(tmp_path)
+
+
+def test_the_editors_note_is_sought_at_every_place_and_to_the_footnotes_end():
+    """15 rows whose sites carried their note failed for two months: a short final first
+    stands elsewhere on the page, and a footnote's note stands at the footnote's end."""
+    from exscriptor.preflight import escalations_without_note
+    row = {"id": "e1", "unit": "pg-001", "escalate": True, "verdict": "corrected", "final": "Deus"}
+    far = "Deus est. " + "verba " * 80 + "Deus^[Editor's note: the print reads Deis; read Deus.] dixit."
+    assert not escalations_without_note([row], {"pg-001": far}, {})
+    foot = "x^[1. Deus " + "[ibid.] longa nota " * 30 + "[Editor's note: the print reads Deis; read Deus.]] y"
+    assert not escalations_without_note([row], {"pg-001": foot}, {})
+    assert escalations_without_note([row], {"pg-001": "Deus " + "verba " * 80 + "^[Editor's note: alia.]"}, {})
+    # « a » is not found inside a word that happens to stand beside a note
+    assert escalations_without_note([dict(row, final="a")], {
+        "pg-001": "a " + "verbo " * 80 + "causa^[Editor's note: the print reads causo; read causa.]"}, {})
