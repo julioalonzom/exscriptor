@@ -1941,15 +1941,36 @@ def waiver_key(gate: str, finding: str) -> str:
     return seams.waiver_key(finding) if gate == "seams" else finding
 
 
-def misreading_waived(form: str, reason: str, readings: dict[str, list[tuple[str, str]]]) -> bool:
+def adjudicated_forms(work_dir: Path) -> frozenset[str]:
+    """Forms a stronger reader settled on the print and the page (``qa-reports/adjudications.jsonl``,
+    one row per site: ``form_flagged``, ``print_reading``, ``page_file_correct`` true, ``adjudicator``,
+    ``evidence``). The AGENTS.md rule: a doubtful site gets one non-blind adjudication on the crop and
+    the page. It answers weak blind readers that disagree; it never answers a print reading that is
+    not the flagged form (the diobus case)."""
+    path = work_dir / "qa-reports" / "adjudications.jsonl"
+    out = set()
+    for row in _reading_rows(path):
+        form = str(row.get("form_flagged") or "")
+        if (form and row.get("page_file_correct") is True and str(row.get("adjudicator") or "").strip()
+                and len(str(row.get("evidence") or "").split()) >= 8 and reads_as(str(row.get("print_reading") or ""), form)
+                and str(row.get("verdict") or "").startswith("print has")):
+            out.add(_plain(form))
+    return frozenset(out)
+
+
+def misreading_waived(form: str, reason: str, readings: dict[str, list[tuple[str, str]]],
+                      adjudicated: frozenset[str] = frozenset()) -> bool:
     """Require the claimed form, two distinct readers whose recorded reads give it, and no
-    recorded read of the site that gives anything else.
+    recorded read of the site that gives anything else; or an adjudication on the print
+    (``adjudicated_forms``) that gives the form, which outweighs the blind reads.
 
     A reason alone is not evidence of a scan read (Soto p4-018). One weak reader on a specked
     italic crop reads the page's own error back: Scotus Academicus X pg-447, ``diobus`` waived
     on one blind read where the print has *duobus* (pc-2026-11-08-4).
     """
     # ponytail: readers are told apart by name; two subagents of one weak model still count as two.
+    if _plain(form) in adjudicated:
+        return blind_read_is(form, reason)
     reads = readings.get(_plain(form)) or []
     agree = {reader for reader, w in reads if reads_as(w, form)}
     return blind_read_is(form, reason) and len(agree) >= 2 and all(reads_as(w, form) for _, w in reads)
@@ -3118,6 +3139,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
     readings = site_readings(reading_files)
     for form, words in durable_blind_readings(work_dir).items():
         readings.setdefault(form, []).extend(words)
+    adjudicated = adjudicated_forms(work_dir)
     leaf_ocr_data = _leaf_ocr(leaf_ocr or work_dir / "tmp" / "facsimile-ocr.json")
     ocr_forms: set[str] = set()
 
@@ -3272,7 +3294,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
             w = next((w for w in cands
                       if str(w.get("reason") or "").strip() and not PREEXISTING.search(str(w.get("reason")))
                       and contextual_waiver_allowed(gate, item)
-                      and (gate != "misreadings" or misreading_waived(item.split(":")[0], w["reason"], readings)
+                      and (gate != "misreadings" or misreading_waived(item.split(":")[0], w["reason"], readings, adjudicated)
                            or _ctx_waived(item, w))), None)
             (waived.append({"finding": item, "reason": w["reason"]}) if w else open_items.append(item))
         gates[gate] = {"passed": not open_items, "findings": open_items, "waived": waived,
@@ -3292,7 +3314,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
                 reason = str(matched[0].get("reason") or "")
                 reads = readings.get(_plain(form)) or []
                 agree = {r for r, w in reads if reads_as(w, form)}
-                disagree = [(r, w) for r, w in reads if not reads_as(w, form)]
+                disagree = [(r, w) for r, w in reads if not reads_as(w, form)] if _plain(form) not in adjudicated else []
                 if not blind_read_is(form, reason):
                     why_refused[form] = f"waiver reason must quote 'blind read: {form}'"
                 elif disagree:

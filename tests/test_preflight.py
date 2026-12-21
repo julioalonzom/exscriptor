@@ -2206,3 +2206,21 @@ def test_reads_as_accepts_the_print_spelling_the_map_normalizes():
     assert pf.reads_as("diffinirem", "definirem")
     assert not pf.reads_as("diffinirem", "definiret")
     assert pf.reads_as("mœret", "maeret")
+
+
+def test_an_adjudication_on_the_print_outweighs_disagreeing_blind_reads(tmp_path):
+    import json
+    from exscriptor.preflight import adjudicated_forms, misreading_waived
+    readings = {"meriturum": [("a", "meriturum"), ("b", "meruturum")]}
+    assert not misreading_waived("meriturum", "blind read: meriturum", readings)
+    row = {"form_flagged": "meriturum", "print_reading": "meriturum", "page_file_correct": True, "verdict": "print has the flagged form",
+           "adjudicator": "opus", "evidence": "the zoom shows i in the second syllable and u in the third; the line is not ambiguous"}
+    qa = tmp_path / "qa-reports"
+    qa.mkdir()
+    (qa / "adjudications.jsonl").write_text(json.dumps(row) + "\n")
+    adj = adjudicated_forms(tmp_path)
+    assert misreading_waived("meriturum", "blind read: meriturum", readings, adj)
+    # an adjudication that reads another form, or says the page is wrong, settles nothing
+    for bad in ({"print_reading": "meruturum"}, {"page_file_correct": False}, {"evidence": "looked fine"}, {"adjudicator": ""}):
+        (qa / "adjudications.jsonl").write_text(json.dumps({**row, **bad}) + "\n")
+        assert not adjudicated_forms(tmp_path)
