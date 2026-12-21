@@ -307,7 +307,8 @@ def test_a_word_before_a_numbered_book_does_not_take_its_numeral():
     assert find("Et I Ioan. v. vers. 7. *Tres sunt*") == [("epistula-i-ioannis:5:7", "I Ioan. v. vers. 7")]
     # No verse of the Gospel, or no sentence opened: the numeral is the book's, and what that book lacks stays plain.
     idx = {**idx, "ioannes": {3: 36, 5: 47, 9: 41, 21: 25}, "epistula-ii-ioannis": {1: 13}, "epistula-i-ioannis": {3: 24, 5: 21}}
-    assert find("Deum non habet » 2. Io. 9. (Serm. de amore pauper.)") == []
+    # the second letter has one chapter, so « 9 » is its ninth verse, the one quoted
+    assert find("Deum non habet » 2. Io. 9. (Serm. de amore pauper.)") == [("epistula-ii-ioannis:1:9", "2. Io. 9")]
     assert find("as Augustine reads “1. Io. V. 26”, but the first Epistle") == [("epistula-i-ioannis:caput.5", "1. Io. V")]
     assert find("the print reads “1. Io. V. 26”, but the first Epistle") == []  # the print's slip a note quotes
 
@@ -610,3 +611,18 @@ def test_the_prints_reading_a_note_quotes_is_no_citation():
     assert find("^[Editor's note: the print reads “Psalm. 8”; read Psalm. 81.]") == [("psalmi:caput.81", "Psalm. 81")]
     assert find("^[Editor's note: the print reads *13*. The quotation is Prov. 3, 19.]") == [
         ("proverbia:3:19", "Prov. 3, 19")]
+
+
+def test_a_one_chapter_book_is_cited_by_its_verse():
+    for text, target in (("2. Io. 9", "epistula-ii-ioannis:1:9"), ("Iudae 6", "epistula-iudae:1:6"),
+                         ("Philem. 6", "epistula-ad-philemonem:1:6")):
+        assert [c.target for c in C.find(text, C.index())] == [target], text
+    assert C.find("2. Io. 14", C.index()) == []  # the letter has thirteen verses
+    assert [c.target for c in C.find("1. ex Io. 9", C.index())] == ["ioannes:caput.9"]
+
+
+def test_the_paragraph_of_an_exposition_is_not_a_psalm_verse():
+    # live: « Augustinus, Enarrationes in Psalmos, Psalmus XVIII, n. 7 » linked to Ps 18, 7
+    for text in ("Aug. Enarrationes in Psalmos, Psalmus XVIII, n. 7", "in Ps. 118. litt. 2. n. 6; Ps. 129. n. 7"):
+        assert all(c.verse is None for c in C.find(text, C.index())), text
+    assert [c.target for c in C.find("dicit Ps. 50, n. 3", C.index())] == ["psalmi:50:3"]

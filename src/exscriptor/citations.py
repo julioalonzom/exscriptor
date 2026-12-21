@@ -84,8 +84,8 @@ class Title:
 TITLES = (
     Title(("summa-contra-gentiles-liber-primus", "summa-contra-gentiles-liber-secundus",
            "summa-contra-gentiles-liber-tertius", "summa-contra-gentiles-liber-quartus"),
-          r"(?:Summa\s+)?[Cc]ont(?:ra|r?\.)\s+[Gg]ent(?:iles|es|il\.|\.)|C\.\s?G\.|SCG|(?:Summa\s+)?[Aa]gainst\s+the\s+Gentiles",
-          r"Thom(?!ist)|Th\.|Tho\.|Angelic|Aquin", probe=r"Gent|gent|C\. ?G\.|SCG"),
+          r"(?:Summa\s+)?[Cc]ont(?:ra|r?\.)\s+[Gg]ent(?:iles|es|il\.|\.)|[Cc](?:on|ont|ontr)\.\s*[Gg]en\.|[Cc]ontra\s+[Gg]en\.|C\.\s?G\.|SCG|(?:Summa\s+)?[Aa]gainst\s+the\s+Gentiles",
+          r"Thom(?!ist)|Th\.|Tho\.|Angelic|Aquin", probe=r"Gent|gent|C\. ?G\.|SCG|on[tr]*[\.a]\s*[Gg]en\."),
     Title(("city-of-god",), r"(?:[Dd]e\s+)?[Cc]iv(?:it(?:ate|\.)|\.)\s*Dei|(?:The\s+)?City\s+of\s+God|Ciudad\s+de\s+Dios",
           r"Aug"),
     Title(("confessions",), r"Confess(?:ionum|ionibus|iones|ions|\.)|Confesiones", r"Aug"),
@@ -105,6 +105,18 @@ TITLES = (
     Title(("aristotle-nicomachean-ethics",), r"Ethic(?:orum|ae|a|\.)|Eth\.|(?:Nicomachean\s+)?Ethics",
           _ARISTOTLE, chapters=False, stop=_COMMENT + r"|(?:ad\s+)?Eud(?:em|on|om)", rivals=_THOMAS_TOO),
     Title(("aristotelis-analytica-posteriora",), r"Poster(?:iorum|\.)|Posterior\s+Analytics",
+          _ARISTOTLE, chapters=False, stop=_COMMENT, rivals=_THOMAS_TOO),
+    Title(("aristotelis-analytica-priora",), r"Prior(?:um|\.)|Prior\s+Analytics",
+          _ARISTOTLE, chapters=False, stop=_COMMENT, rivals=_THOMAS_TOO),
+    Title(("aristotelis-topica",), r"Topic(?:orum|a|\.)|Topics",
+          _ARISTOTLE, chapters=False, stop=_COMMENT + r"|Cicer|M\.\s*T", rivals=_THOMAS_TOO),
+    Title(("aristotelis-meteorologica",), r"Meteor(?:olog(?:icorum|ica|\.)|orum|\.)|Meteorology|Meteorologica",
+          _ARISTOTLE, chapters=False, stop=_COMMENT, rivals=_THOMAS_TOO),
+    Title(("aristotelis-de-partibus-animalium",),
+          r"[Dd]e\s+[Pp]art(?:ibus|\.)\s*[Aa]nimal(?:ium|\.)|(?:On\s+the\s+)?Parts\s+of\s+Animals",
+          _ARISTOTLE, chapters=False, stop=_COMMENT, rivals=_THOMAS_TOO),
+    Title(("aristotelis-de-generatione-animalium",),
+          r"[Dd]e\s+[Gg]enerat(?:ione|\.)\s*[Aa]nimal(?:ium|\.)|(?:On\s+the\s+)?Generation\s+of\s+Animals",
           _ARISTOTLE, chapters=False, stop=_COMMENT, rivals=_THOMAS_TOO),
     Title(("boethius-consolation-of-philosophy",),
           r"[Dd]e\s+[Cc]onsol(?:atione|at\.|\.)(?:\s+[Pp]hilosoph(?:iae|iæ|\.))?|Consolation\s+of\s+Philosophy",
@@ -140,6 +152,8 @@ _PARTS = {
 # a bare numeral is a part only after the Summa's title or Thomas's name, or later in the same citation
 _BARE = {"I-II": r"1,\s?2", "II-II": r"2,\s?2", "I": r"I[aª]?|1|Prima|Part\s+(?:I|1)",
          "III": r"III[aª]?|3|Tertia|Part\s+(?:III|3)"}
+# « Ioannes a S. Thoma 1. p. q. 19 » is John of St. Thomas on his own Cursus, not the Summa
+_OF_ST_THOMAS = re.compile(r"(?:Io|Jo|Juan|João|Iuan)\w*\.?\s+(?:a|of|de|da)\s+(?:S\.|St\.|Sancto|Santo|Sto\.|Saint)\s*[*_]?$")
 _TITLE = r"(?:S(?:umm?a|um)?\.?\s*[Tt]h(?:eol(?:og(?:iae|iæ|ica))?)?\.?|ST|S\.\s?T\.|Suma\s+[Tt]eol[oó]gica)"
 # « q. », « qu. », « quaest. », « quaestione »: never the « qu » of « qui »
 _Q = r"[Qq](?:u(?:a?e|æ)st(?:ion(?:e|is|em))?\.?|uestion|u\.|\.)"
@@ -174,6 +188,11 @@ _OPENERS = frozenset(
 _EDGE = ".,;:()*_[]«»“”\"'‘’"
 
 
+# A margin note closed before the citation stands beside the sentence, not in it: « D. Thomas^[D.Thom.] 4 contra
+# Gentes » hangs from Thomas. An open one holds the citation and stays.
+_CLOSED_NOTE = re.compile(r"\^\[(?:[^\[\]]|\[[^\[\]]*\])*\]")
+
+
 def _governor(text: str, start: int) -> str:
     """The word a citation hangs from: the nearest one before it that is not
     itself part of a reference; "" at the head of a paragraph or note."""
@@ -189,6 +208,15 @@ def _governor(text: str, start: int) -> str:
 def _governed(text: str, start: int, author: re.Pattern[str], rivals: str = _RIVALS) -> bool | None:
     """True under the author's name, False under another's or under another
     work's title, None under nobody's."""
+    found = _hangs_from(text, start, author, rivals)
+    if found is not True:  # a margin note between may be all that hides the author; it never takes a link away
+        before = _CLOSED_NOTE.sub("", text[:start])
+        if before != text[:start] and _hangs_from(before, len(before), author, rivals) is True:
+            return True
+    return found
+
+
+def _hangs_from(text: str, start: int, author: re.Pattern[str], rivals: str) -> bool | None:
     token = _governor(text, start)
     word = token.strip(_EDGE)
     if not word or not (word[0].isupper() or author.match(token.lstrip(_EDGE))):
@@ -202,7 +230,8 @@ def _governed(text: str, start: int, author: re.Pattern[str], rivals: str = _RIV
         return None
     if author.match(token.lstrip(_EDGE)):
         before = text[max(0, start - 200):start]
-        return not _EXPOUNDED.search(before[:before.rfind(token)])
+        before = before[:before.rfind(token)]
+        return not (_EXPOUNDED.search(before) or _OF_ST_THOMAS.search(before))
     if word.lower() == "super":  # « et super I lib. Poster., c. 2 »: a commentary on it
         return False
     if word[0].isupper():
@@ -215,7 +244,10 @@ def _named(context: str, start: int, author: re.Pattern[str]) -> bool:
     Augustine says in On the Trinity 9.11 », « St. Thomas teaches in I, q. 3, a. 2 »."""
     names = [w for w in context[max(0, start - 80):start].split()
              if w.strip(_EDGE)[:1].isupper() and w.strip(_EDGE) not in _OPENERS and not _CHAIN.fullmatch(w.strip(_EDGE))]
-    return bool(names and author.match(names[-1].lstrip(_EDGE)))
+    if not (names and author.match(names[-1].lstrip(_EDGE))):
+        return False
+    before = context[max(0, start - 80):start]
+    return not _OF_ST_THOMAS.search(before[:before.rfind(names[-1])])
 
 
 def _target(slug: str, numbers: tuple[int | None, ...], loci) -> str | None:
