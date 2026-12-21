@@ -745,6 +745,13 @@ def parity(langs: dict[str, str]) -> list[str]:
         if len(set(counts.values())) > 1:
             out.append(f"{label} differ: " + ", ".join(f"{l}={n}" for l, n in sorted(counts.items())))
         elif label == "blocks":
+            # a note that left its block: the section's totals agree and the pairs do not
+            per = {l: [len(FOOTNOTE.findall(b)) - len(EDITORIAL.findall(b)) for b in alignment.blocks(c)]
+                   for l, c in langs.items() if not l.startswith("grc") and len(alignment.blocks(c)) > 1}
+            if len(per) > 1 and len(set(map(sum, per.values()))) == 1 and len(set(map(tuple, per.values()))) > 1:
+                at = next(i for i, xs in enumerate(zip(*per.values())) if len(set(xs)) > 1)
+                out.append(f"footnotes move between blocks, first at block {at + 1}: "
+                           + ", ".join(f"{l}={v[at]}" for l, v in sorted(per.items())))
             md_counts = {lang: text_screen.markdown_block_count(c) for lang, c in langs.items()}
             if all(v is not None for v in md_counts.values()) and len(set(md_counts.values())) > 1:
                 out.append("markdown blocks differ (check bare '1. ' list lines or indentation): "
@@ -931,12 +938,16 @@ def gate_alignment(manifest, reports, sources: list[dict], source_language: str 
     # batch that only numbers a translation changes no pair.
     manifest, sources = alignment.without_milestones(manifest), alignment.without_milestones(sources)
     records = [t for _, t in text_records(manifest) if t.get("language")]
-    originals = {source_language} | {t["language"] for t in records
+    live_records = [t for doc in sources for _, t in text_records(doc) if t.get("language")]
+    originals = {source_language} | {t["language"] for t in records + live_records
                                      if t.get("role") in ("transcription", "source_text")}
-    targets = sorted({t["language"] for t in records if t.get("role") == "translation"} |
-                     {t["language"] for t in records
-                      if (t.get("role") == "correction" or t.get("op") == "put_text")
-                      and t["language"] not in originals})
+    targets = {t["language"] for t in records if t.get("role") == "translation"} | {
+        t["language"] for t in records
+        if (t.get("role") == "correction" or t.get("op") == "put_text") and t["language"] not in originals}
+    # A re-cut original changes the pairing of a live translation the batch does not carry.
+    live_langs = {t["language"] for t in live_records} - originals - targets
+    targets = sorted(targets | {t for t in live_langs
+                                if any(alignment.pairs_by_section(manifest, s, t, sources) for s in originals)})
     if not targets:
         return []
     if isinstance(reports, (str, Path)) or reports is None:
@@ -950,7 +961,7 @@ def gate_alignment(manifest, reports, sources: list[dict], source_language: str 
     for target in targets:
         reps = by_target.get(target) or []
         if not reps:
-            if not alignment.pairs_by_section(manifest, source_language, target, sources):
+            if not any(alignment.pairs_by_section(manifest, s, target, sources) for s in originals):
                 continue  # a reconcile that changes nothing in this language
             out.append(f"batch carries {target!r} and no alignment report for it among "
                        f"{[str(p) for p in reports] or 'none'} "
