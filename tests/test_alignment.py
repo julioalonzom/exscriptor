@@ -3,6 +3,7 @@ import json
 from typer.testing import CliRunner
 
 from exscriptor import alignment as al
+from exscriptor import house
 
 LA = "\n\n".join(f"Latina sententia numero {i} satis longa." for i in range(1, 41))
 EN = "\n\n".join(f"English sentence number {i}, long enough." for i in range(1, 41))
@@ -436,3 +437,78 @@ def test_rekey_keys_a_milestoned_text_as_show_does(tmp_path):
     runner.invoke(al.app, ["screen", str(new), "--report", str(rp2), "--source-language", "grc"])
     shown = runner.invoke(al.app, ["show", str(new), "--report", str(rp2)]).output.split()[1]
     assert list(json.loads(out.read_text())) == [shown]
+
+
+def _disposed(la, en, verdict="aligned", rows=()):
+    pairs = {"q1": (la, en)}
+    rep = al.screen(pairs, seed=1, rows=rows)
+    for f in rep["q1"]["flags"]:
+        f["disposition"] = {"verdict": verdict, "note": f"read pair {f['index']} against the printed source"}
+    return rep
+
+
+def test_a_reading_survives_a_house_pass_that_changes_no_word():
+    """Commas only (177 punctuation rows dropped 62 readings), capitals, markup, curly
+    quotes, stop spacing, note periods, and a new spelling-map row: nothing to read again."""
+    rows = house.read_map(house.default_map())
+    la = 'Respondeo quod coelum est corpus^[1. De caelo, c. 3] ut ait "Philosophus" : q. 16.'
+    en = 'I answer that the heavens are a body^[1. On the Heavens, ch. 3] as "the Philosopher" says: q. 16.'
+    old = _disposed(la, en)
+    new = ("Respondeo, quod *caelum* est corpus^[1. De caelo, c. 3.] ut ait «philosophus»: q. 16.",
+           "I answer, that the Heavens are a body^[1. On the Heavens, ch. 3.] as “the Philosopher” says: q. 16.")
+    got = al.screen({"q1": new}, seed=1, previous=old, rows=rows)["q1"]["flags"]
+    assert got and all(f["disposition"] for f in got)
+
+
+def test_a_changed_word_numeral_or_negation_is_read_again():
+    la, en = "Et sic non est verum, q. 16.", "And so it is not true, q. 16."
+    old = _disposed(la, en)
+    for new in (("Et sic est verum, q. 16.", en), (la, "And so it is true, q. 16."),
+                (la, "And so it is not true, q. 17."), ("Et sic non est verum, q. 17.", en)):
+        assert not any(f["disposition"] for f in al.screen({"q1": new}, seed=1, previous=old)["q1"]["flags"])
+
+
+def test_a_mismatch_fails_check_and_is_not_carried_over_a_repair():
+    pairs = {"q1": ("Primum verbum.", "Second word.")}
+    old = _disposed(*pairs["q1"], verdict="mismatch")
+    assert any("q1 block 1: judged mismatch" in p for p in al.check(pairs, {"sections": old}))
+    new = al.screen({"q1": ("Primum, verbum.", "Second word.")}, seed=1, previous=old)["q1"]["flags"]
+    assert not new[0]["disposition"]
+
+
+def test_a_recut_source_is_paired_with_the_unchanged_live_translation():
+    """Eudemian Ethics v2: the Greek re-cut to the English's breaks changed every pairing
+    in 27 sections and none was sampled."""
+    def doc(**texts):
+        return {"works": [{"slug": "w", "sections": [{"section_key": "s1", "texts": [
+            {"language": l, "content": c} for l, c in texts.items()]}]}]}
+    a, b, c = "α β γ δ ε ζ η θ.", "ι κ λ μ ν ξ ο π.", "ρ σ τ υ φ χ ψ ω."
+    live = doc(grc=f"{a}\n\n{b} {c}", en="One.\n\nTwo.")
+    recut = doc(grc=f"{a} {b}\n\n{c}")
+    assert al.pairs_by_section(recut, "grc", "en", [live]) == {"s1": (f"{a} {b}\n\n{c}", "One.\n\nTwo.")}
+    spelled = doc(grc=f"{a}\n\n{b} {c}ς")
+    assert al.pairs_by_section(spelled, "grc", "en", [live]) == {}
+
+
+def test_show_and_dispose_say_to_pass_the_live_snapshot(tmp_path):
+    full = manifest()
+    report = {"source_language": "la", "target": "en",
+              "sections": al.screen(al.pairs_by_section(full, "la", "en"), seed=1)}
+    en_only = {"works": [{"sections": [{"section_key": "q1", "texts": [{"language": "en", "content": EN}]}]}]}
+    mp, rp, dp = tmp_path / "m.json", tmp_path / "r.json", tmp_path / "d.json"
+    mp.write_text(json.dumps(en_only))
+    rp.write_text(json.dumps(report))
+    dp.write_text("{}")
+    for args in (["show", str(mp), "--report", str(rp)],
+                 ["dispose", str(mp), "--report", str(rp), "--dispositions", str(dp)]):
+        r = CliRunner().invoke(al.app, args)
+        assert r.exit_code == 1 and "--source" in r.output
+
+
+def test_a_half_translated_long_block_is_flagged_against_the_batchs_own_ratio():
+    """Brizeno: a long block with half its English gone was still above 0.5."""
+    la = ["Respondeo dicendum quod " + "hoc verbum dicitur " * 10] * 30
+    en = ["I answer that it must be said " + "this word is said " * 11] * 30
+    en[10] = en[10][:len(la[10]) * 6 // 10]
+    flags = al.screen({"q1": ("\n\n".join(la), "\n\n".join(en))}, seed=1)["q1"]["flags"]
+    assert [f["index"] for f in flags if "ratio" in f["kinds"]] == [11]

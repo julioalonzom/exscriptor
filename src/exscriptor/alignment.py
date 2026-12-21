@@ -9,7 +9,9 @@ refuses a manifest whose text changed after the reading.
 
 ``screen`` flags, per section with both languages:
 
-* ``ratio``  -- target/source length outside 0.5-2.0 (omission, merge, split);
+* ``ratio``  -- target/source length outside 0.5-2.0 (omission, merge, split),
+  or, for a source block of 150 characters or more, under 0.65 of the batch's own
+  median (a half-translated block is often still above 0.5);
 * ``final``  -- the last pair of every section (an offset shows at the end);
 * ``sample`` -- a seeded random sample of internal pairs (``--rate``, at
   least one per section), so a sustained offset with ordinary ratios is
@@ -25,16 +27,17 @@ and writes a report with each section's source and target sha256. A section
 whose block counts differ is an error that no disposition can clear.
 
 The reader gives every flag a disposition: a JSON file
-``{"<section>#<block>@<hash>": {"verdict": "aligned" | "outlier-ok", "note": "..."}}``,
+``{"<section>#<block>@<hash>": {"verdict": "aligned" | "outlier-ok" | "mismatch", "note": "..."}}``,
 keyed exactly as ``show`` prints each pair (the hash binds the reading to the
 pair's text),
 merged with ``dispose``. The note says what was compared in THAT pair (its
 numeral, argument, example, citation); ``dispose`` and ``check`` refuse a note
 shorter than six words or repeated on another pair, the mark of a reading
 that was not done.
-When a flag shows a real defect, fix the text, re-run ``screen``: the
-section's hash changes, its old dispositions are dropped, and it is read
-again. ``check`` passes only when every section is present with matching
+A pair the reader judges wrong is ``mismatch``: ``check`` names it and fails
+until the text is fixed. After any edit re-run ``screen``: a pair whose words
+did not change (links, spelling map, punctuation, capitals, spacing, quote
+marks, markup) keeps its reading; a changed word or numeral is read again. ``check`` passes only when every section is present with matching
 hashes, counts agree, and every flag has a disposition.
 
 For a translate-only job (the source is live, the manifest carries only the
@@ -50,20 +53,25 @@ Usage:
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import random
 import re
+import statistics
+import unicodedata
+import zlib
 from collections import Counter
 from pathlib import Path
 
 import typer
 from typing_extensions import Annotated
 
-from exscriptor import gloss
+from exscriptor import gloss, house
 from exscriptor.ledger import for_batch, manifest_texts, per_work
 
 LOW, HIGH = 0.5, 2.0
+LONG, SHORT = 150, 0.65  # a long block is short under SHORT × the batch's median ratio
 
 # A numeral: Arabic, Roman capitals (a lone I, V or X only before « . » or « , »,
 # so the English pronoun is not one), or Roman minuscules with an i, v or x in
@@ -103,7 +111,7 @@ def citation_gaps(source: str, target: str) -> tuple[list[int], list[int]]:
     """Numerals cited in the source and absent from the target, and the reverse."""
     lost, added = cited(source) - numerals(target), cited(target) - numerals(source)
     return sorted(lost.elements()), sorted(added.elements())
-VERDICTS = {"aligned", "outlier-ok"}
+VERDICTS = {"aligned", "outlier-ok", "mismatch"}  # « mismatch » records a defect: check fails on it
 
 
 def note_spans(text: str) -> list[tuple[int, int]]:
@@ -248,8 +256,13 @@ def pairs_by_section(manifest: dict, source: str, target: str,
                 and len(s[0]) == len(t[0]) and s[1] == t[1])
 
     own_source = {key: content for key, lang, content in manifest_texts(manifest) if lang == source}
+    recut = {key for key, content in own_source.items()
+             if (key, source) in was and _moved(was[key, source], content)}
     for key, lang, content in manifest_texts(manifest):
         if lang != target or key in live:
+            continue
+        if key in recut:  # the source's paragraphs moved: every pairing of the section is new
+            tgt[key] = content
             continue
         # A target that is the live one less its needless glosses keeps the live pairing:
         # only bracketed Latin left it (exscriptor.gloss.trim).
@@ -263,7 +276,24 @@ def pairs_by_section(manifest: dict, source: str, target: str,
         if notes_only(key, content):
             continue
         tgt[key] = content
+    # Only the source re-cut (a Greek text moved to its translation's breaks): read it against the live target.
+    for key in recut - live - tgt.keys():
+        if (key, target) in was:
+            tgt[key] = was[key, target]
     return {k: (src.get(k), v) for k, v in tgt.items()}
+
+
+def _moved(old: str, new: str) -> bool:
+    """A paragraph boundary moved: another number of blocks, or a block gaining or losing over
+    three words (a spelling fix or a split word changes a count by one or two)."""
+    a, b = ([len(words(x)) for x in blocks(t)] for t in (old, new))
+    return len(a) != len(b) or any(abs(x - y) > 3 for x, y in zip(a, b))
+
+
+def words(text: str) -> list[str]:
+    """A block's words and numerals as read: no link targets, milestones, markup,
+    punctuation, spacing, quote marks or capitals."""
+    return re.findall(r"[^\W_]+", unicodedata.normalize("NFC", MILESTONE.sub("", link_display(text))).casefold())
 
 
 def already_live(manifest: dict) -> set[str]:
@@ -293,9 +323,17 @@ def already_live(manifest: dict) -> set[str]:
 
 
 def screen(pairs: dict[str, tuple[str | None, str]], *, seed: int = 0, rate: float = 0.05,
-           previous: dict | None = None) -> dict:
+           previous: dict | None = None, rows: list = ()) -> dict:
+    """``rows``: the Latin spelling map, so a respelled word is the word it was."""
     previous = previous or {}
+
+    def reading_key(w: dict) -> tuple[str, str]:
+        src = zlib.decompress(base64.b85decode(w["source"])).decode("utf-8")
+        return (house.apply_spelling(src, rows)[0] if rows else src), w["target"]
     out = {}
+    ratios = [len(b) / len(a) for s, t in pairs.values() if s is not None and len(blocks(s)) == len(blocks(t))
+              for a, b in zip(blocks(s), blocks(t)) if len(a) >= LONG]
+    floor = max(LOW, SHORT * statistics.median(ratios)) if len(ratios) >= 20 else LOW
     for key in sorted(pairs):
         s, t = pairs[key]
         if s is None:
@@ -311,7 +349,7 @@ def screen(pairs: dict[str, tuple[str | None, str]], *, seed: int = 0, rate: flo
         gaps = {}
         for i, (a, b) in enumerate(zip(sb, tb), 1):
             r = len(b) / max(len(a), 1)
-            if r < LOW or r > HIGH:
+            if r < (floor if len(a) >= LONG else LOW) or r > HIGH:
                 kinds.setdefault(i, set()).add("ratio")
             lost, added = citation_gaps(a, b)
             if lost or added:
@@ -334,13 +372,26 @@ def screen(pairs: dict[str, tuple[str | None, str]], *, seed: int = 0, rate: flo
             for f in prev.get("flags", [])
             if f.get("pair_hash") and f.get("disposition")
         } if (same_counts and not same) else {}
+        # Carry by words: the exact text changed, its words did not. Never a mismatch: a repair is read.
+        old_by_words: dict[tuple[str, str], list] = {}
+        for f in prev.get("flags", []):
+            d = f.get("disposition")
+            if d and f.get("words") and d.get("verdict") != "mismatch":
+                old_by_words.setdefault(reading_key(f["words"]), []).append(f)
         for i in sorted(kinds):
             a, b = sb[i - 1], tb[i - 1]
             ph = pair_hash(a, b)
             disp = old_by_idx.get(i) if same else old_by_pair.get((i, ph))
+            # the source's words are kept (packed): a spelling row added later must still apply to them
+            w = {"source": base64.b85encode(zlib.compress(" ".join(words(a)).encode("utf-8"), 9)).decode("ascii"),
+                 "target": hashlib.sha256(" ".join(words(b)).encode("utf-8")).hexdigest()[:10]}
+            found = old_by_words.get(reading_key(w))
+            if found:  # one reading serves one pair: a repeated pair needs its own note
+                hit = found.pop(next((n for n, f in enumerate(found) if f["index"] == i), 0))
+                disp = disp or hit["disposition"]
             entry["flags"].append({
                 "index": i, "pair_hash": ph, "kinds": sorted(kinds[i]), "ratio": round(len(b) / max(len(a), 1), 2),
-                "source": a[:80], "target": b[:80], **gaps.get(i, {}), "disposition": disp})
+                "source": a[:80], "target": b[:80], **gaps.get(i, {}), "words": w, "disposition": disp})
         out[key] = entry
     return out
 
@@ -364,7 +415,9 @@ def check(pairs: dict[str, tuple[str | None, str]], report: dict) -> list[str]:
             continue
         for f in entry["flags"]:
             d = f.get("disposition") or {}
-            if d.get("verdict") not in VERDICTS or not str(d.get("note") or "").strip():
+            if d.get("verdict") == "mismatch":
+                problems.append(f"{key} block {f['index']}: judged mismatch, fix the text and re-screen: {d.get('note')}")
+            elif d.get("verdict") not in VERDICTS or not str(d.get("note") or "").strip():
                 problems.append(f"{key} block {f['index']} ({','.join(f['kinds'])}): no disposition")
     problems += note_problems(
         {f"{k}#{f['index']}": (f.get("disposition") or {}).get("note")
@@ -425,6 +478,14 @@ def without_milestones(node):
 app = typer.Typer(add_completion=False, help="Paragraph alignment: screen, show, check.")
 
 
+def _unsourced(report: dict, pairs: dict, wanted: set = frozenset()) -> list[str]:
+    """Flagged sections the manifest changes and holds no source text for."""
+    return [f"ERROR {k}: no source text (language {report.get('source_language', 'la')}); "
+            "pass the live snapshot with --source"
+            for k, e in report["sections"].items()
+            if (not wanted or k in wanted) and e.get("flags") and k in pairs and pairs[k][0] is None]
+
+
 def _load(manifest: Path, source_files: list[Path] | None):
     doc = without_milestones(json.loads(manifest.read_text(encoding="utf-8")))
     return doc, for_batch(
@@ -459,7 +520,10 @@ def screen_cmd(
     seed = prev.get("seed", seed)
     source_language = source_language or prev.get("source_language", "la")
     pairs = pairs_by_section(m, source_language, target, srcs)
-    sections = screen(pairs, seed=seed, rate=rate, previous=prev.get("sections"))
+    rows = []
+    if source_language == "la":
+        rows = house.work_rows(house.default_map(), [s for s, _ in pairs.values() if s])[0]
+    sections = screen(pairs, seed=seed, rate=rate, previous=prev.get("sections"), rows=rows)
     # A run that errors where the report holds readings would throw them away: refuse, write nothing.
     lost = [k for k, e in sections.items() if e.get("error")
             and any(f.get("disposition") for f in (prev.get("sections") or {}).get(k, {}).get("flags", []))]
@@ -499,6 +563,10 @@ def show_cmd(
         # A typo must not read as "nothing flagged here".
         print("no such section in the report: " + ", ".join(missing))
         raise typer.Exit(1)
+    unsourced = _unsourced(rep, pairs, wanted)
+    if unsourced:
+        print("\n".join("  " + line for line in unsourced))
+        raise typer.Exit(1)
     for key, entry in rep["sections"].items():
         if wanted and key not in wanted:
             continue
@@ -506,12 +574,10 @@ def show_cmd(
             print(f"  ERROR {key}: {entry['error']}")
             continue
         if key not in pairs or pairs[key][0] is None:
-            if wanted:
-                print(f"  ERROR {key}: no source text to show; pass the live snapshot with --source")
             continue
         sb, tb = blocks(pairs[key][0]), blocks(pairs[key][1])
         for f in entry["flags"]:
-            if f.get("disposition") and not all_flags:
+            if (f.get("disposition") or {}).get("verdict", "mismatch") != "mismatch" and not all_flags:
                 continue
             i = f["index"]
             print(f"=== {pair_key(key, i, sb[i - 1], tb[i - 1])} block {i}/{len(sb)} "
@@ -539,6 +605,10 @@ def dispose_cmd(
     rep = json.loads(report.read_text(encoding="utf-8"))
     m, srcs = _load(manifest, source)
     pairs = pairs_by_section(m, rep.get("source_language", "la"), rep["target"], srcs)
+    unsourced = _unsourced(rep, pairs)
+    if unsourced:
+        print("\n".join("  " + line for line in unsourced))
+        raise typer.Exit(1)
     given = json.loads(dispositions.read_text(encoding="utf-8"))
     flags = {}
     for k, e in rep["sections"].items():
@@ -559,8 +629,8 @@ def dispose_cmd(
                     for k in stale]
     for k, d in given.items():
         if d.get("verdict") not in VERDICTS:
-            problems.append(f"{k}: verdict {d.get('verdict')!r}; a misaligned pair is fixed in the "
-                            "text and re-screened, never disposed")
+            problems.append(f"{k}: verdict {d.get('verdict')!r}; use aligned, outlier-ok or mismatch "
+                            "(a mismatch is fixed in the text and re-screened)")
     problems += note_problems({k: str(d.get("note") or "") for k, d in given.items()})
     if problems:
         for line in problems[:100]:
@@ -575,7 +645,6 @@ def dispose_cmd(
 
 
 def _quotes(text: str) -> str | None:
-    from exscriptor import house
     try:
         return house.english_quotes(text)
     except ValueError:
@@ -591,7 +660,6 @@ def rekey(old: dict, new: dict, report: dict, rows) -> tuple[dict, list[str]]:
     changed only by the house rules (``house``: the spelling map and stop
     spacing in the source, English quotation marks in the target) or in its spacing alone. Returns
     (dispositions keyed for ``dispose``, the pairs that must be read again)."""
-    from exscriptor import house
     carried, unread = {}, []
     for sec, entry in report["sections"].items():
         flagged = [f for f in entry.get("flags") or [] if f.get("disposition")]
@@ -631,7 +699,6 @@ def rekey_cmd(
     quotes), proving block by block that nothing else changed. Then `screen`
     the new manifest and `dispose --dispositions OUT`; the pairs printed as
     unread are read again."""
-    from exscriptor import house
     rep = json.loads(report.read_text(encoding="utf-8"))
     lang, target = rep.get("source_language", "la"), rep["target"]
     old_doc, new_doc = (_load(p, None)[0] for p in (old_manifest, new_manifest))  # keyed as `show` keys them

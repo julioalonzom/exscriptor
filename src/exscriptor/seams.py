@@ -91,7 +91,7 @@ _LIST = re.compile(
     # Ordinal labels include masculine `1º`, feminine `1ª` (Merkelbach numbers
     # his points and sub-points `1ª est prudentia`), and superscript forms
     # handled in _first_letter.
-    r"^\s*\*{0,2}(?:\d+[.)]|\d+\s+[a-z][.)]|\d+[°ºª](?:\.|\s)|[a-z]\*{0,2}\)|[α-ω]{1,2}\*{0,2}\)|[ivxlcdm]+\)|\((?:[ivxlcdm]+|[a-z]|\d+)\)\s|[•\-\u2013\u2014·]\s|"
+    r"^\s*\*{0,2}(?:\d+[.)]|\d+\s+[a-z][.)]|\d+[°ºª]\*{0,2}(?:\.|\s)|[a-z]\*{0,2}\)|[α-ω]{1,2}\*{0,2}\)|[ivxlcdm]+\)|\((?:[ivxlcdm]+|[a-z]|\d+)\)\s|[•\-\u2013\u2014·]\s|"
     r"(?:Primero|Segundo|Tercero|Cuarto|Quinto)\s*[:.]|"
     # Scholastic reply labels: `ad 2. Deus Israel…`, `ad b) dist.: …`.
     r"ad\s+(?:\d+|[a-z])\*{0,2}[.)]|"
@@ -99,6 +99,8 @@ _LIST = re.compile(
 # A leading ellipsis marks a DELIBERATE mid-phrase continuation (the print's
 # dot-glyph convention in Felder's intro, pp. 2-3: '…de Deo rebusque
 # divinis.'), not an accidental seam split — exempt from lowercase-start.
+# « …considerantur. Nam || a) … » : a sentence that runs into its list
+_FIRST_ITEM = re.compile(r"^\s*\*{0,2}(?:1[.)ºª]|[aα]\))")
 _ELLIPSIS = re.compile(r"^\s*…")
 # A block that OPENS a quotation carries the printed paragraph boundary in the
 # mark: Merkelbach sets a syllogism's premises as indented lines each opening
@@ -188,7 +190,7 @@ def _first_letter(s: str) -> str:
 
 def _nterm(b: str) -> bool:
     strip = (_strip_trailing_note(b).strip() or b)
-    strip = re.sub(r"\s*[—–]\s*$", "", strip)
+    strip = re.sub(r"\s*[—–]+\s*$", "", strip)
     # Latin abbreviations are not sentence terminals (e. g. / i. e. / v. g.
     # / sc. / scil. / etc.) — a block ending in one is mid-sentence. The
     # corpus spells 'e. g.' with a space between the letters, and 'etc.' as the
@@ -224,7 +226,8 @@ def _closes_on_etc(block: str, nxt: str | None) -> bool:
 # capital; and a citation ending on its number (« art. 2 », « Pa VII, 100b »). A note cut in
 # two ends on a comma or mid-clause, and stays flagged.
 _LABEL_NOTE = re.compile(r"^[*_\s]*[A-ZÀ-Ý][^,;:\n]*$(?<![,;])")
-_CITATION_END = re.compile(r"\d+[a-z]?$")
+# (arabic, or a capital roman after « capítulo », « Luc. » or a comma: « chapter VI », « Matth. IX, XII »)
+_CITATION_END = re.compile(r"\d+[a-z]?$|\b[IVXL]{2,}$|(?:[.,]|\bchapter|\bcapítulo|\bbook|\blibro) [IVX]$")
 
 def _note_end_ok(body: str) -> bool:
     """A footnote body is complete when it ends in a sentence terminal
@@ -315,6 +318,9 @@ _GREEK_END = re.compile(r"[;;··][\s'\"”’»)\]*_]*$")
 # A blockquote that continues the sentence before it (« …inquit, » then
 # « > nemo promittat… »): the « > » carries the boundary, as « « » does.
 _BLOCKQUOTE = re.compile(r"^\s*>")
+# A citation cut at the book's abbreviation: « …ad Eph. || I, 11 » (live in eight works, 2026-12-19).
+_BOOK_END = re.compile(r"\b(?:Eph|Rom|Io|Ioan|Matth|Psal|Tim|Dan|Cor|Luc|Marc|Act|Heb|Gal|Phil)\.$")
+_LOCUS_START = re.compile(r"^(?:[IVXL]+[.,]\s*\d|\d+\s*[,:|]\s*\d|[IVXL]+\|)")
 
 
 # A reference-number milestone (« {{89b23}} », Bekker's or Stephanus's) is markup, not a word: its letter is
@@ -322,20 +328,42 @@ _BLOCKQUOTE = re.compile(r"^\s*>")
 _MILESTONE = re.compile(r"\{\{[^{}\n]*\}\}")
 
 
+# a « [[ » with no « ]] » after it (« ^[[essentiae]] … » is a note opening on a bracket, not a link)
+_OPEN_LINK = re.compile(r"(?<!\^)\[\[(?:(?!\]\]).)*$", re.S)
+
+
+def _cut_mid_citation(text: str):
+    """A link or a book-and-locus citation that runs over a paragraph break."""
+    blocks = [x.strip() for x in _MILESTONE.sub("", text).split("\n\n")
+              if x.strip() and not x.strip().startswith("^[")]
+    for i, (b, nxt) in enumerate(zip(blocks, blocks[1:])):
+        if _OPEN_LINK.search(b) or (
+                _BOOK_END.search(_link_display(b)) and _LOCUS_START.match(_link_display(nxt))):
+            yield i, "PAIR-SEAM", f"{b[-40:]} || {nxt[:40]}"
+
+
 def seam_violations(text: str, *, has_children: bool = False, language: str = ""):
+    cuts = list(_cut_mid_citation(text))
     text = _MILESTONE.sub("", _link_display(text))
     blocks = [x.strip() for x in text.split("\n\n")
               if x.strip() and not x.strip().startswith("^[")]
     greek = language.startswith("grc")
     out = []
     for i, b in enumerate(blocks):
-        if not b or _LIST.match(b) or _heading(b) or _markdown_table(b) or _NOTE_DEF.match(b):
+        if not b or _heading(b) or _markdown_table(b) or _NOTE_DEF.match(b):
+            continue
+        # a list item cut on a conjunction is cut too (« **10.** …probatur. Et || Probari », Scotus)
+        if _LIST.match(b):
+            if i + 1 < len(blocks) and not _nterm(b) and _HANGING.search(_strip_trailing_note(b).strip() or b) \
+                    and not _heading(blocks[i + 1]) and not _FIRST_ITEM.match(blocks[i + 1]) \
+                    and not blocks[i + 1].startswith("<!--") and not (greek and _GREEK_END.search(b)):
+                out.append((i, "PAIR-SEAM", f"{b[-40:]} || {blocks[i + 1][:40]}"))
             continue
         # 1) lower-start
         fl = _first_letter(b)
         if fl and fl.islower() and not greek and not _ELLIPSIS.match(b) and not _QUOTE_OPEN.match(b) \
                 and not _TERM_OPEN.match(b) and not _CITE_OPEN.match(b) \
-                and not (_BLOCKQUOTE.match(b) and i and not _nterm(blocks[i - 1])) \
+                and not _BLOCKQUOTE.match(b) \
                 and not _attribution_line(blocks[i - 1] if i else "", b):
             out.append((i, "LOWER-START", b[:80]))
             continue
@@ -361,7 +389,7 @@ def seam_violations(text: str, *, has_children: bool = False, language: str = ""
         if not _LIST.match(last) and not _heading(last) and not _markdown_table(last):
             strip = _strip_trailing_note(last).strip() or last
             if _nterm(strip):
-                strip = re.sub(r"\s*[—–]\s*$", "", strip)
+                strip = re.sub(r"\s*[—–]+\s*$", "", strip)
             if strip.endswith("-"):
                 out.append((len(blocks) - 1, "TAIL-TERMINAL",
                             f"ends with hyphen: {strip[-60:]}"))
@@ -370,7 +398,8 @@ def seam_violations(text: str, *, has_children: bool = False, language: str = ""
                     and not (has_children and re.search(r"[:,][\"'”’»\)\]]*$", strip)):
                 out.append((len(blocks) - 1, "TAIL-TERMINAL",
                             f"no sentence-terminal: {strip[-60:]}"))
-    return out
+    seen = {i for i, k, _ in out if k == "PAIR-SEAM"}
+    return out + [c for c in cuts if c[0] not in seen]
 
 
 def paragraph_boundary_findings(text: str):

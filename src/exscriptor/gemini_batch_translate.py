@@ -259,6 +259,16 @@ def harvest(job: dict, st: dict, work: Path, lang: str, revise: bool) -> None:
                 fh.writelines(f"{key} | {lang} | {lo + n - 1} | {c}\n" for n, c in changes)
         ok += 1
     print(f"  harvested {ok}/{len(job['units'])} parts from {job['name']}")
+    if (run / "usage.jsonl").is_file():
+        print("  " + spent(run / "usage.jsonl"))
+
+
+def spent(usage: Path) -> str:
+    """Tokens billed so far (tokens, not money: prices move). Thinking is billed as output."""
+    rows = [json.loads(line) for line in usage.read_text().splitlines()]
+    n = lambda field: sum(r.get(field) or 0 for r in rows)
+    return (f"spent so far: {n('prompt_tokens'):,} input, "
+            f"{n('candidates_tokens') + n('thoughts_tokens'):,} output tokens ({n('thoughts_tokens'):,} of them thinking)")
 
 
 def _reject(run: Path, u: dict, why: list[str]) -> None:

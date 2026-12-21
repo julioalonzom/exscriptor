@@ -40,6 +40,7 @@ import json
 import re
 import subprocess
 import unicodedata
+from collections import Counter
 from pathlib import Path
 
 import typer
@@ -179,6 +180,50 @@ def strip_duplicate_catchword(prev_text: str, text: str) -> tuple[str, str | Non
     return m[1] + text[m.end():], catch
 
 
+_NOTE_SPAN = re.compile(r"\^\[(?:[^\[\]]|\[[^\[\]]*\])*\]")
+
+
+def _words(text: str) -> list[str]:
+    """A page's running text as tokens: no comment, layer line or note."""
+    return _NOTE_SPAN.sub(" ", re.sub(r"(?m)<!--(?s:.*?)-->|^<<<.*>>>$", "", text)).split()
+
+
+def seam_double(prev_text: str, text: str) -> str | None:
+    """A word printed once and written twice at a page break: the catchword at the foot taken into the
+    body (« a causa: ‖ causa: », about 100 a tome in Salmanticenses, all with « catchword: none »), a
+    word completed at the foot with its tail repeated at the head (« intrinseco, ‖ seco, »), or a
+    hyphen fragment before the whole word (« in- ‖ intellectualibus »). None when the seam is clean.
+    « quid- ‖ quid » is quidquid and stays."""
+    a, b = _words(prev_text), _words(text)
+    if not a or not b:
+        return None
+    last, first = a[-1].rstrip("*_"), b[0].lstrip("*_“«(\"")
+    left, right = (re.sub(r"[\W_]", "", w.lower().replace("ſ", "s")) for w in (last, first))
+    if not (left.isalpha() and right.isalpha() and len(left) > 1) or re.fullmatch(r"[IVXL]+", last.strip(".,")):
+        return None
+    if last.endswith("-"):
+        twice = len(right) > len(left) and right.startswith(left)
+    else:
+        twice = left == right or (len(right) >= 3 and first[:1].islower() and left.endswith(right))
+    if not twice:
+        return None
+    return (f"ends {a[-1]!r} and the next page begins {b[0]!r}: a catchword or word-ending printed once is "
+            "written twice. Look at the page foot and keep it once (delete the foot's copy, or write the "
+            "broken word with its hyphen and joins-next: hyphen)")
+
+
+def note_splits(text: str, freq: Counter) -> list[str]:
+    """A margin note anchored inside a word (« logica ^[…] lis » for logicalis, 16 in one work): the
+    two halves join into a word the work writes elsewhere, and one half is no word of its own."""
+    out = []
+    for m in re.finditer(rf"([^\W\d_]{{2,}})[ \t]*{_NOTE_SPAN.pattern}[ \t]*([^\W\d_]+)(?![\w-])",
+                         re.sub(r"<!--.*?-->", "", text, flags=re.S)):
+        a, b = fold(m[1]), fold(m[2])
+        if m[2].islower() and freq[a + b] >= 2 and min(freq[a], freq[b]) <= 1:
+            out.append(f"a note splits the word {m[1] + m[2]!r}: write it whole, the note after it")
+    return out
+
+
 def repair(text: str, title_after: str | None = None, vocab: set | None = None,
            quote_open: bool = False) -> tuple[str, int]:
     """Mechanical fixes, never judgement. Returns (text, stray glyphs replaced).
@@ -191,6 +236,8 @@ def repair(text: str, title_after: str | None = None, vocab: set | None = None,
     if m := FENCE.match(text):
         text = m[1] + "\n"
     text = _quotes(_reflow(text), quote_open)
+    # an italic the reader closed and reopened at a line-end hyphen (« Prae-* *dicatorum ») is one word
+    text = re.sub(r"(?<=[^\W\d_])-\*(?!\*)[ \t]+\*(?!\*)(?=[^\W\d_])", "", text)
     # a superscript o, zero or degree sign after a figure is the ordinal (2⁰., Dico 2ᵒ., 2°.);
     # a letter o is not (lib. 1o. may be 10)
     text = re.sub(r"(?<=\d)[⁰ᵒ°]", "º", text)
@@ -440,6 +487,8 @@ def check_cmd(work: Path,
     # the work's own words, from its page files and the run being checked (a first promote has no page files)
     vocab |= {fold(x) for f in [*pf.glob("pg-*.md"), *rd.glob("pg-*.md")]
               for x in re.findall(r"[^\W\d_]+", re.sub(r"\w-\s*\w", " ", f.read_text()))}
+    freq = Counter(fold(x) for f in {f.name: f for f in [*rd.glob("pg-*.md"), *pf.glob("pg-*.md")]}.values()
+                   for x in re.findall(r"[^\W\d_]+", _NOTE_SPAN.sub(" ", f.read_text())))
     prev_text = ""
     withheld = unfinished(rd)
     for p in _pages(pages):
@@ -464,7 +513,9 @@ def check_cmd(work: Path,
         if prev_text:
             text, dup_catch = strip_duplicate_catchword(prev_text, text)
         ocr_n = ocr_word_count(pdf, p + offset) if pdf and pdf.exists() else None
-        report[p] = check(text, ocr_n, vocab, title_after or None, margins)
+        report[p] = check(text, ocr_n, vocab, title_after or None, margins) + note_splits(text, freq)
+        if prev_text and (double := seam_double(prev_text, text)):
+            report[p].append(f"pg-{p - 1:03d}: {double}")
         if promote and not report[p]:
             pf.mkdir(exist_ok=True)
             dest.write_text(text)

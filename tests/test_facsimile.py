@@ -298,3 +298,23 @@ def test_reseat_early_survives_a_previous_leaf_emptied_by_an_earlier_section(tmp
     out = fx._reseat_early(m, wd, "la", kept, {"pg-1.jpg": 2, "pg-2.jpg": 2})
     assert out == [{"filename": "pg-1.jpg", "section_path": "s1"}]
     assert [(r["filename"], r["section_path"]) for r in kept] == [("pg-2.jpg", "s1"), ("pg-2.jpg", "s2")]
+
+
+def test_every_leaf_is_filed_from_the_page_files_without_ocr(tmp_path):
+    # Salmanticenses III: the OCR aligner lost leaves whose print is mostly a layer the edition drops
+    pages = {"pg-1.md": "<<<THOMAS>>>\nQuaeritur utrum doctores aliquid aliud teneant.\n<<<END THOMAS>>>\n\n" + PAGES["pg-1.md"],
+             "pg-2.md": PAGES["pg-2.md"], "pg-3.md": PAGES["pg-3.md"].replace("**CAPUT ALTERUM**\n\n", ""), "pg-4.md": ""}
+    wd, m = work(tmp_path, [], pages)
+    (wd / "assembled").mkdir()
+    (wd / "assembled" / "ASSEMBLY.json").write_text(json.dumps({"drop_layers": ["THOMAS"]}))
+    rep = fx.align_from_pages(m, wd)
+    assert rep["unplaced"] == []
+    assert [(r["filename"], r["section_path"], r["sequence"], r["text_offset"]) for r in rep["entries"]] == [
+        ("pg-1.jpg", "s1", 0, 0), ("pg-2.jpg", "s1", 1, S1.index("infusam")),
+        ("pg-2.jpg", "s2", 0, 0), ("pg-3.jpg", "s2", 1, 0)]
+    (wd / "facsimile-manifest.json").write_text(json.dumps(rep["entries"]))
+    m["works"][0]["facsimile"] = rep["entries"]
+    fx.fix(m, wd)                               # the word cut by the page turn: its exact offset
+    m["works"][0]["facsimile"] = json.loads((wd / "facsimile-manifest.json").read_text())
+    assert m["works"][0]["facsimile"][1]["text_offset"] == S1.index("tiam infusam")
+    assert fx.gate(m, wd) == []
