@@ -1,5 +1,6 @@
 import hashlib
 import json
+from pathlib import Path
 
 import pytest
 
@@ -91,3 +92,26 @@ def test_join_carries_create_works_whole(tmp_path):
     assert all("operations" not in w and w["sections"][0]["section_key"] == "c1" for w in batch["works"])
     rep = json.loads((tmp_path / "w" / "alignment" / "new-1.json").read_text())
     assert set(rep["sections"]) == {"a/dialogue", "b/dialogue"}
+
+
+def test_stage_skips_a_wave_already_staged_with_the_same_bytes(tmp_path, monkeypatch):
+    d = tmp_path / "w"
+    (d / "manifests").mkdir(parents=True)
+    for n in (1, 2):
+        (d / "manifests" / f"pass-{n}.json").write_text(json.dumps({"n": n}))
+    (d / "manifests" / "pass.waves.json").write_text(json.dumps(
+        [{"manifest": "pass-1.json", "works": ["a"]}, {"manifest": "pass-2.json", "works": ["b"]}]))
+    sha1 = hashlib.sha256((d / "manifests" / "pass-1.json").read_bytes()).hexdigest()
+    (d / "staged.jsonl").write_text(json.dumps({"batch_id": 1494, "manifest": "pass-1.json", "sha256": sha1}) + "\n")
+    ran = []
+
+    class Done:
+        returncode = 0
+
+    monkeypatch.setattr(wave.subprocess, "run", lambda cmd, **k: ran.append(Path(cmd[-1]).name) or Done())
+    wave.stage_cmd(d, "pass", submit="submit")
+    assert ran == ["pass-2.json", "pass-2.json"]  # wave 1 neither preflighted nor submitted again
+    (d / "manifests" / "pass-1.json").write_text(json.dumps({"n": 1, "fixed": True}))
+    ran.clear()
+    wave.stage_cmd(d, "pass", submit="submit", only=[1])
+    assert ran == ["pass-1.json", "pass-1.json"]  # changed since: a revision, staged again
