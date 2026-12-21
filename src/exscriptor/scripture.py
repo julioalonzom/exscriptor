@@ -543,6 +543,14 @@ def _candidate(
         # (« Eph. VI. 12; 1. Io. VI. 19; 1. Cor. II. 6 »: in a list the numeral is the book's, whatever the place)
         elif not settled and not chapter_only and plain[0] and re.search(r"(?:^|[.:—\n])\s*$", text[:match.start()]):
             settled, chapter_only = plain
+    # « 2. Io. 9 », « Iudae 6 »: a book of one chapter is cited by the verse alone, so the chapter it lacks is the
+    # verse (« 2. ex Io. 9 » is argument 2 on John 9, and its « ex » says so).
+    if (not settled and not chapter_only and verse is None and len(books) == 1
+            and (match.group("prep") or "").lower() not in ("in", "ex")
+            and set(only := chapter_verses.get(books[0].key, {})) == {1} and 1 < chapter <= only[1]):
+        start = match.start("ord") if books[0].ordinal else match.start("book")
+        return Candidate(start, match.end("chap"), text[start:match.end("chap")], books[0].key, 1, chapter, None,
+                         f"{books[0].key}:1:{chapter}")
     # A verse the Vulgate does not hold there leaves the chapter; an address
     # two books can carry is no link at all.
     candidates = settled or chapter_only
@@ -568,9 +576,11 @@ def _candidate(
         end = match.end("chap")
 
     # « August. in Ps. 134. n. 4 », "Hilary on Ps. II, n. 2": the number of a paragraph of his commentary on the
-    # psalm, not a verse. (« Io. cap. 6. n. 45 », with no « in », is the verse.)
+    # psalm, not a verse. (« Io. cap. 6. n. 45 », with no « in », is the verse.) Under an exposition named nearby
+    # (« Enarrationes in Psalmos, Psalmus XVIII, n. 7 », « in Ps. 118. litt. 2. n. 6; Ps. 129. n. 7 ») it is too.
     if (verse is not None and re.search(r"\bn\w*\.?\s*$", text[match.end("chap"):match.start("verse")])
-            and (match.group("prep") in ("in", "In") or re.search(r"(?i)\bon\s+$", before))):
+            and (match.group("prep") in ("in", "In") or re.search(r"(?i)\bon\s+$", before)
+                 or book.key == "psalmi" and re.search(r"(?i)\b(?:enarr\w*|in\s+Ps\w*)", wide))):
         verse = verse_end = None
         end = match.end("chap")
 
