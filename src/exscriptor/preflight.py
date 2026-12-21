@@ -7,7 +7,8 @@ passed. Running them by hand, from a checklist, is how one gets skipped; so
 ``preflight`` runs all of them on the manifest file itself and writes
 ``<manifest stem>.preflight.json`` beside it, bound to the file's sha256. A
 submit wrapper accepts a manifest only with a passing report whose hash
-matches -- edit one byte after preflight and it must run again.
+matches -- edit one byte after preflight and it must run again. A report from an
+older exscriptor commit stands while no file preflight imports differs.
 
 Gates:
 
@@ -114,12 +115,14 @@ Exits 1 unless every gate passes.
 """
 from __future__ import annotations
 
+import ast
 import datetime as dt
 import difflib
 import functools
 import hashlib
 import json
 import re
+import subprocess
 import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -3404,6 +3407,49 @@ def report_path(manifest_path: Path) -> Path:
     return manifest_path.with_name(f"{manifest_path.stem}.preflight.json")
 
 
+def _imported(src: Path, name: str = "preflight") -> set[str]:
+    """The files of ``src``'s modules that ``name`` imports, itself included, read from the source."""
+    seen: set[str] = set()
+    todo = ["__init__", name]
+    while todo:
+        path = src / f"{todo.pop()}.py"
+        if path.name in seen or not path.exists():
+            continue
+        seen.add(path.name)
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom):
+                base = node.module or ""
+                if node.level:  # from . import x / from .x import y
+                    base = f"exscriptor.{base}".rstrip(".")
+                names = [f"{base}.{a.name}" for a in node.names] + [base]
+            elif isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            else:
+                continue
+            todo += [n.split(".")[1] for n in names if n.startswith("exscriptor.")]
+    return seen
+
+
+def other_code(ran: str | None, now: str | None, root: Path = release.ROOT) -> str | None:
+    """None when a report written by commit ``ran`` still stands under ``now``: nothing preflight
+    runs differs between them. A module it does not import may change; one it imports, or a data
+    file or dependency, means run it again, as does any commit that cannot be compared."""
+    if ran == now:
+        return None
+    refusal = f"preflight ran on other exscriptor code ({ran}), this is {now}"
+    if not ran or not now or "+dirty" in ran + now:
+        return f"{refusal}; run preflight again"
+    try:
+        changed = release._git(root, "diff", "--name-only", "--no-renames", ran, now,
+                               "--", "src", "pyproject.toml").splitlines()
+    except (subprocess.SubprocessError, OSError):
+        return f"{refusal}; run preflight again"
+    needed = {f"src/exscriptor/{f}" for f in _imported(root / "src" / "exscriptor")}
+    if forced := [f for f in changed if f in needed or not f.endswith(".py")]:
+        return f"{refusal}, and {', '.join(forced)} changed; run preflight again"
+    return None
+
+
 def verify(manifest_path: Path) -> str | None:
     """None if a passing report matches the manifest bytes, else the reason."""
     rp = report_path(manifest_path)
@@ -3412,8 +3458,8 @@ def verify(manifest_path: Path) -> str | None:
     rep = json.loads(rp.read_text(encoding="utf-8"))
     if rep.get("sha256") != hashlib.sha256(manifest_path.read_bytes()).hexdigest():
         return "the manifest changed after preflight; run preflight again"
-    if (ran := rep.get("exscriptor")) != (now := release.identity()):
-        return f"preflight ran on other exscriptor code ({ran}), this is {now}; run preflight again"
+    if refusal := other_code(rep.get("exscriptor"), release.identity()):
+        return refusal
     if not rep.get("passed"):
         failed = [g for g, v in rep.get("gates", {}).items() if not v.get("passed")]
         return f"preflight failed: {', '.join(failed)}"
