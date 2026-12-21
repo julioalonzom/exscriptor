@@ -140,7 +140,7 @@ _GREEK = "\u0386\u0388-\u03ff\u1f00-\u1fff"  # letters, not the Greek stops
 _WORD = re.compile(f"[{_GREEK}\u0300-\u036f]+")
 # A « ? » (an underdot lost in conversion), a digit or a Latin letter inside a Greek word.
 _FOREIGN = re.compile(f"[{_GREEK}](?:\\?(?=[{_GREEK}?])|[0-9A-Za-z])|[0-9A-Za-z](?=[{_GREEK}])")
-# Words elided only with an apostrophe after them, which elision puts only before a vowel.
+# Elided forms: no words at all without the apostrophe.
 _ELIDABLE = {"δ", "τ", "κατ", "ἐπ", "ὑπ", "ἀπ", "παρ", "μετ", "ἀλλ", "οὐδ", "μηδ", "ἀντ", "ἐφ", "ὑφ",
              "καθ", "μεθ", "ἀφ", "ὥστ", "οὔτ", "μήτ", "δι"}
 # Forms that rightly follow a longer word ending in them (« αὐτοῖς τοῖς »).
@@ -167,7 +167,7 @@ def damage(text: str, counts: Counter) -> list[tuple[str, str]]:
         w = word.group()
         if (w in _ELIDABLE and after and not text[word.end():after.start()].strip()
                 and not text[word.end():after.start()].startswith(("ʼ", "᾽", "᾿", "’", "'"))
-                and _plain(after.group())[0] in "αεηιουω"):
+                and (len(w) > 1 or _plain(after.group())[0] in "αεηιουω")):  # « δ » alone is also a numeral
             note("an elided word without its apostrophe", word.start(), after.end())
         if before and not text[before.end():word.start()].strip():
             whole, tail = _plain(before.group()), _plain(w)

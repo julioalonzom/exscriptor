@@ -10,6 +10,7 @@ def found(text, counts=None):
 
 def test_the_incidents():
     assert found("Ὅταν δ ἀντιστρέφῃ τὰ ἄκρα")  # lost apostrophe
+    assert found("κατ ἀριθμόν") and found("ἐπ τῆς")
     assert found("ἐγγυητὰς δʼ ἐκ") == found("τὸν δ, καὶ ὁ δ τοῦ") == []
     assert found("αὕ?τ?η ἀναγορεύεται") and found("οὐκ ἔ0στιν")
     assert found("τοῦ βαρυτέρου τέρου τὴν φύσιν")
