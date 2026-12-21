@@ -53,6 +53,9 @@ Gates:
                ``<work>/alignment/<stem>.json`` and ``<stem>.<lang>.json``).
   duplicates   no block of 12 words or more occurs twice in one language: a
                section that carries its neighbour's text is clean block by block.
+  witness      a text whose source record declares a digital transcription (``digital_text``,
+               ``supplied_file``, ``cts_urn``, a text-host ``source_url``) has a current second-witness
+               collation (``exscriptor.second_witness``) with every flag settled.
   source-order with a supplied source (``<work>/source-flow/*.txt``, one source
                paragraph per line, files in reading order; or ``--source-flow``),
                every transcription block matches the next source paragraph by its
@@ -127,7 +130,7 @@ from pathlib import Path
 import typer
 from typing_extensions import Annotated
 
-from exscriptor import alignment, build, cache, facsimile, gloss, greek_screen, house, layer_zones, ledger, lexicon, release, scripture, seams, spotcheck, text_screen, validate, work_series
+from exscriptor import alignment, build, cache, facsimile, gloss, greek_screen, house, layer_zones, ledger, lexicon, release, scripture, seams, second_witness, spotcheck, text_screen, validate, work_series
 from exscriptor.expand import DROP_CAP_SMALL
 from exscriptor.check_markers import NOTE_CUT, note_defects
 from exscriptor.orthography_screen import drop_editorial_notes, failing, manifest_units, read_allow_file, screen_text
