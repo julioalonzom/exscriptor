@@ -149,7 +149,7 @@ _NUMBERED = ("chapter", "chapters", "question", "questions", "cuestión", "cuest
 XXX_PLACEHOLDER = (
     "".join(f"(?<!(?i:{re.escape(w)}) )" for w in _NUMBERED)
     + r"(?<![IVXLCDM] et )"  # a numeral joined by "et" (« disput. XXIX et XXX »)
-    + r"(?<![.*,] )(?<!\bin )\bXXX\b(?![.,;:)\]^|])(?!\s*\*)"  # « in XXX *Moral.* »: a book; « [[Psalm.XXX|… »: a link's own words
+    + r"(?<![.*,] )(?<!\bin )\bXXX\b(?![.,;:)\]^|])(?!\s*\*)(?! sqq?\b)"  # « in XXX *Moral.* »: a book; « [[Psalm.XXX|… »: a link's own words
     + r"(?!\s+(?:and|et|y|e|ac|atque|vel|or|o)\s+[IVXLCDM]+\b)(?!\s+Distinc)"
 )
 # An asterisk after a space that opens nothing: an emptied italic (« ** »,
@@ -177,7 +177,8 @@ RESIDUE = {
     # « 3^a^m »): the reader prints the caret. The print's form is « IIª IIae », « quª 1 ».
     "open superscript": re.compile(r"(?<=\w)\^[\w(][^\s^\[\]]{0,3}(?!\^)(?=[\s,.;:)\]]|$)", re.M),
     # a note opener written backwards (« vt patet [^1 … »): an inline note is « ^[ … ] », so the
-    # reader prints the bracket and caret (work 79, batch 980; schola-thomistica #599)
+    # reader prints the bracket and caret (work 79, batch 980; schola-thomistica #599). A marker
+    # paired with its « [^1]: » definition is a footnote and is set aside first (_paired_footnotes)
     "inverted note opener": re.compile(r"\[\^"),
     # two spaces between words: a key or note removed with the spaces around it (« quia [α] omnino »)
     "double space": re.compile(r"(?<=\S)[ \t]{2,}(?=\S)"),
@@ -328,6 +329,19 @@ def _residue_check_applicable(label: str, text: str) -> bool:
     return True
 
 
+_DEFINED_NOTE = re.compile(r"^ {0,3}\[\^([^\]\s]+)\]:", re.M)
+
+
+def _paired_footnotes(text: str) -> str:
+    """``text`` without the ``[^id]`` markers the reader renders: those referred to and
+    defined (« [^id]: … ») in the same text. What is left of ``[^`` is printed as it stands."""
+    if "[^" not in text:
+        return text
+    defined = set(_DEFINED_NOTE.findall(text))
+    used = set(re.findall(r"\[\^([^\]\s]+)\]", _DEFINED_NOTE.sub("", text)))
+    return re.sub(r"\[\^([^\]\s]+)\]:?", lambda m: "" if m[1] in defined & used else m[0], text)
+
+
 def _residue_unit(key: str, lang: str, content: str, greek: bool) -> list[str]:
     out: list[str] = []
     checks = {**RESIDUE, **LATIN_ONLY} if lang == "la" else RESIDUE
@@ -337,6 +351,8 @@ def _residue_unit(key: str, lang: str, content: str, greek: bool) -> list[str]:
         if label in LATIN_ONLY:
             # an Editor's note quotes the misread on purpose (« the print reads *praeAictum* »)
             text = de
+        if label == "inverted note opener":
+            text = _paired_footnotes(text)
         if not _residue_check_applicable(label, text):
             continue
         m = rx.search(text)
