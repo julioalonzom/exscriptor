@@ -101,10 +101,12 @@ def test_anti_gaming_catches_stale_pages_wrong_image_hash_and_copy_paste(tmp_pat
     rep_cp = sc.verify(wd)
     assert not rep_cp["passed"] and any("copy-pasted" in e for e in rep_cp["integrity_errors"])
 
-    # 3. Editing any page file after sampling -> stale spotcheck
+    # 3. Editing a sampled passage after sampling -> stale spotcheck
     _write_clean_readings(wd)
-    p1 = wd / "edition" / "pg-001.md"
-    p1.write_text(p1.read_text(encoding="utf-8") + "\nMutated.\n", encoding="utf-8")
+    task = manifest["tasks"][0]
+    p1 = wd / "edition" / task["page"]
+    word = task["expected"].split()[3]
+    p1.write_text(p1.read_text(encoding="utf-8").replace(word, word + "x"), encoding="utf-8")
     rep_stale = sc.verify(wd)
     assert not rep_stale["passed"] and any("stale spotcheck" in e for e in rep_stale["integrity_errors"])
 
@@ -274,3 +276,81 @@ def test_a_page_the_run_reader_never_finished_is_always_sampled(tmp_path):
 
 def test_clean_body_words_counts_a_tight_setting_as_two_words():
     assert sc.clean_body_words("tempus,aut quod est:ergo (nobis)sed 3.5 a.b") == ["tempus,", "aut", "quod", "est:", "ergo", "(nobis)", "sed", "3.5", "a.", "b"]
+
+
+def test_a_reading_of_the_print_matches_the_edition_and_a_real_letter_error_still_counts(tmp_path):
+    """Lyons 1579 and Salmanticenses (2026-12): the reader reads the print, the page file holds the
+    edition; « & », diffin-, a kept line-end hyphen and a word read past the end are not errors."""
+    wd = _make_work(tmp_path, n_pages=1)
+    page = "Quia ergo definitio et praedicta, et cetera, quae sunt potentia : actus est verus terminus omnium rerum naturalium"
+    (wd / "edition" / "pg-001.md").write_text(page + "\n")
+    task = sc.sample(wd, count=1, words_per_sample=14)["tasks"][0]
+    printed = (task["expected"].replace("definitio", "diffi-\nnitio").replace("et cetera", "&c.")
+               .replace("potentia", "poten- tia").replace(" et ", " & ").replace("actus", "actus :")) + " extra"
+    _write_clean_readings(wd, override={task["id"]: {"reading": printed}})
+    assert sc.verify(wd)["total_errors"] == 0
+    wrong = task["expected"].split()
+    wrong[wrong.index("sunt")] = "funt"
+    _write_clean_readings(wd, override={task["id"]: {"reading": " ".join(wrong)}})
+    assert sc.verify(wd)["total_errors"] == 1
+
+
+def test_the_locator_is_unique_on_the_printed_page_and_the_passage_does_not_cross_a_layer(tmp_path):
+    words = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma".split()
+    printed = ("potest dici ^[quare sic] " + " ".join(words[:6]) + "\n<<<THOMAS>>>\npotest dici praeterea "
+               "quantum ad hoc respondeo\n<<<END THOMAS>>>\n" + " ".join(words[6:]) + "\n")
+    body = ["potest", "dici", *words]
+    start = sc._unique_start(body, 2, 6, printed)
+    window = body[start:start + 8]
+    assert window[:2] != ["potest", "dici"]  # twice on the leaf, once in the dropped layer
+    assert not {"zeta", "eta"} <= set(window)  # the dropped layer sits between them
+
+
+def _edit(page: Path, word: str) -> None:
+    page.write_text(page.read_text(encoding="utf-8").replace(word, word + "x", 1), encoding="utf-8")
+
+
+def test_an_edit_outside_a_passage_keeps_its_reading_and_a_repaired_one_is_read_again_and_replaced(tmp_path):
+    """pc-2026-12-07-3: 177 punctuation rows made a whole sample stale; repair never converged."""
+    wd = _make_work(tmp_path, n_pages=8)
+    first = sc.sample(wd, count=4, words_per_sample=14)
+    _write_clean_readings(wd)
+    for t in first["tasks"]:
+        page = wd / "edition" / t["page"]
+        page.write_text(page.read_text(encoding="utf-8").replace(".", " ;") + "\nPostea additum.\n", encoding="utf-8")
+    assert sc.verify(wd)["passed"]
+
+    broken = first["tasks"][0]
+    _edit(wd / "edition" / broken["page"], broken["expected"].split()[5])
+    assert any("stale spotcheck" in e for e in sc.verify(wd)["integrity_errors"])
+    second = sc.sample(wd, count=4, words_per_sample=14)["tasks"]
+    assert second[:3] == [t | {"page_sha256": s["page_sha256"]} for t, s in zip(first["tasks"][1:], second)]
+    new = second[3:]
+    assert [t["id"] for t in new] == ["sc-005", "sc-006"]
+    assert new[0]["page"] == broken["page"] and new[0]["kind"] == "re-read"
+    assert new[1]["page"] not in {t["page"] for t in first["tasks"]}
+
+    (wd / "edition" / "pg-009.md").write_text((wd / "edition" / "pg-001.md").read_text().replace("verbum", "nomen"))
+    assert any("added" in e for e in sc.verify(wd)["integrity_errors"])
+    assert any(t["page"] == "pg-009.md" for t in sc.sample(wd, count=4, words_per_sample=14)["tasks"])
+
+
+def test_a_repaired_pair_is_reviewed_again_with_a_fresh_one_and_the_rest_keep_their_reviews(tmp_path):
+    wd, mp, m = _make_translated_manifest(tmp_path)
+    texts = m["works"][0]["sections"][0]["texts"]
+    la, en = texts[0]["content"].split("\n\n")[0], texts[1]["content"].split("\n\n")[0]
+    texts[0]["content"] = "\n\n".join(f"{la} Locus {i}." for i in range(6))
+    texts[1]["content"] = "\n\n".join(f"{en} Place {i}." for i in range(6))
+    mp.write_text(json.dumps(m))
+    first = sc.sample_translation(mp, count=2)["tasks"]
+    broken = first[0]
+    blocks = texts[1]["content"].split("\n\n")
+    blocks[broken["block_index"] - 1] += " Repaired."
+    texts[1]["content"] = "\n\n".join(blocks)
+    mp.write_text(json.dumps(m))
+    second = sc.sample_translation(mp, count=2)["tasks"]
+    assert second[0] == first[1]
+    assert [t["id"] for t in second[1:]] == ["tr-en-003", "tr-en-004"]
+    assert second[1]["block_index"] == broken["block_index"]
+    assert second[2]["block_index"] not in {t["block_index"] for t in first}
+    assert not any("stale" in e for e in sc.verify_translation(wd, manifest=m)["integrity_errors"])

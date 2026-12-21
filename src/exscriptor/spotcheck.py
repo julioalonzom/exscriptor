@@ -22,7 +22,7 @@ API:
    ``{id, image_sha256, reading, reader, confidence?}``).
 
 3. ``python3 -m exscriptor.spotcheck grade <work> [--max-wer 0.02]``
-   Verifies anti-gaming invariants (page-file freshness, ``image_sha256``
+   Verifies anti-gaming invariants (each sampled passage unchanged, ``image_sha256``
    match, completeness, no copy-pasted readings), scores content WER strictly
    on the unseen continuation after the 2-word locator, flags any ``f``/``s``
    optical swaps, and writes ``spotcheck/report.json``.
@@ -34,6 +34,7 @@ API:
 from __future__ import annotations
 
 import difflib
+import functools
 import hashlib
 import json
 import random
@@ -45,7 +46,7 @@ from typing import Annotated
 
 import typer
 
-from exscriptor import alignment
+from exscriptor import alignment, house
 
 DEFAULT_COUNT = 12
 DEFAULT_WORDS = 18
@@ -76,7 +77,8 @@ LIGATURES = {
 }
 ZONE_LINE = re.compile(r"^\s*<<<(?:END )?[A-Z-]+>>>\s*$")
 COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
-HEADING_LINE = re.compile(r"^\s*(?:#+|\*\*[^*\n]+\*\*)\s*$")
+# A heading, or a summary line set whole in italic: readers skip both.
+HEADING_LINE = re.compile(r"^\s*(?:#+.*|\*\*[^*\n]+\*\*|\*[^*\n]+\*[.\s]*)\s*$")
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff")
 
 app = typer.Typer(add_completion=False, help="Hash-seeded random blind spot-check against raw page scans.")
@@ -121,6 +123,34 @@ def fold_tokens(text: str) -> list[str]:
     return re.findall(r"[a-z]+", t)
 
 
+@functools.cache
+def _spelling_rows() -> list:
+    return house.read_map(house.default_map())
+
+
+def canon(text: str) -> list[str]:
+    """What a reading and the page are compared on: fold_tokens, after removing every difference
+    that is not a misreading. The reader is told to read the print; the page file holds the
+    edition (``diffinitio`` for ``definitio``, ``&`` for ``et``, a word broken at a line end)."""
+    t = strip_notes(COMMENT_RE.sub(" ", text))
+    for k, v in LIGATURES.items():
+        t = t.replace(k, v)
+    t = re.sub(r"(?<=[^\W\d_])[-¬]\s*(?=[a-z])", "", t)  # line-end hyphen the reader kept
+    t = re.sub(r"&\s*c(?![^\W\d_])", " etc ", t).replace("&", " et ")
+    out: list[str] = []
+    for tok in fold_tokens(house.apply_spelling(t, _spelling_rows())[0]):
+        if tok in ("cetera", "caetera") and out[-1:] == ["et"]:
+            out[-1] = "etc"
+        else:
+            out.append(tok)
+    return out
+
+
+def _find(hay: list[str], needle: list[str]) -> list[int]:
+    n = len(needle)
+    return [i for i in range(len(hay) - n + 1) if hay[i:i + n] == needle] if n else []
+
+
 def word_count(text: str) -> int:
     """Words in any script: fold_tokens keeps only a-z, so a Greek block counts as empty."""
     t = strip_notes(COMMENT_RE.sub(" ", text))
@@ -141,7 +171,8 @@ def clean_body_words(page_text: str) -> list[str]:
     # reader: count words as a reader sees them, so ``words_to_read`` is the number he reads
     # (Cajetan logic, Lyons 1579: 5 of 6 spot-check "errors" were this window shift).
     body = re.sub(r"(?<=[^\W\d_])([,;:.)])(?=[^\W\d_(])", r"\1 ", body)
-    return re.findall(r"[^\s]+", body)
+    # A spaced « : » or a « § » is not a word the reader counts.
+    return [w for w in body.split() if re.search(r"[^\W_]", w)]
 
 
 def find_page_dir(work_dir: Path, pages_dir: Path | None = None) -> Path | None:
@@ -189,6 +220,32 @@ def find_page_image(work_dir: Path, page_stem: str, images_dir: Path | None = No
     return None
 
 
+def _print_text(work_dir: Path, page: Path) -> str:
+    """The page as printed: its diplomatic file when the sample is drawn from a derived one."""
+    try:
+        cfg = json.loads((work_dir / "work.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        cfg = {}
+    printed = work_dir / ((cfg.get("page_files") or {}).get("dir") or "diplomatic") / page.name
+    return (printed if printed.is_file() else page).read_text(encoding="utf-8")
+
+
+def _holds_passage(page: Path, task: dict) -> bool:
+    """The page still has the sampled words, whatever else on it changed. Looked for in the body
+    as sampled and in the whole page, so a change to what the sampler skips does not count."""
+    text = page.read_text(encoding="utf-8")
+    want = canon(f"{task['locator']} {task['expected']}")
+    return any(_find(canon(t), want) for t in (" ".join(clean_body_words(text)), text))
+
+
+def _next_id(tasks: list[dict]) -> int:
+    return max((int(t["id"].rsplit("-", 1)[1]) for t in tasks), default=0) + 1
+
+
+def _load(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
 def _band_for_position(index: int, total: int) -> str:
     frac = index / max(total, 1)
     if frac < 0.25:
@@ -200,18 +257,35 @@ def _band_for_position(index: int, total: int) -> str:
     return "bottom"
 
 
-def _unique_start(words: list[str], start: int, length: int) -> int:
-    """The start nearest ``start`` whose two-word locator occurs once on the page. A reader sent
-    to « potest dici », printed three times on the leaf, read another occurrence correctly and
-    was graded 17 errors in 18 words (Correctorium p. 132, 2026-12-11).
+def _unique_start(words: list[str], start: int, length: int, print_text: str | None = None) -> int:
+    """The start nearest ``start`` whose passage a reader can find on the leaf.
+
+    ``print_text`` is the whole page as printed. The two-word locator must occur exactly once on
+    it, notes, headings and dropped layers included (« potest dici » printed three times: the
+    reader read another one and was graded 17 errors in 18 words, Correctorium p. 132), with no
+    hyphen in it; and the passage must run unbroken there, not across a heading or a layer the
+    edition dropped. Where no start meets the last condition (abbreviations the edition
+    expands), uniqueness alone decides.
     ponytail: a trap passage may slide a few words; the trap word usually stays in the window."""
-    folded = [" ".join(fold_tokens(w)) for w in words]
-    grams = Counter(zip(folded, folded[1:]))
+    text = COMMENT_RE.sub(" ", print_text if print_text is not None else " ".join(words))
+    everything = fold_tokens(text.replace("^[", " ["))  # notes included: the reader sees them
+    body = fold_tokens(text)
     last = max(0, len(words) - (LOCATOR_WORDS + length))
-    for s in sorted(range(last + 1), key=lambda s: abs(s - start)):
-        if grams[(folded[s], folded[s + 1])] == 1:
+    fallback = None
+    for s in sorted(range(last + 1), key=lambda s: (s == 0, abs(s - start))):  # word 0 may be a fragment
+        locator = words[s:s + LOCATOR_WORDS]
+        loc = fold_tokens(" ".join(locator))
+        if len(loc) < LOCATOR_WORDS or any("-" in w for w in locator) or len(_find(everything, loc)) != 1:
+            continue
+        at = _find(body, loc)
+        if not at:
+            continue
+        window = fold_tokens(" ".join(words[s:s + LOCATOR_WORDS + length]))
+        tail = window[-2:]
+        if any(body[at[0] + len(window) - 2 + d:][:len(tail)] == tail for d in (0, -1, 1)):
             return s
-    return start
+        fallback = s if fallback is None else fallback
+    return start if fallback is None else fallback
 
 
 def _extract_passage(words: list[str], start: int, length: int) -> tuple[str, str]:
@@ -243,8 +317,15 @@ def sample(
     images_dir: Path | None = None,
     out_dir: Path | None = None,
 ) -> dict:
-    """Create a hash-seeded stratified blind spot-check sample for ``work_dir``."""
-    pdir = find_page_dir(work_dir, pages_dir)
+    """Create a hash-seeded stratified blind spot-check sample for ``work_dir``.
+
+    Run again after an edit, it keeps every task whose passage still stands, with its reading, so
+    repair and sampling converge. A passage that changed is read again where it was AND replaced
+    by a fresh one (a failure is not re-rolled away); pages added since get their share."""
+    dest = out_dir or (work_dir / "spotcheck")
+    old = _load(dest / "manifest.json")
+    old_tasks = old.get("tasks") or []
+    pdir = find_page_dir(work_dir, pages_dir or (Path(old["pages_dir"]) if old else None))
     if pdir is None:
         raise FileNotFoundError(f"no page files (*.md) found under {work_dir}")
     hashes, combined_sha = page_hashes(pdir)
@@ -260,14 +341,21 @@ def sample(
     if not eligible:
         raise ValueError(f"no pages in {pdir} have at least {min_words} readable body words")
 
-    n_samples = min(max(1, count), len(eligible))
-    # Stratified selection across the whole work (beginning -> middle -> end)
-    chosen: list[tuple[Path, list[str]]] = []
-    step = len(eligible) / n_samples
-    for i in range(n_samples):
-        lo = int(i * step)
-        hi = max(lo + 1, int((i + 1) * step))
-        chosen.append(rng.choice(eligible[lo:hi]))
+    def draw(pool: list, n: int) -> list:
+        step = len(pool) / n if n else 0
+        return [rng.choice(pool[int(i * step):max(int(i * step) + 1, int((i + 1) * step))]) for i in range(n)]
+
+    by_name = {fp.name: (fp, words) for fp, words in eligible}
+    kept: list[dict] = []
+    again: list[tuple] = []  # (page, words, wanted start) of a passage that changed
+    for t in old_tasks:
+        page = pdir / t["page"]
+        if page.is_file() and _holds_passage(page, t):
+            kept.append({**t, "page_sha256": hashes[t["page"]]})
+        elif t["page"] in by_name:
+            fp, words = by_name[t["page"]]
+            at = _find([" ".join(fold_tokens(w)) for w in words], [" ".join(fold_tokens(w)) for w in t["locator"].split()])
+            again.append((fp, words, at[0] if at else int(t.get("position", 0) * len(words))))
 
     # A page some run's batch reader never finished has a page file written by another reader:
     # it is always sampled, whatever the draw.
@@ -275,67 +363,80 @@ def sample(
     # single slip; the upgrade is a full second reading collated with exscriptor.collate.
     from exscriptor.page_gate import unfinished
     never_finished = unfinished(*sorted((work_dir / "runs").glob("*")))
-    for fp, words in eligible:
-        m = re.search(r"(\d+)$", fp.stem)
-        if m and int(m[1]) in never_finished:
-            chosen += [(fp, words)] * 3
-    n_stratified = n_samples
+    forced = [(fp, words) for fp, words in eligible
+              if (m := re.search(r"(\d+)$", fp.stem)) and int(m[1]) in never_finished]
 
-    # Reserve up to 25% of slots for optical-trap passages when present
-    max_traps = max(1, n_samples // 4)
+    if not old_tasks:
+        n_samples = min(max(1, count), len(eligible))
+        # Stratified selection across the whole work (beginning -> middle -> end)
+        chosen = [(fp, words, None, "random") for fp, words in draw(eligible, n_samples)]
+        chosen += [(fp, words, None, "other-reader") for fp, words in forced for _ in range(3)]
+    else:
+        n_samples = 0
+        added = [e for e in eligible if e[0].name not in old.get("page_hashes", {})]
+        share = max(1, round(len(old_tasks) * len(added) / len(eligible))) if added else 0
+        sampled = {t["page"] for t in old_tasks}
+        unsampled = [e for e in eligible if e[0].name not in sampled] or eligible
+        fresh = draw(added, min(share, len(added))) + draw(unsampled, min(len(again), len(unsampled)))
+        fresh += draw(unsampled, min(max(0, count - len(kept) - len(again) - len(fresh)), len(unsampled)))
+        chosen = [(fp, words, at, "re-read") for fp, words, at in again]
+        chosen += [(fp, words, None, "random") for fp, words in fresh]
+        chosen += [(fp, words, None, "other-reader") for fp, words in forced if fp.name not in sampled for _ in range(3)]
+
+    # Reserve up to 25% of the first sample's slots for optical-trap passages when present
+    max_traps = max(1, n_samples // 4) if n_samples else 0
     trap_slots = 0
-    manifest_tasks: list[dict] = []
-    blind_tasks: list[dict] = []
-    for idx, (fp, words) in enumerate(chosen, 1):
+    manifest_tasks: list[dict] = kept
+    for idx, (fp, words, wanted, kind) in enumerate(chosen, _next_id(old_tasks)):
         tid = f"sc-{idx:03d}"
-        other = idx > n_stratified
-        trap_hit = _find_optical_trap(words, words_per_sample, rng) if trap_slots < max_traps and not other else None
+        trap_hit = None
+        if kind == "random" and trap_slots < max_traps:
+            trap_hit = _find_optical_trap(words, words_per_sample, rng)
+        trap_word = None
         if trap_hit is not None:
             start, trap_word = trap_hit
             kind = "optical-trap"
             trap_slots += 1
+        elif wanted is not None:
+            start = max(0, min(wanted, len(words) - (LOCATOR_WORDS + words_per_sample)))
         else:
-            max_start = max(0, len(words) - (LOCATOR_WORDS + words_per_sample))
-            start = rng.randint(0, max_start)
-            trap_word = None
-            kind = "other-reader" if other else "random"
-        start = _unique_start(words, start, words_per_sample)
+            start = rng.randint(0, max(0, len(words) - (LOCATOR_WORDS + words_per_sample)))
+        start = _unique_start(words, start, words_per_sample, _print_text(work_dir, fp))
         locator, expected = _extract_passage(words, start, words_per_sample)
-        band = _band_for_position(start, len(words))
         img = find_page_image(work_dir, fp.stem, images_dir)
         img_rel = str(img.relative_to(work_dir)) if img and img.is_relative_to(work_dir) else (str(img) if img else None)
-        img_sha = sha256_file(img) if img else None
-
-        blind_tasks.append({
-            "id": tid,
-            "page": fp.name,
-            "image": img_rel,
-            "image_sha256": img_sha,
-            "kind": kind,
-            "band": band,
-            "locator": locator,
-            "words_to_read": len(expected.split()),
-            "instruction": (
-                f"Open image {img_rel or fp.stem}, locate the passage in the {band} band starting "
-                f"immediately after {locator!r}, and transcribe the next {len(expected.split())} body "
-                "words verbatim from the scan (skip inline footnotes/marginalia). Return JSON with "
-                "keys: id, image_sha256, reading, reader, confidence."
-            ),
-        })
         manifest_tasks.append({
             "id": tid,
             "page": fp.name,
             "page_sha256": hashes[fp.name],
             "image": img_rel,
-            "image_sha256": img_sha,
+            "image_sha256": sha256_file(img) if img else None,
             "kind": kind,
-            "band": band,
+            "band": _band_for_position(start, len(words)),
+            "position": round(start / max(len(words), 1), 3),
             "locator": locator,
             "expected": expected,
             **({"trap_word": trap_word} if trap_word else {}),
         })
 
-    dest = out_dir or (work_dir / "spotcheck")
+    blind_tasks = []
+    for t in manifest_tasks:
+        n, where = len(t["expected"].split()), t["image"] or t["page"]
+        column, half = {"top": ("left", "upper"), "upper-middle": ("left", "lower"),
+                        "lower-middle": ("right", "upper"), "bottom": ("right", "lower")}[t["band"]]
+        blind_tasks.append({
+            **{k: t[k] for k in ("id", "page", "image", "image_sha256", "kind", "band", "locator")},
+            "words_to_read": n,
+            "instruction": (
+                f"Open image {where} and find {t['locator']!r} (by reading order: the {t['band']} band "
+                f"of a one-column page, the {half} part of the {column} column of a two-column one; if "
+                f"it is not there, search the whole page). Transcribe the next {n} body words after it "
+                "verbatim from the scan, joining words broken at a line end and skipping footnotes, "
+                "marginalia and headings. Return JSON with keys: id, image_sha256, reading, reader, "
+                "confidence."
+            ),
+        })
+
     dest.mkdir(parents=True, exist_ok=True)
     pdir_rel = str(pdir.relative_to(work_dir)) if pdir.is_relative_to(work_dir) else str(pdir)
     manifest = {
@@ -356,6 +457,7 @@ def sample(
 
 
 def _levenshtein(ref: list[str], hyp: list[str]) -> int:
+    """Word errors in ``hyp``, not counting words read past the end of the passage."""
     if not ref:
         return len(hyp)
     if not hyp:
@@ -367,7 +469,7 @@ def _levenshtein(ref: list[str], hyp: list[str]) -> int:
             cost = 0 if rw == hw else 1
             curr[j] = min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost)
         prev = curr
-    return prev[-1]
+    return min(prev)
 
 
 def _optical_swaps(ref: list[str], hyp: list[str]) -> list[tuple[str, str]]:
@@ -422,15 +524,19 @@ def verify(
     if not pdir.is_dir():
         integrity_errors.append(f"sampled pages_dir missing: {manifest['pages_dir']}")
     else:
-        cur_hashes, cur_sha = page_hashes(pdir)
-        if cur_sha != manifest.get("pages_sha256"):
-            changed = sorted(
-                k for k in set(cur_hashes) | set(manifest.get("page_hashes") or {})
-                if cur_hashes.get(k) != (manifest.get("page_hashes") or {}).get(k)
-            )
+        cur_hashes, _ = page_hashes(pdir)
+        changed = [
+            f"{t['id']} ({t['page']})" for t in manifest.get("tasks") or []
+            if t["page"] not in cur_hashes
+            or (cur_hashes[t["page"]] != t.get("page_sha256") and not _holds_passage(pdir / t["page"], t))
+        ]
+        added = sorted(set(cur_hashes) - set(manifest.get("page_hashes") or cur_hashes))
+        if changed or added:
             integrity_errors.append(
-                f"stale spotcheck: {len(changed)} page file(s) changed since sampling "
-                f"({', '.join(changed[:6])}{'...' if len(changed) > 6 else ''}); re-run `spotcheck sample` and re-read"
+                "stale spotcheck: " + "; ".join(filter(None, [
+                    f"sampled passage(s) changed: {', '.join(changed[:6])}" if changed else "",
+                    f"{len(added)} page file(s) added ({', '.join(added[:6])})" if added else "",
+                ])) + "; re-run `spotcheck sample` (other readings are kept) and read the new tasks"
             )
 
     if not readings_path.is_file():
@@ -494,17 +600,17 @@ def verify(
                 f"{tid} ({task['page']}): image_sha256 mismatch (blind reader did not prove it opened {task['image']})"
             )
 
-        norm_key = " ".join(fold_tokens(reading))
-        if norm_key and norm_key in seen_readings and norm_key != " ".join(fold_tokens(task["expected"])):
+        norm_key = " ".join(canon(reading))
+        if norm_key and norm_key in seen_readings and norm_key != " ".join(canon(task["expected"])):
             integrity_errors.append(
                 f"{tid} ({task['page']}): identical reading copy-pasted from {seen_readings[norm_key]}"
             )
         elif norm_key:
             seen_readings[norm_key] = tid
 
-        loc_toks = fold_tokens(task["locator"])
-        exp_toks = fold_tokens(task["expected"])
-        hyp_toks = _strip_leading_locator(fold_tokens(reading), loc_toks)
+        loc_toks = canon(task["locator"])
+        exp_toks = canon(task["expected"])
+        hyp_toks = _strip_leading_locator(canon(reading), loc_toks)
         errs = _levenshtein(exp_toks, hyp_toks)
         swaps = _optical_swaps(exp_toks, hyp_toks)
         wer = round(errs / max(len(exp_toks), 1), 5)
@@ -618,6 +724,17 @@ def _translation_pairs(
     return eligible, combined_sha
 
 
+def _same_pair(task: dict, eligible: list[dict]) -> dict | None:
+    """The current pair still reading as ``task`` sampled it, wherever its block now sits."""
+    for p in eligible:
+        if p["section_key"] != task["section_key"]:
+            continue
+        key = f"{task['section_key']}\0{task['block_index']}\0{p['source']}\0{p['target']}"
+        if sha256_bytes(key.encode("utf-8")) == task["pair_sha256"]:
+            return p
+    return None
+
+
 def sample_translation(
     manifest_path: Path,
     *,
@@ -627,7 +744,10 @@ def sample_translation(
     count: int = DEFAULT_COUNT,
     out_dir: Path | None = None,
 ) -> dict:
-    """Create a hash-seeded stratified semantic spot-check sample for a translated manifest."""
+    """Create a hash-seeded stratified semantic spot-check sample for a translated manifest.
+
+    Run again, it keeps every pair still reading as sampled, with its review. A pair that changed
+    (a repaired defect) is reviewed again AND a fresh pair drawn; new sections get their share."""
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     src_docs = [json.loads(Path(p).read_text(encoding="utf-8")) for p in sources]
     eligible, combined_sha = _translation_pairs(
@@ -636,27 +756,59 @@ def sample_translation(
     if not eligible:
         raise ValueError(f"no eligible aligned ({source_language} -> {target}) block pairs found in {manifest_path}")
 
+    if out_dir is None:
+        p = manifest_path.resolve().parent
+        while p.name in ("manifests", "superseded") or p.parent.name == "manifests":
+            p = p.parent
+        dest = p / "spotcheck"
+    else:
+        dest = out_dir
+    old = _load(dest / f"translation-{target}.manifest.json")
+    old_tasks = old.get("tasks") or []
+
     rng = random.Random(combined_sha)
-    n_samples = min(max(1, count), len(eligible))
+    kept: list[dict] = []
+    again: list[dict] = []
+    for t in old_tasks:
+        pair = _same_pair(t, eligible)
+        if pair is not None:
+            kept.append(pair | {"old": t})
+        else:
+            again += [p for p in eligible
+                      if (p["section_key"], p["block_index"]) == (t["section_key"], t["block_index"])]
+    taken = {p["pair_sha256"] for p in kept + again}
+    pool = [p for p in eligible if p["pair_sha256"] not in taken]
+    if old_tasks:
+        added = [p for p in pool if p["section_key"] not in old.get("sections", {p["section_key"]})]
+        n_samples = (len(old_tasks) - len(kept)
+                     + (max(1, round(len(old_tasks) * len(added) / len(eligible))) if added else 0))
+        n_samples = max(n_samples, count - len(kept) - len(again))
+    else:
+        n_samples = max(1, count)
+    n_samples = min(n_samples, len(pool))
     max_high_risk = max(1, (n_samples * 2) // 5)
     high_risk_used = 0
-    chosen: list[dict] = []
-    step = len(eligible) / n_samples
+    fresh: list[dict] = []
+    step = len(pool) / n_samples if n_samples else 0
     for i in range(n_samples):
         lo = int(i * step)
         hi = max(lo + 1, int((i + 1) * step))
-        stratum = eligible[lo:hi]
+        stratum = pool[lo:hi]
         risky = [p for p in stratum if p["kind"] != "random"]
         if risky and high_risk_used < max_high_risk:
-            chosen.append(rng.choice(risky))
+            fresh.append(rng.choice(risky))
             high_risk_used += 1
         else:
-            chosen.append(rng.choice(stratum))
+            fresh.append(rng.choice(stratum))
 
+    next_id = _next_id(old_tasks)
+    chosen = kept + [p | {"id": f"tr-{target}-{i:03d}"} for i, p in enumerate(again + fresh, next_id)]
     blind_tasks: list[dict] = []
     manifest_tasks: list[dict] = []
-    for idx, pair in enumerate(chosen, 1):
-        tid = f"tr-{target}-{idx:03d}"
+    for pair in chosen:
+        if "old" in pair:  # the review is bound to the id, hash and block number it was given
+            pair = pair | {k: pair["old"][k] for k in ("id", "pair_sha256", "block_index")}
+        tid = pair["id"]
         blind_tasks.append({
             "id": tid,
             "section_key": pair["section_key"],
@@ -686,13 +838,6 @@ def sample_translation(
             "target_words": pair["target_words"],
         })
 
-    if out_dir is None:
-        p = manifest_path.resolve().parent
-        while p.name in ("manifests", "superseded") or p.parent.name == "manifests":
-            p = p.parent
-        dest = p / "spotcheck"
-    else:
-        dest = out_dir
     dest.mkdir(parents=True, exist_ok=True)
     record = {
         "version": 1,
@@ -702,6 +847,7 @@ def sample_translation(
         "manifest": manifest_path.name,
         "pairs_sha256": combined_sha,
         "count": len(manifest_tasks),
+        "sections": sorted({p["section_key"] for p in eligible}),
         "tasks": manifest_tasks,
     }
     (dest / f"translation-{target}.manifest.json").write_text(
@@ -747,13 +893,20 @@ def verify_translation(
     m_raw = m_path.read_bytes()
     rec = json.loads(m_raw.decode("utf-8"))
     if manifest is not None:
-        _, cur_sha = _translation_pairs(
+        eligible, _ = _translation_pairs(
             manifest, target=target, source_language=rec.get("source_language", source_language), src_docs=src_docs
         )
-        if cur_sha != rec.get("pairs_sha256"):
+        changed = [t["id"] for t in rec.get("tasks") or [] if _same_pair(t, eligible) is None]
+        sections = {p["section_key"] for p in eligible}
+        added = sorted(sections - set(rec.get("sections", sections)))
+        if changed or added:
             integrity_errors.append(
-                f"stale translation spotcheck ({target}): translated pairs changed since sampling; "
-                f"re-run `spotcheck sample-translation --target {target}`"
+                f"stale translation spotcheck ({target}): "
+                + "; ".join(filter(None, [
+                    f"sampled pair(s) changed: {', '.join(changed[:6])}" if changed else "",
+                    f"{len(added)} section(s) added ({', '.join(added[:6])})" if added else "",
+                ]))
+                + f"; re-run `spotcheck sample-translation --target {target}` (other reviews are kept)"
             )
 
     if not r_path.is_file():
