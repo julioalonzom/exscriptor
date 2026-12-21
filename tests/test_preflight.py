@@ -2239,3 +2239,8 @@ def test_the_editors_note_is_sought_at_every_place_and_to_the_footnotes_end():
     # « a » is not found inside a word that happens to stand beside a note
     assert escalations_without_note([dict(row, final="a")], {
         "pg-001": "a " + "verbo " * 80 + "causa^[Editor's note: the print reads causo; read causa.]"}, {})
+    # a final that stands only as part of a word (an enclitic) is still held to its note
+    part = dict(row, final="que")
+    assert escalations_without_note([part], {"pg-001": "Deusque dixit."}, {})
+    assert not escalations_without_note(
+        [part], {"pg-001": "Deusque^[Editor's note: the print reads quae; read que.] dixit."}, {})

@@ -2641,7 +2641,12 @@ def _around(text: str, final: str):
             depth += {"[": 1, "]": -1}.get(text[j], 0)
             j += 1
         notes.append((m.start(), j))
-    for m in re.finditer(pat, text):
+    # a final that stands only inside a longer word (an enclitic, a word part) is still looked for
+    found = list(re.finditer(pat, text))
+    quoting = [(i, j) for i, j in notes if re.match(r"\^\[(?:⟦R-NOTE⟧\s*)?(?:\d+\.\s*)?Editor['’]s note", text[i:])]
+    if all(any(i < m.start() < j for i, j in quoting) for m in found):  # or no place at all
+        found += re.finditer(re.escape(final), text)
+    for m in found:
         end = max([m.end() + 300] + [j for i, j in notes if i < m.start() < j])
         yield text[max(0, m.start() - 16):end]
 
