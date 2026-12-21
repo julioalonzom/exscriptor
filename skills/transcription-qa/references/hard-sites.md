@@ -103,7 +103,9 @@ jobs and readings are retained. Any other vision reader's reads go in
 too, so the record can be audited: hashes alone do not prove a blind
 visual read.
 
-Write it with the tool, never by hand. Give each reader the same prompt
+Write it with the tool, never by hand. Make the readers' packets and prompt
+with `python3 -m exscriptor.shared packets $S/sites.jsonl --blind --out-dir $S`
+(`01.tsv`…, `prompt.txt`). Give each reader the same prompt
 file (it names neither form). Have each reader answer in a TSV,
 `id<TAB>word<TAB>printed line`. Then record each reader under its own name:
 

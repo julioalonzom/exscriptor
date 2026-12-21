@@ -779,15 +779,38 @@ def waive_settled(
         typer.echo(f"  unread: {u}")
 
 
+BLIND_PROMPT = """You are a blind reader of a printed page. Each row of your packet is: id, the words around
+one gap (written […]), a line crop (a few printed lines), and sometimes a close zoom. Open the crop (and the
+zoom if it helps), find the place by the words around the gap, and transcribe the single printed word that
+stands where the gap is, letter by letter as printed, without correcting or normalising it (keep ligatures;
+join a word broken by a hyphen at a line end). Also copy the whole printed line that holds that word, as
+printed. If you cannot find the place, answer NOTFOUND for the word. Open no other file of this work, and do
+not guess from the sense: read the letters.
+Answer in a TSV file, one row per site, no header: id<TAB>word<TAB>printed line.
+"""
+
+
 @app.command()
 def packets(
     sites_path: Annotated[Path, typer.Argument(help="sites JSONL with crops")],
     out_dir: Annotated[Path, typer.Option(help="Where packets go (NN.tsv)")],
     size: Annotated[int, typer.Option(help="Sites per packet")] = 25,
+    blind: Annotated[bool, typer.Option("--blind", help="For a blind reader: neither form, only the words "
+                     "around the gap and the crops; writes prompt.txt for record-reads")] = False,
 ) -> None:
     """Reader packets, ``site left A B right crop``. Spelling-only pairs
     (u/v, i/j, ae/oe/e, y/i, ci/ti, h) are left out: house style settles
     those. Doubled letters are not folded: Summo/Sumo is a reading."""
+    if blind:
+        rows = [[r["id"], " ".join(r["context"].split()), r["crop"], r.get("zoom") or ""]
+                for r in _load_jsonl(sites_path) if r.get("crop")]
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "prompt.txt").write_text(BLIND_PROMPT, encoding="utf-8")
+        for i in range(0, len(rows), size):
+            (out_dir / f"{i // size + 1:02d}.tsv").write_text(
+                "".join("\t".join(row) + "\n" for row in rows[i:i + size]), encoding="utf-8")
+        typer.echo(f"{len(rows)} sites in {-(-len(rows) // size)} blind packet(s) + {out_dir / 'prompt.txt'}")
+        return
     rows, skipped = [], 0
     for r in _load_jsonl(sites_path):
         if _fold(r["a"]) == _fold(r["b"]):

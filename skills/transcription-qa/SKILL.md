@@ -323,6 +323,11 @@ python3 -m exscriptor.spotcheck sample <work> --count 12
 python3 -m exscriptor.spotcheck grade <work>
 ```
 
+For a reader that loses its place on a full leaf,
+`python3 -m exscriptor.spotcheck crops <work> [--columns 1]` cuts each task's
+column into two images; name the task ids whose passage was not there to get
+every column.
+
 After a repair, run `sample` again: it keeps every reading whose passage still
 stands, and lists new tasks only for changed passages (each read again, plus a
 fresh one) and added pages. Read the tasks that have no reading and add those
