@@ -406,6 +406,8 @@ def english_quotes(text: str) -> str:
             while out and out[-1] in " \u00a0\u202f":
                 out.pop()
             out.append("”" if len(opened) % 2 == 0 else "’")
+        elif ch in "“”" and len(opened) % 2:  # « … “x” … »: already an inner quote
+            out.append("‘" if ch == "“" else "’")
         else:
             out.append(ch)
         if ch not in " \t>":

@@ -112,6 +112,25 @@ def test_a_pair_that_is_only_linked_keeps_the_live_reading():
     assert al.pairs_by_section(edit(la, en), "la", "en")  # without the live text there is nothing to compare
 
 
+def test_a_house_pass_over_both_texts_keeps_the_live_reading():
+    # the house wave of 2026-12-21: numerals, i for j, the spelling map, English quotation marks; no word changed
+    was_la, was_en = LA + " Tanquam ejus vita, lib. ii « sic ».", EN + " As his life, bk. ii « thus »."
+    live = {"id": 3, "slug": "w", "sections": [{"id": 7, "parent_id": None, "section_type": "quaestio", "children": [],
+            "texts": [{"id": 1, "language": "la", "role": "transcription", "content": was_la},
+                      {"id": 2, "language": "en", "role": "translation", "content": was_en}]}]}
+
+    def edit(la, en):
+        return {"works": [{"import_mode": "edit", "slug": "w", "operations": [
+            {"op": "put_text", "section_id": 7, "language": "la", "expected_text_id": 1, "content": la},
+            {"op": "put_text", "section_id": 7, "language": "en", "expected_text_id": 2, "content": en}]}]}
+
+    la, en = LA + " Tamquam eius vita, lib. II « sic ».", EN + " As his life, bk. II “thus”."
+    assert al.pairs_by_section(edit(la, en), "la", "en", [live]) == {}
+    assert al.pairs_by_section(edit(la.replace("lib. II", "lib. III"), en), "la", "en", [live])  # a numeral
+    assert al.pairs_by_section(edit(la.replace("vita", "via"), en), "la", "en", [live])  # a word of the Latin
+    assert al.pairs_by_section(edit(la, en.replace("life", "way")), "la", "en", [live])  # of the English
+
+
 def test_a_wave_of_several_works_finds_each_works_live_text():
     # One batch links two live works: its keys carry the work's slug, a snapshot's do not.
     def live(slug, section):
