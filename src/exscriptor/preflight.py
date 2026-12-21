@@ -7,7 +7,8 @@ passed. Running them by hand, from a checklist, is how one gets skipped; so
 ``preflight`` runs all of them on the manifest file itself and writes
 ``<manifest stem>.preflight.json`` beside it, bound to the file's sha256. A
 submit wrapper accepts a manifest only with a passing report whose hash
-matches -- edit one byte after preflight and it must run again.
+matches -- edit one byte after preflight and it must run again. A report from an
+older exscriptor commit stands while no file preflight imports differs.
 
 Gates:
 
@@ -114,12 +115,14 @@ Exits 1 unless every gate passes.
 """
 from __future__ import annotations
 
+import ast
 import datetime as dt
 import difflib
 import functools
 import hashlib
 import json
 import re
+import subprocess
 import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -2960,14 +2963,16 @@ RATCHET = ("residue", "orthography", "breathing", "spelling", "quotes", "seams",
 
 
 def live_before(manifest: dict, api: str | None = None) -> dict[tuple[int, str], str]:
-    """{(section_id, language): content} of each live text a put_text replaces, while it is still current."""
+    """{(section_id, language): content} of each live text a put_text replaces or a delete_section
+    removes, while it is still current."""
     import urllib.parse
     from exscriptor import snapshot
     api = api or snapshot.credential("SCHOLA_API_URL", required=False) or snapshot.API
     out = {}
     for w in manifest.get("works") or []:
         ops = [o for o in w.get("operations") or [] if o.get("op") == "put_text" and o.get("expected_text_id")]
-        ids, current = sorted({o["section_id"] for o in ops}), {}
+        gone = [o for o in w.get("operations") or [] if o.get("op") == "delete_section"]
+        ids, current = sorted({o["section_id"] for o in ops + gone}), {}
         for i in range(0, len(ids), snapshot.PER_REQUEST):
             q = urllib.parse.urlencode([("section_ids", x) for x in ids[i:i + snapshot.PER_REQUEST]])
             path = f"/api/works/{urllib.parse.quote(str(w.get('slug')))}/sections/texts?{q}"
@@ -2976,6 +2981,10 @@ def live_before(manifest: dict, api: str | None = None) -> dict[tuple[int, str],
             t = (current.get(o["section_id"]) or {}).get(o["language"]) or {}
             if t.get("id") == o["expected_text_id"]:
                 out[(o["section_id"], o["language"])] = alignment.MILESTONE.sub("", t["content"])
+        for o in gone:
+            for lang, t in (current.get(o["section_id"]) or {}).items():
+                if t.get("id") in (o.get("expected_text_ids") or []):
+                    out[(o["section_id"], lang)] = alignment.MILESTONE.sub("", t["content"])
     return out
 
 
@@ -3015,6 +3024,59 @@ def before_manifest(manifest: dict, before: dict[tuple[int, str], str]) -> dict:
         if o.get("op") == "put_text" and (o.get("section_id"), o.get("language")) in before]}
         for w in manifest.get("works") or []]
     return m
+
+
+def _new_sections(node):
+    """Each section an add_sections operation creates, at any depth."""
+    if isinstance(node, dict):
+        if "texts" in node:
+            yield node
+        for v in node.values():
+            yield from _new_sections(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _new_sections(v)
+
+
+def moved_manifest(manifest: dict, before: dict[tuple[int, str], str]) -> dict:
+    """The paragraphs the batch moves, word for word, from one live text into another section,
+    under the key they arrive at: what a text screen finds in them the library already had.
+    A paragraph counts once, and only when it left its old place (a copy excuses nothing)."""
+    new = {(o.get("section_id"), o.get("language")): o.get("content") or ""
+           for w in manifest.get("works") or [] for o in w.get("operations") or [] if o.get("op") == "put_text"}
+    gone = {o.get("section_id") for w in manifest.get("works") or []
+            for o in w.get("operations") or [] if o.get("op") == "delete_section"}
+    pool: dict[str, Counter] = defaultdict(Counter)
+    for (sid, lang), old in before.items():
+        if (sid, lang) in new or sid in gone:
+            pool[lang] += Counter(alignment.blocks(old)) - Counter(alignment.blocks(new.get((sid, lang), "")))
+
+    def arrived(content: str, lang: str, old: str = "") -> str:
+        came = Counter(alignment.blocks(content)) - Counter(alignment.blocks(old))
+        out = []
+        for b in alignment.blocks(content):
+            if came[b] > 0 and pool[lang][b] > 0:
+                came[b] -= 1
+                pool[lang][b] -= 1
+                out.append(b)
+        return "\n\n".join(out)
+
+    works = []
+    for w in manifest.get("works") or []:
+        ops, sections = [], []
+        for o in w.get("operations") or []:
+            if o.get("op") == "put_text":
+                key = (o.get("section_id"), o.get("language"))
+                if text := arrived(o.get("content") or "", o.get("language"), before.get(key, "")):
+                    ops.append(o | {"content": text})
+            elif o.get("op") == "add_sections":
+                for sec in _new_sections(o.get("sections")):
+                    texts = [t | {"content": text} for t in sec.get("texts") or []
+                             if (text := arrived(t.get("content") or "", t.get("language")))]
+                    if texts:
+                        sections.append({"section_key": sec.get("section_key") or sec.get("slug"), "texts": texts})
+        works.append({"slug": w.get("slug"), "operations": ops, "sections": sections})
+    return {"works": works}
 
 
 def _ratchet_key(gate: str, finding: str) -> tuple[str, int]:
@@ -3248,7 +3310,8 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
     }
     fac_store.save()
     before, prior, ratchet_info = {}, {}, {}
-    if not offline and any(o.get("op") == "put_text" for w in works_list or [] for o in w.get("operations") or []):
+    if not offline and any(o.get("op") in ("put_text", "delete_section")
+                           for w in works_list or [] for o in w.get("operations") or []):
         try:
             before = live_before(manifest)
         except SystemExit as e:  # the platform unreadable: the whole section answers
@@ -3265,6 +3328,18 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
                  "duplicates": gate_duplicates(bm), "gloss": gate_gloss(bm, source_language),
                  "translation": gate_translation(bm, source_language),
                  **({"unknown": gate_unknown(bm, vocab, judged, own_verdicts, backed=backed)} if judged else {})}
+        # a moved paragraph answers to the gates that read it alone; seams, parity and duplicates
+        # depend on its neighbours, so a move earns nothing there
+        mm = moved_manifest(manifest, before)
+        links_moved = gate_links(mm, src_docs)
+        for gate, found in (("residue", gate_residue(mm)), ("text-screen", gate_text_screen(mm)),
+                            ("orthography", gate_orthography(mm, allow)), ("breathing", gate_breathing(mm)),
+                            ("spelling", gate_spelling(mm, spelling, allow)), ("quotes", gate_quotes(mm)),
+                            ("scripture", links_moved[0]), ("library", links_moved[1]),
+                            ("link-targets", gate_link_targets(mm)),
+                            *([("unknown", gate_unknown(mm, vocab, judged, own_verdicts, backed=backed))]
+                              if judged else [])):
+            prior[gate] = prior[gate] + found
         try:
             prior["facsimile-coverage"] = refreshed_coverage(manifest, blank)
         except SystemExit as e:
@@ -3425,6 +3500,49 @@ def report_path(manifest_path: Path) -> Path:
     return manifest_path.with_name(f"{manifest_path.stem}.preflight.json")
 
 
+def _imported(src: Path, name: str = "preflight") -> set[str]:
+    """The files of ``src``'s modules that ``name`` imports, itself included, read from the source."""
+    seen: set[str] = set()
+    todo = ["__init__", name]
+    while todo:
+        path = src / f"{todo.pop()}.py"
+        if path.name in seen or not path.exists():
+            continue
+        seen.add(path.name)
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom):
+                base = node.module or ""
+                if node.level:  # from . import x / from .x import y
+                    base = f"exscriptor.{base}".rstrip(".")
+                names = [f"{base}.{a.name}" for a in node.names] + [base]
+            elif isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            else:
+                continue
+            todo += [n.split(".")[1] for n in names if n.startswith("exscriptor.")]
+    return seen
+
+
+def other_code(ran: str | None, now: str | None, root: Path = release.ROOT) -> str | None:
+    """None when a report written by commit ``ran`` still stands under ``now``: nothing preflight
+    runs differs between them. A module it does not import may change; one it imports, or a data
+    file or dependency, means run it again, as does any commit that cannot be compared."""
+    if ran == now:
+        return None
+    refusal = f"preflight ran on other exscriptor code ({ran}), this is {now}"
+    if not ran or not now or "+dirty" in ran + now:
+        return f"{refusal}; run preflight again"
+    try:
+        changed = release._git(root, "diff", "--name-only", "--no-renames", ran, now,
+                               "--", "src", "pyproject.toml").splitlines()
+    except (subprocess.SubprocessError, OSError):
+        return f"{refusal}; run preflight again"
+    needed = {f"src/exscriptor/{f}" for f in _imported(root / "src" / "exscriptor")}
+    if forced := [f for f in changed if f in needed or not f.endswith(".py")]:
+        return f"{refusal}, and {', '.join(forced)} changed; run preflight again"
+    return None
+
+
 def verify(manifest_path: Path) -> str | None:
     """None if a passing report matches the manifest bytes, else the reason."""
     rp = report_path(manifest_path)
@@ -3433,8 +3551,8 @@ def verify(manifest_path: Path) -> str | None:
     rep = json.loads(rp.read_text(encoding="utf-8"))
     if rep.get("sha256") != hashlib.sha256(manifest_path.read_bytes()).hexdigest():
         return "the manifest changed after preflight; run preflight again"
-    if (ran := rep.get("exscriptor")) != (now := release.identity()):
-        return f"preflight ran on other exscriptor code ({ran}), this is {now}; run preflight again"
+    if refusal := other_code(rep.get("exscriptor"), release.identity()):
+        return refusal
     if not rep.get("passed"):
         failed = [g for g, v in rep.get("gates", {}).items() if not v.get("passed")]
         return f"preflight failed: {', '.join(failed)}"

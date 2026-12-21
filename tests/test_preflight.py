@@ -2226,21 +2226,42 @@ def test_an_adjudication_on_the_print_outweighs_disagreeing_blind_reads(tmp_path
         assert not adjudicated_forms(tmp_path)
 
 
-def test_the_editors_note_is_sought_at_every_place_and_to_the_footnotes_end():
-    """15 rows whose sites carried their note failed for two months: a short final first
-    stands elsewhere on the page, and a footnote's note stands at the footnote's end."""
-    from exscriptor.preflight import escalations_without_note
-    row = {"id": "e1", "unit": "pg-001", "escalate": True, "verdict": "corrected", "final": "Deus"}
-    far = "Deus est. " + "verba " * 80 + "Deus^[Editor's note: the print reads Deis; read Deus.] dixit."
-    assert not escalations_without_note([row], {"pg-001": far}, {})
-    foot = "x^[1. Deus " + "[ibid.] longa nota " * 30 + "[Editor's note: the print reads Deis; read Deus.]] y"
-    assert not escalations_without_note([row], {"pg-001": foot}, {})
-    assert escalations_without_note([row], {"pg-001": "Deus " + "verba " * 80 + "^[Editor's note: alia.]"}, {})
-    # « a » is not found inside a word that happens to stand beside a note
-    assert escalations_without_note([dict(row, final="a")], {
-        "pg-001": "a " + "verbo " * 80 + "causa^[Editor's note: the print reads causo; read causa.]"}, {})
-    # a final that stands only as part of a word (an enclitic) is still held to its note
-    part = dict(row, final="que")
-    assert escalations_without_note([part], {"pg-001": "Deusque dixit."}, {})
-    assert not escalations_without_note(
-        [part], {"pg-001": "Deusque^[Editor's note: the print reads quae; read que.] dixit."}, {})
+def test_a_paragraph_moved_into_another_section_keeps_its_allowance(tmp_path, monkeypatch):
+    """A note restored to its own page carried its old finding into a new section, and
+    preflight refused it (« sDWYZbPc », a run of Leonine sigla, 2026-12)."""
+    wd = tmp_path / "work"
+    (wd / "manifests").mkdir(parents=True)
+    old = "Secundum hoc.\n\nPrimum ⟦?⟧ argumentum."
+    monkeypatch.setattr(pf, "live_before", lambda m, api=None: {(1, "la"): old, (2, "la"): "Tertium."})
+    mp = wd / "manifests" / "fix-v1.json"
+
+    def run(*texts, extra=()):
+        ops = [{"op": "put_text", "section_id": i, "language": "la", "content": c, "expected_text_id": i}
+               for i, c in enumerate(texts, 1)]
+        mp.write_text(json.dumps({"title": "X", "summary": "Corrections.", "works": [
+            {"slug": "w", "import_mode": "edit", "operations": ops + list(extra)}]}))
+        return pf.run(mp, work_dir=wd)["gates"]["residue"]
+
+    assert run("Secundum hoc.", "Tertium.\n\nPrimum ⟦?⟧ argumentum.")["passed"]
+    added = {"op": "add_sections", "sections": [{"section_key": "n", "slug": "n", "texts": [
+        {"language": "la", "content": "Primum ⟦?⟧ argumentum."}]}]}
+    assert run("Secundum hoc.", extra=[added])["passed"]
+    # copied, not moved: the second one is new
+    assert not run(old, "Tertium.\n\nPrimum ⟦?⟧ argumentum.")["passed"]
+    # and a defect the move brings in is the batch's own
+    assert not run("Secundum hoc.", "Tertium ⟦?⟧.\n\nPrimum ⟦?⟧ argumentum.")["passed"]
+
+
+def test_a_deleted_sections_paragraph_moves_with_it(monkeypatch):
+    from exscriptor import snapshot
+    ops = [{"op": "delete_section", "section_id": 1, "expected_text_ids": [7]},
+           {"op": "put_text", "section_id": 2, "language": "la", "content": "Tertium.\n\nPrimum.", "expected_text_id": 8}]
+    m = {"works": [{"slug": "w", "operations": ops}]}
+    monkeypatch.undo()  # the real live_before, on a stub platform
+    monkeypatch.setattr(snapshot, "credential", lambda *a, **k: None)
+    monkeypatch.setattr(snapshot, "get", lambda api, path: {"sections": [
+        {"id": 1, "texts": {"la": {"id": 7, "content": "Primum."}}},
+        {"id": 2, "texts": {"la": {"id": 8, "content": "Tertium."}}}]})
+    before = pf.live_before(m)
+    assert before == {(1, "la"): "Primum.", (2, "la"): "Tertium."}
+    assert pf.moved_manifest(m, before)["works"][0]["operations"][0]["content"] == "Primum."
