@@ -46,6 +46,8 @@ def fetch(api: str, token: str, batch_id: int) -> dict:
 
 
 def report(work: Path, batches: list[int] | None, require: str | None, fetch=fetch) -> dict:
+    if not work.is_dir():
+        return {"work": str(work), "batches": [], "ok": False, "error": f"no such work dir: {work}"}
     rows = [r for r in staged(work) if not batches or r.get("batch_id") in batches]
     if batches:
         rows += [{"batch_id": b} for b in sorted(set(batches) - {r.get("batch_id") for r in rows})]

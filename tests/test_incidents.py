@@ -31,6 +31,12 @@ def test_closing_needs_a_cause_and_a_target():
     assert inc.problems(row)
 
 
+def test_a_row_logged_with_an_unlisted_stage_can_be_closed():
+    # rows logged by hand as « spotcheck », « reading », « link » could never leave the open list
+    assert inc.problems({"id": "a", "ts": "t", "kind": "human", "what": "x", "stage": "spotcheck",
+                         "status": "wontfix", "why": "once"}) == []
+
+
 def test_invalid_rows_are_refused(tmp_path):
     with pytest.raises(ValueError):
         inc.add(tmp_path / "p.jsonl", {"kind": "nonsense", "what": "x"})
