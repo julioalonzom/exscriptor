@@ -167,3 +167,12 @@ def test_excluded_pages_are_not_asked_of_assemble(tmp_path, monkeypatch):
     monkeypatch.setattr(build, "_run", lambda step, cmd: seen.setdefault(step, cmd))
     CliRunner().invoke(build.app, [str(tmp_path)])
     assert seen["assemble"][-2:] == ["--skip-range", "2-3"]
+
+
+def test_a_lexicon_rebuilt_in_place_rebuilds_the_latin(tmp_path):
+    work = tmp_path / "w"
+    work.mkdir()
+    (tmp_path / "lex.json").write_text("{}")
+    before = build.latin_inputs_sha(work, work, {}, {"lexicon": "../lex.json"})
+    (tmp_path / "lex.json").write_text('{"a": 1}')
+    assert build.latin_inputs_sha(work, work, {}, {"lexicon": "../lex.json"}) != before

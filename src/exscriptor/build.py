@@ -89,6 +89,8 @@ def latin_inputs_sha(work: Path, pages: Path, cfg: dict, flags: dict) -> str:
         extra_files.append(work / builder)
     else:
         extra_files.append(work / "structure.json")
+    # a file an option names (the corpus lexicon, rebuilt in place) is an input by its content, not its path
+    extra_files += [work / v for v in flags.values() if isinstance(v, str)]
     norm_flags = {k: (str((work / v).resolve()) if isinstance(v, str) else v) for k, v in flags.items()}
     cfg_subset = json.dumps({
         k: cfg.get(k) for k in ("pages", "page_files", "uv", "drop_layers", "edition_rules", "structure_builder")
