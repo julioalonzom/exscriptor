@@ -242,9 +242,20 @@ def pairs_by_section(manifest: dict, source: str, target: str,
         for key, lang, content in manifest_texts(doc):
             was.setdefault((key, lang), content)
 
-    def linked_only(key: str, lang: str, content: str) -> bool:
-        """The live text with link targets added: the words a reader sees are the live ones."""
-        return (key, lang) in was and link_display(content) == link_display(was[key, lang])
+    def wordless(key: str, content: str) -> bool:
+        """The live translation, word for word and block by block: links, quotation marks,
+        capitals or spacing changed. Its paragraphs still render what they rendered."""
+        return (key, target) in was and [words(b) for b in blocks(content)] == [words(b) for b in blocks(was[key, target])]
+
+    def respelled(key: str) -> bool:
+        """The live source with nothing but its house spelling changed (i for j, u for v, the spelling map)."""
+        def read(text: str) -> list[list[str]]:
+            return [[w.translate(I_AND_U) for w in words(b)] for b in blocks(text)]
+        if key not in own_source:
+            return True
+        old, new = was.get((key, source)), read(own_source[key])
+        return old is not None and (read(old) == new or read(house.apply_spelling(
+            old, house.work_rows(house.default_map(), [own_source[key]])[0])[0]) == new)
 
     def notes_only(key: str, content: str) -> bool:
         """Both texts are the live ones outside their inline notes, block by block, and the
@@ -268,9 +279,8 @@ def pairs_by_section(manifest: dict, source: str, target: str,
         # only bracketed Latin left it (exscriptor.gloss.trim).
         if (key, target) in was and content == gloss.trim(was[key, target]):
             continue
-        # So does a pair this batch only links (a citation given its target, in both texts or
-        # one): it is the published pair, word for word.
-        if linked_only(key, target, content) and (key not in own_source or linked_only(key, source, own_source[key])):
+        # So does a pair whose words the batch leaves alone in both texts.
+        if wordless(key, content) and respelled(key):
             continue
         # So does a pair whose notes alone the batch changes, and alike in both texts.
         if notes_only(key, content):
@@ -288,6 +298,9 @@ def _moved(old: str, new: str) -> bool:
     three words (a spelling fix or a split word changes a count by one or two)."""
     a, b = ([len(words(x)) for x in blocks(t)] for t in (old, new))
     return len(a) != len(b) or any(abs(x - y) > 3 for x, y in zip(a, b))
+
+
+I_AND_U = str.maketrans("jv", "iu")
 
 
 def words(text: str) -> list[str]:
