@@ -83,3 +83,9 @@ def test_the_witnesss_footnotes_and_e_for_c_are_not_flags():
     assert rep["flags"] == [] and len(rep["witness_footnotes_skipped"]) == 3, rep
     dropped = [*body[:3], "we must see how we may boil 2 vessel and then we", *body[3:]]
     assert sw.report(ours, " ".join(dropped))["flags"]  # a dropped sentence with a numeral still is
+
+
+def test_a_link_is_read_by_its_display():
+    # porphyry-isagoge and boethius-in-isagogen: every link was flagged, its target read as the print's word
+    assert [w for _, w in sw.tokens("in [[Praedicamentis|aristotle-categories]], ut [[Matth. 5|matthew:5]].")] == [
+        "in", "Praedicamentis,", "ut", "Matth.", "5."]

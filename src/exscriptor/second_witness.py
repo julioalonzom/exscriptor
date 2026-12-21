@@ -38,7 +38,8 @@ from exscriptor import alignment
 DECLARED = ("digital_text", "supplied_file", "supplied_sha256", "cts_urn")
 HOSTS = re.compile(r"github(usercontent)?\.com|gutenberg\.org|wikisource\.org|ebible\.org|filosofia\.org")
 
-_STRIP = re.compile(r"\{\{[^{}\n]{1,32}\}\}|\^\[(?:[^\[\]]|\[[^\]]*\])*\]|<!--.*?-->|\[\[(?:[^\]|]*\|)?|\]\]", re.S)
+_STRIP = re.compile(r"\{\{[^{}\n]{1,32}\}\}|\^\[(?:[^\[\]]|\[[^\]]*\])*\]|<!--.*?-->", re.S)
+_LINK = re.compile(r"\[\[([^\]|]*)(?:\|[^\]]*)?\]\]")  # [[display|target]]: the display is the print's word
 _QUOTE = re.compile(r"^[(\[—]*['‘\"“«]")
 _BRACKET = re.compile(r"^[^\w\[]*\[|\][^\w\]]*$")
 ANCHOR = 4
@@ -57,7 +58,7 @@ def fold(word: str) -> str:
 
 def tokens(text: str) -> list[tuple[str, str]]:
     """[(folded, as written)] of the words; punctuation stays with its word, line-end hyphens are joined."""
-    text = re.sub(r"(?<=\w)[-¬]\s*\n\s*(?=[^\W\d_A-Z])", "", _STRIP.sub(" ", text))
+    text = re.sub(r"(?<=\w)[-¬]\s*\n\s*(?=[^\W\d_A-Z])", "", _STRIP.sub(" ", _LINK.sub(r"\1", text)))
     text = re.sub(r"(?<=\w)[-‐—–]+(?=\w)", lambda m: m.group() + " ", text)
     return [(f, raw) for raw in text.split() if (f := fold(raw))]
 
