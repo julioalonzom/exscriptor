@@ -102,27 +102,28 @@ def _is_crasis(surface: str) -> bool:
 
 
 def _is_rho_breathing(surface: str) -> bool:
-    """True if every breathing past the opening cluster sits on a rho.
+    """True if every breathing past the opening cluster sits on one of a pair of rhos.
 
     Medial ῤῥ is orthodox (ἐῤῥήθη, πυῤῥῷ); a breathing on a vowel is the
-    corruption signature, one on rho never is.
+    corruption signature, and so is one on a lone rho (« ἄῤ » for « ἄρʼ »: the
+    apostrophe keyed as a breathing).
     """
     vowel_seen = 0
-    base = ""
-    hits = 0
+    letters: list[list] = []  # [base letter, breathing past the opening cluster]
     for ch in unicodedata.normalize("NFD", surface):
         if unicodedata.combining(ch):
-            if ch in BREATHINGS and vowel_seen > 2:
-                if base not in ("ρ", "Ρ"):
-                    return False
-                hits += 1
+            if ch in BREATHINGS and vowel_seen > 2 and letters:
+                letters[-1][1] = True
         else:
-            base = ch
+            letters.append([ch.lower(), False])
             if ch.lower() in VOWELS:
                 vowel_seen += 1
             elif ch.isalpha() and vowel_seen:
                 vowel_seen += 99
-    return hits > 0
+    hits = [i for i, (_, breathed) in enumerate(letters) if breathed]
+    return bool(hits) and all(
+        letters[i][0] == "ρ" and "ρ" in [c for c, _ in letters[max(i - 1, 0):i] + letters[i + 1:i + 2]]
+        for i in hits)
 
 
 def misplaced(surface: str) -> bool:
@@ -133,6 +134,60 @@ def misplaced(surface: str) -> bool:
 def screen_text(text: str) -> Counter:
     """{word: count} of the words in ``text`` with a misplaced breathing."""
     return Counter(w for w in _SPLIT.split(_MILESTONE.sub("", text)) if w and misplaced(w))
+
+
+_GREEK = "\u0386\u0388-\u03ff\u1f00-\u1fff"  # letters, not the Greek stops
+_WORD = re.compile(f"[{_GREEK}\u0300-\u036f]+")
+# A « ? » (an underdot lost in conversion), a digit or a Latin letter inside a Greek word.
+_FOREIGN = re.compile(f"[{_GREEK}](?:\\?(?=[{_GREEK}?])|[0-9A-Za-z])|[0-9A-Za-z](?=[{_GREEK}])")
+# Elided forms: no words at all without the apostrophe.
+_ELIDABLE = {"δ", "τ", "κατ", "ἐπ", "ὑπ", "ἀπ", "παρ", "μετ", "ἀλλ", "οὐδ", "μηδ", "ἀντ", "ἐφ", "ὑφ",
+             "καθ", "μεθ", "ἀφ", "ὥστ", "οὔτ", "μήτ", "δι"}
+# Forms that rightly follow a longer word ending in them (« αὐτοῖς τοῖς »).
+_ARTICLES = {"τοις", "ταις", "τους", "τας", "των", "της", "τοιν", "ταιν"}
+
+
+def _plain(word: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", word.lower()) if not unicodedata.combining(c))
+
+
+def damage(text: str, counts: Counter) -> list[tuple[str, str]]:
+    """[(what, excerpt)]: the other marks of a damaged digital Greek text. ``counts``: how often each word
+    (``words``) stands in all the Greek being screened."""
+    text = _MILESTONE.sub("", text)
+    out = []
+    found = list(_WORD.finditer(text))
+
+    def note(what: str, start: int, end: int) -> None:
+        out.append((what, " ".join(text[max(0, start - 15):end + 15].split())))
+
+    for m in _FOREIGN.finditer(text):
+        note("a « ? », digit or Latin letter inside a Greek word", m.start(), m.end())
+    for before, word, after in zip([None, *found], found, [*found[1:], None]):
+        w = word.group()
+        if (w in _ELIDABLE and after and not text[word.end():after.start()].strip()
+                and not text[word.end():after.start()].startswith(("ʼ", "᾽", "᾿", "’", "'"))
+                and (len(w) > 1 or _plain(after.group())[0] in "αεηιουω")):  # « δ » alone is also a numeral
+            note("an elided word without its apostrophe", word.start(), after.end())
+        if before and not text[before.end():word.start()].strip():
+            whole, tail = _plain(before.group()), _plain(w)
+            if (len(tail) >= 4 and len(whole) >= len(tail) + 2 and whole.endswith(tail)
+                    and tail not in _ARTICLES and counts[w] == 1):
+                note("a word's end printed twice (a line-end fragment)", before.start(), word.end())
+    depth = 0
+    for i, ch in enumerate(text):
+        if ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth -= 1
+            if depth < 0:
+                note("« ] » with no « [ » (an apparatus lemma)", i, i + 1)
+                depth = 0
+    return out
+
+
+def words(text: str) -> list[str]:
+    return _WORD.findall(_MILESTONE.sub("", text))
 
 
 def main(argv: list[str] | None = None) -> int:

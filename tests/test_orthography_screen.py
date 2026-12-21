@@ -122,3 +122,9 @@ def test_uppercase_ae_oe_digraphs_before_lowercase_fail_but_all_caps_and_allow_p
     res = failing(screen_text("AEternitatem et OEcumenii dicunt AETERNITAS et Aeternitatem."))
     assert res == {"caps-digraph": {"AEternitatem": 1, "OEcumenii": 1}}
     assert failing(screen_text("AEternitatem", allow={"AEternitatem"})) == {}
+
+
+def test_a_dropped_editors_note_leaves_no_space_before_the_stop():
+    from exscriptor.orthography_screen import drop_editorial_notes
+    assert drop_editorial_notes("d. iv ^[Editor's note: the print reads « iu ».], contra") == "d. iv, contra"
+    assert drop_editorial_notes("d. iv ^[Editor's note: x] contra") == "d. iv  contra"

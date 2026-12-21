@@ -52,9 +52,10 @@ The mechanics live in `exscriptor.alignment` (`--help`: `screen`, `show`,
    Footnote numbers must correspond 1:1 in order, not just in count: a new
    numbered note in the source shifts every later number, and the
    translation is renumbered to match before staging.
-3. **Record a disposition** for each flagged pair: `aligned`, or `outlier-ok`
+3. **Record a disposition** for each flagged pair: `aligned`, `outlier-ok`
    for a legitimate ratio extreme (a heading, a long Greek quotation) with
-   the reason.
+   the reason, or `mismatch` for a pair that is wrong (`check` names it and
+   fails until the text is fixed).
 
    The note names what you compared in THAT pair: its numeral, argument,
    example or citation, the first and the last idea. Each disposition is
@@ -67,8 +68,10 @@ The mechanics live in `exscriptor.alignment` (`--help`: `screen`, `show`,
      moves a source paragraph break, with both wordings verbatim. A
      target-only rubric stays its own aligned block, with an editorial
      source-language equivalent where needed.
-   - **After a house pass** (the spelling map, stop spacing, `house
-     quotes`) every key moves though no reading changed:
+   - **After an edit that changes no word** (the spelling map, punctuation,
+     capitals, spacing, quote marks, links) just re-run `screen`: the readings
+     carry. A report screened by an older exscriptor holds no words to carry
+     by: run `screen` once BEFORE the pass, or use
      `python3 -m exscriptor.alignment rekey OLD.json NEW.json --report <old report> --out carried.json`
      (`--help`).
 

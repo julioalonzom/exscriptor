@@ -133,6 +133,9 @@ def drop_editorial_notes(text: str) -> str:
         out.append(text[i:j])
         if not EDITORIAL_NOTE_RE.match(body.strip()):
             out.append(text[j:k + 1])
+        elif text[k + 1:k + 2] in tuple(".,;:!?"):
+            # « d. iv ^[Editor's note: …], contra »: the space was the anchor's, not one before the comma
+            out[-1] = out[-1].rstrip(" \t")
         i = k + 1
 
 
