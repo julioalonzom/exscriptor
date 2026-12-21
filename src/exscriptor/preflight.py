@@ -447,6 +447,14 @@ STALE_PROSE = (
     (r"\b(?:has|had) no works\b|\bno works (?:by|of) (?:his|hers|them)\b", "an inventory of the platform's holdings, which changes"),
     (r"\bthe only (?:edition|translation|work|text)\b", "a claim a later upload falsifies"),
     (r"\b(?:currently|so far|at present|at the time of writing)\b", "a present-tense claim that dates"),
+    # what this edition has not got: the Leonine Physics said « the Greek is held for a later
+    # transcription and is not published here » on two live works, and the Greek came that week
+    (r"\bfor (?:a )?later (?:transcription|translation|pass|batch|session)\b", "a promise about a later pass"),
+    (r"\bnot (?:yet )?(?:transcribed|published|translated) (?:here|as a text|in full)\b",
+     "a claim about what the edition lacks, which dates"),
+    (r"\b(?:presented|published|offered) (?:here )?in (?:its|the) \w+ form only\b",
+     "a claim about what the edition lacks, which dates"),
+    (r"\bno (?:Greek|Latin|English) (?:text )?(?:yet|so far)\b", "an inventory of what the edition lacks"),
 )
 
 
