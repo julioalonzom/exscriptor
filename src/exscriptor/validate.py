@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -113,9 +114,23 @@ def validate_manifest(
             "Accept": "application/json",
         },
     )
+    started = time.monotonic()
+
+    def unfinished(why) -> str:  # a big batch's dry run outlives the gateway: not a defect of the batch
+        return (f"the platform's dry run did not finish ({why} after {time.monotonic() - started:.0f} s): "
+                "not a defect of the batch; run again")
+
     try:
-        with https.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8")
+        for attempt in range(3):  # a dropped connection, not a slow answer; the dry run writes nothing
+            try:
+                with https.urlopen(req, timeout=timeout) as resp:
+                    raw = resp.read().decode("utf-8")
+                break
+            except OSError as e:
+                if isinstance(e, urllib.error.HTTPError) or attempt == 2 \
+                        or not isinstance(getattr(e, "reason", e), ConnectionError):
+                    raise
+                time.sleep(2 ** attempt)
     except urllib.error.HTTPError as e:
         raw_err = e.read().decode("utf-8", "replace")
         if e.code == 422:
@@ -144,7 +159,8 @@ def validate_manifest(
             }
         return {
             "status": "offline",
-            "reason": f"server validation unavailable (HTTP {e.code}): {raw_err[:200]}",
+            "reason": (unfinished(f"HTTP {e.code}") if e.code in (502, 504, 524)
+                       else f"server validation unavailable (HTTP {e.code}): {raw_err[:200]}"),
             "errors": [],
             "warnings": [],
             "screen_findings": [],
@@ -152,7 +168,8 @@ def validate_manifest(
     except OSError as e:
         return {
             "status": "offline",
-            "reason": f"server unreachable ({e})",
+            "reason": (unfinished("timed out") if isinstance(getattr(e, "reason", e), TimeoutError)
+                       else f"server unreachable ({e})"),
             "errors": [],
             "warnings": [],
             "screen_findings": [],
@@ -189,6 +206,7 @@ def validate_manifest(
         "warnings": warnings,
         "screen_findings": screen_findings,
         "validation_report": data.get("validation_report"),
+        "seconds": round(time.monotonic() - started, 1),
     }
 
 
@@ -240,6 +258,7 @@ def gate_server_validate(
         "errors": len(res["errors"]),
         "warnings": len(res["warnings"]),
         "screen_findings": len(res["screen_findings"]),
+        "seconds": res["seconds"],
     }
     return findings, info
 
