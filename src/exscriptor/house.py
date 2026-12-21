@@ -276,9 +276,14 @@ def respell(word: str, rows: list[Row]) -> tuple[str, Row] | None:
 # (« Qu. xxv, art. 1 » -> « Qu. XXV, art. 1 »; batch 1017). Only a numeral right after a
 # citation abbreviation: « lect. viii, ix » leaves « ix », since « c » alone may be « cap. ».
 # ponytail: abbreviation list, not a citation parser; extend it as a print shows a new one.
-CITATION_ROMAN = re.compile(
-    r"\b((?:[Qq]u?|[Qq]uaest|[Aa]rt|[Dd]ist|[Dd]isp|[Ll]ib|[Cc]ap|[Ll]ect|[Ss]ect|[Tt]ract|[Nn]um)\.\s+)"
-    r"((?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})(?<=[ivxlc]))\b")
+_ROMAN = r"(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})(?<=[ivxlc])"
+_CITING = r"\b(?:[Qq]u?|[Qq]uaest|[Aa]rt|[Dd]ist|[Dd]isp|[Ll]ib|[Cc]ap|[Ll]ect|[Ss]ect|[Tt]ract|[Nn]um)\.\s+"
+CITATION_ROMAN = re.compile(rf"({_CITING})({_ROMAN})\b")
+_CITED = re.compile(rf"{_CITING}[IVXLC]+\b")
+# The numerals that run on from it (« Cap. IV, xiii. », « num. XIX et xxiii. », « Cap. XXXII, al. xv. »).
+# Not « l. 3 » (a line, a book) or « v. 55 » (a verse), nor a word (« cap. VI, vi verborum »).
+_RUN_ON = re.compile(rf"(\s*[,;]?\s*(?:et|and|y|al\.)\s+|\s*[,–-]\s*)(?![lc]\b)({_ROMAN})\b"
+                     r"(?!\.\s*[\dIVXLC])(?=\s*[,.;:)\]–-]|\s+(?:et|and|y)\b)")
 
 
 def citation_capitals(text: str) -> tuple[str, list[tuple[str, str]]]:
@@ -287,6 +292,17 @@ def citation_capitals(text: str) -> tuple[str, list[tuple[str, str]]]:
     for protected, part in _segments(text):
         if not protected:
             part = CITATION_ROMAN.sub(lambda m: changed.append((m[2], m[2].upper())) or m[1] + m[2].upper(), part)
+            done, pos = [], 0
+            for head in _CITED.finditer(part):
+                if head.start() < pos:
+                    continue
+                done.append(part[pos:head.end()])
+                pos = head.end()
+                while m := _RUN_ON.match(part, pos):
+                    changed.append((m[2], m[2].upper()))
+                    done.append(m[1] + m[2].upper())
+                    pos = m.end()
+            part = "".join(done) + part[pos:]
         out.append(part)
     return "".join(out), changed
 

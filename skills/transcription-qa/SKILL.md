@@ -323,6 +323,11 @@ python3 -m exscriptor.spotcheck sample <work> --count 12
 python3 -m exscriptor.spotcheck grade <work>
 ```
 
+After a repair, run `sample` again: it keeps every reading whose passage still
+stands, and lists new tasks only for changed passages (each read again, plus a
+fresh one) and added pages. Read the tasks that have no reading and add those
+lines to `readings.jsonl`. Deleting the sample to draw a new one is not a fix.
+
 ## Closing
 
 QA is finished when all three hold:
