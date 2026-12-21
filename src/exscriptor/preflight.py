@@ -2632,6 +2632,28 @@ def gate_ledger(manifest, paths: list[Path], pages: dict[str, str] | None = None
     return [p for p in out if "unit not found" not in p]
 
 
+def _around(text: str, final: str):
+    """Around each place ``final`` stands as a word: from just before it (a final that is the
+    note itself) to 300 characters past it, or to the end of the footnote that holds it."""
+    pat = re.escape(final)
+    pat = (r"(?<!\w)" if re.match(r"\w", final) else "") + pat + (r"(?!\w)" if re.search(r"\w$", final) else "")
+    notes = []  # (start, end) of each ^[...], whatever brackets it holds
+    for m in re.finditer(r"\^\[", text):
+        depth, j = 1, m.end()
+        while j < len(text) and depth:
+            depth += {"[": 1, "]": -1}.get(text[j], 0)
+            j += 1
+        notes.append((m.start(), j))
+    # a final that stands only inside a longer word (an enclitic, a word part) is still looked for
+    found = list(re.finditer(pat, text))
+    quoting = [(i, j) for i, j in notes if re.match(r"\^\[(?:⟦R-NOTE⟧\s*)?(?:\d+\.\s*)?Editor['’]s note", text[i:])]
+    if all(any(i < m.start() < j for i, j in quoting) for m in found):  # or no place at all
+        found += re.finditer(re.escape(final), text)
+    for m in found:
+        end = max([m.end() + 300] + [j for i, j in notes if i < m.start() < j])
+        yield text[max(0, m.start() - 16):end]
+
+
 def escalations_without_note(rows, pages: dict[str, str], layers) -> list[str]:
     """An unsettled reading (escalate=true) stands in the text with an editor's note saying
     what the print has (AGENTS.md); without it the best guess reads as the print
@@ -2643,8 +2665,7 @@ def escalations_without_note(rows, pages: dict[str, str], layers) -> list[str]:
             continue
         texts = [t for name, t in pages.items() if ledger.unit_matches(r["unit"], Path(name).stem)]
         texts += [t for layer in layers.values() for k, t in layer.items() if ledger.unit_matches(r["unit"], k)]
-        # from just before the final: a row whose final is the note itself
-        hits = [t[max(0, i - 16):i + len(final) + 300] for t in texts for i in [t.find(final)] if i >= 0]
+        hits = [w for t in texts for w in _around(t, final)]
         # inside a footnote the note is in plain brackets at its end (check_markers: no nesting)
         # a rubric's note travels as ^[⟦R-NOTE⟧ Editor's note: ...] (expand.EDITOR_NOTE)
         if hits and not any(re.search(r"\[(?:⟦R-NOTE⟧\s*)?(?:\d+\.\s*)?Editor['’]s note", h) for h in hits):

@@ -102,7 +102,8 @@ publish it as a separate work.
    spelling needing normalization, a passage hard to translate. Each worker
    writes a ledger fragment in the `exscriptor.ledger` schema (`unit`,
    `block`, `quoted`, `issue`, `proposed`, `raised_by`, and `category`:
-   misreading / omission / addition / transposition for the Latin,
+   misreading / omission / addition / transposition for the Latin
+   (printer-error when the print itself is wrong, with the note in `final`),
    normalization for spelling (context-dependent u/v, vowel-V, ligatures,
    `&`), translation for a hard passage). Where the Latin looks wrong,
    translate for sense, without brackets. Done when
