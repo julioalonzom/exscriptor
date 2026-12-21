@@ -1720,6 +1720,20 @@ def reads_as(word: str, form: str) -> bool:
     def expand_que(s):
         return re.sub(r"q[\u0300-\u036f]*[;3ꝫ]", "que", unicodedata.normalize("NFD", s), flags=re.I)
     word, form = expand_que(word), expand_que(form)
+    if _matches(word, form):
+        return True
+    # the print's own spelling, as the edition's spelling map writes it (diffinirem -> definirem)
+    hit = house.respell(word, _map_rows())
+    # the edition writes the digraph oe as ae in some words (mœret -> maeret)
+    return (hit is not None and _matches(hit[0], form)) or _matches(word.replace("œ", "æ").replace("Œ", "Æ"), form)
+
+
+@functools.lru_cache(maxsize=1)
+def _map_rows():
+    return house.read_map(house.default_map())
+
+
+def _matches(word: str, form: str) -> bool:
     pat = ""
     for ch in unicodedata.normalize("NFD", word):
         if unicodedata.combining(ch):
