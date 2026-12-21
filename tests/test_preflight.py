@@ -2199,3 +2199,10 @@ def test_continuity_reads_stephanus_and_sections_alone_outside_a_create():
     edit["works"][0]["sections"][0]["commented_locus"] = "x"
     edit["works"][0]["sections"][1]["texts"][0]["content"] = _bekker(["20a1", "20a9"])
     assert pf.gate_continuity(edit) == []
+
+
+def test_reads_as_accepts_the_print_spelling_the_map_normalizes():
+    from exscriptor import preflight as pf
+    assert pf.reads_as("diffinirem", "definirem")
+    assert not pf.reads_as("diffinirem", "definiret")
+    assert pf.reads_as("mœret", "maeret")
