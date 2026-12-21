@@ -381,10 +381,11 @@ def english_quotes(text: str) -> str:
     which only a reader can place: refused, with its lines, never guessed.
     """
     out, opened, skip_space, line, line_start = [], [], False, 1, True
-    stray = []
+    stray, within = [], 0  # within: inside a “ ” the text already has, until its ” or its paragraph's end
     for ch in text:
         if ch == "\n":
             line += 1
+            within = 0 if line_start else within
             line_start = True
             out.append(ch)
             continue
@@ -393,9 +394,9 @@ def english_quotes(text: str) -> str:
         skip_space = False
         if ch in "«‹":
             if line_start and opened:
-                out.append("“" if (len(opened) - 1) % 2 == 0 else "‘")
+                out.append("“" if (len(opened) - 1 + within) % 2 == 0 else "‘")
             else:
-                out.append("“" if len(opened) % 2 == 0 else "‘")
+                out.append("“" if (len(opened) + within) % 2 == 0 else "‘")
                 opened.append(line)
             skip_space = True
         elif ch in "»›":
@@ -405,9 +406,12 @@ def english_quotes(text: str) -> str:
                 opened.pop()
             while out and out[-1] in " \u00a0\u202f":
                 out.pop()
-            out.append("”" if len(opened) % 2 == 0 else "’")
+            out.append("”" if (len(opened) + within) % 2 == 0 else "’")
         elif ch in "“”" and len(opened) % 2:  # « … “x” … »: already an inner quote
             out.append("‘" if ch == "“" else "’")
+        elif ch in "“”":  # “ … « x » … ”: the guillemets are the inner quote
+            within = int(ch == "“")
+            out.append(ch)
         else:
             out.append(ch)
         if ch not in " \t>":
