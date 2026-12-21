@@ -2939,14 +2939,16 @@ RATCHET = ("residue", "orthography", "breathing", "spelling", "quotes", "seams",
 
 
 def live_before(manifest: dict, api: str | None = None) -> dict[tuple[int, str], str]:
-    """{(section_id, language): content} of each live text a put_text replaces, while it is still current."""
+    """{(section_id, language): content} of each live text a put_text replaces or a delete_section
+    removes, while it is still current."""
     import urllib.parse
     from exscriptor import snapshot
     api = api or snapshot.credential("SCHOLA_API_URL", required=False) or snapshot.API
     out = {}
     for w in manifest.get("works") or []:
         ops = [o for o in w.get("operations") or [] if o.get("op") == "put_text" and o.get("expected_text_id")]
-        ids, current = sorted({o["section_id"] for o in ops}), {}
+        gone = [o for o in w.get("operations") or [] if o.get("op") == "delete_section"]
+        ids, current = sorted({o["section_id"] for o in ops + gone}), {}
         for i in range(0, len(ids), snapshot.PER_REQUEST):
             q = urllib.parse.urlencode([("section_ids", x) for x in ids[i:i + snapshot.PER_REQUEST]])
             path = f"/api/works/{urllib.parse.quote(str(w.get('slug')))}/sections/texts?{q}"
@@ -2955,6 +2957,10 @@ def live_before(manifest: dict, api: str | None = None) -> dict[tuple[int, str],
             t = (current.get(o["section_id"]) or {}).get(o["language"]) or {}
             if t.get("id") == o["expected_text_id"]:
                 out[(o["section_id"], o["language"])] = alignment.MILESTONE.sub("", t["content"])
+        for o in gone:
+            for lang, t in (current.get(o["section_id"]) or {}).items():
+                if t.get("id") in (o.get("expected_text_ids") or []):
+                    out[(o["section_id"], lang)] = alignment.MILESTONE.sub("", t["content"])
     return out
 
 
@@ -2994,6 +3000,59 @@ def before_manifest(manifest: dict, before: dict[tuple[int, str], str]) -> dict:
         if o.get("op") == "put_text" and (o.get("section_id"), o.get("language")) in before]}
         for w in manifest.get("works") or []]
     return m
+
+
+def _new_sections(node):
+    """Each section an add_sections operation creates, at any depth."""
+    if isinstance(node, dict):
+        if "texts" in node:
+            yield node
+        for v in node.values():
+            yield from _new_sections(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _new_sections(v)
+
+
+def moved_manifest(manifest: dict, before: dict[tuple[int, str], str]) -> dict:
+    """The paragraphs the batch moves, word for word, from one live text into another section,
+    under the key they arrive at: what a text screen finds in them the library already had.
+    A paragraph counts once, and only when it left its old place (a copy excuses nothing)."""
+    new = {(o.get("section_id"), o.get("language")): o.get("content") or ""
+           for w in manifest.get("works") or [] for o in w.get("operations") or [] if o.get("op") == "put_text"}
+    gone = {o.get("section_id") for w in manifest.get("works") or []
+            for o in w.get("operations") or [] if o.get("op") == "delete_section"}
+    pool: dict[str, Counter] = defaultdict(Counter)
+    for (sid, lang), old in before.items():
+        if (sid, lang) in new or sid in gone:
+            pool[lang] += Counter(alignment.blocks(old)) - Counter(alignment.blocks(new.get((sid, lang), "")))
+
+    def arrived(content: str, lang: str, old: str = "") -> str:
+        came = Counter(alignment.blocks(content)) - Counter(alignment.blocks(old))
+        out = []
+        for b in alignment.blocks(content):
+            if came[b] > 0 and pool[lang][b] > 0:
+                came[b] -= 1
+                pool[lang][b] -= 1
+                out.append(b)
+        return "\n\n".join(out)
+
+    works = []
+    for w in manifest.get("works") or []:
+        ops, sections = [], []
+        for o in w.get("operations") or []:
+            if o.get("op") == "put_text":
+                key = (o.get("section_id"), o.get("language"))
+                if text := arrived(o.get("content") or "", o.get("language"), before.get(key, "")):
+                    ops.append(o | {"content": text})
+            elif o.get("op") == "add_sections":
+                for sec in _new_sections(o.get("sections")):
+                    texts = [t | {"content": text} for t in sec.get("texts") or []
+                             if (text := arrived(t.get("content") or "", t.get("language")))]
+                    if texts:
+                        sections.append({"section_key": sec.get("section_key") or sec.get("slug"), "texts": texts})
+        works.append({"slug": w.get("slug"), "operations": ops, "sections": sections})
+    return {"works": works}
 
 
 def _ratchet_key(gate: str, finding: str) -> tuple[str, int]:
@@ -3227,7 +3286,8 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
     }
     fac_store.save()
     before, prior, ratchet_info = {}, {}, {}
-    if not offline and any(o.get("op") == "put_text" for w in works_list or [] for o in w.get("operations") or []):
+    if not offline and any(o.get("op") in ("put_text", "delete_section")
+                           for w in works_list or [] for o in w.get("operations") or []):
         try:
             before = live_before(manifest)
         except SystemExit as e:  # the platform unreadable: the whole section answers
@@ -3244,6 +3304,18 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
                  "duplicates": gate_duplicates(bm), "gloss": gate_gloss(bm, source_language),
                  "translation": gate_translation(bm, source_language),
                  **({"unknown": gate_unknown(bm, vocab, judged, own_verdicts, backed=backed)} if judged else {})}
+        # a moved paragraph answers to the gates that read it alone; seams, parity and duplicates
+        # depend on its neighbours, so a move earns nothing there
+        mm = moved_manifest(manifest, before)
+        links_moved = gate_links(mm, src_docs)
+        for gate, found in (("residue", gate_residue(mm)), ("text-screen", gate_text_screen(mm)),
+                            ("orthography", gate_orthography(mm, allow)), ("breathing", gate_breathing(mm)),
+                            ("spelling", gate_spelling(mm, spelling, allow)), ("quotes", gate_quotes(mm)),
+                            ("scripture", links_moved[0]), ("library", links_moved[1]),
+                            ("link-targets", gate_link_targets(mm)),
+                            *([("unknown", gate_unknown(mm, vocab, judged, own_verdicts, backed=backed))]
+                              if judged else [])):
+            prior[gate] = prior[gate] + found
         try:
             prior["facsimile-coverage"] = refreshed_coverage(manifest, blank)
         except SystemExit as e:
