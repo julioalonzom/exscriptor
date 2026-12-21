@@ -233,6 +233,17 @@ def join_cmd(
     join(manifests, out, stem, title, summary, max_works, max_mb)
 
 
+def _staged(work: Path) -> dict[str, tuple[int, str]]:
+    """manifest -> (batch id, sha256) of its latest row in <work>/staged.jsonl."""
+    out = {}
+    if (work / "staged.jsonl").exists():
+        for line in (work / "staged.jsonl").read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                r = json.loads(line)
+                out[r["manifest"]] = (r["batch_id"], r.get("sha256"))
+    return out
+
+
 @app.command("stage")
 def stage_cmd(
     work: Annotated[Path, typer.Argument(help="The work dir join wrote to")],
@@ -249,15 +260,14 @@ def stage_cmd(
             continue
         path = work / "manifests" / row["manifest"]
         print(f"== {row['manifest']}", flush=True)
+        done = _staged(work).get(row["manifest"])
+        if done and done[1] == hashlib.sha256(path.read_bytes()).hexdigest():
+            print(f"   already staged as batch {done[0]}, unchanged: skipped", flush=True)  # a rerun after a later wave stopped
+            continue
         pre = subprocess.run([sys.executable, "-m", "exscriptor.preflight", str(path), *shlex.split(preflight_args)])
         if pre.returncode:
             sys.exit(f"STOP: {row['manifest']} did not pass preflight")
-        staged = {}
-        if (work / "staged.jsonl").exists():
-            for line in (work / "staged.jsonl").read_text(encoding="utf-8").splitlines():
-                if line.strip():
-                    r = json.loads(line)
-                    staged[r["manifest"]] = r["batch_id"]
+        staged = {m: b for m, (b, _) in _staged(work).items()}
         missing = [r["manifest"] for r in rows[:n] if set(row["works"]) & set(r["works"]) and r["manifest"] not in staged]
         if missing:
             sys.exit(f"STOP: {row['manifest']} must follow {', '.join(missing)}, not staged")
