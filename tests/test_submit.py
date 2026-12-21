@@ -1,6 +1,7 @@
 """Staging refuses before sending what preflight, the licence or the library would refuse."""
 import hashlib
 import json
+import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -366,3 +367,34 @@ def test_an_unreadable_listing_warns_and_the_batch_still_goes(server, tmp_path, 
     r = run(staged_manifest(tmp_path))
     assert r.exit_code == 0, r.output
     assert "could not check for a pending batch" in r.output
+
+
+def test_a_report_stands_when_only_a_module_preflight_does_not_import_changed(tmp_path):
+    """2026-12-18: two merges that changed no gate refused a 40-minute preflight twice."""
+    pkg = tmp_path / "src" / "exscriptor"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("")
+    (pkg / "preflight.py").write_text("def run():\n    from exscriptor import seams\n")
+    (pkg / "seams.py").write_text("from exscriptor.house import rows\n")
+    (pkg / "house.py").write_text("rows = []\n")
+    (pkg / "collate.py").write_text("x = 1\n")
+    (pkg / "spelling-map.tsv").write_text("a\tb\n")
+
+    def git(*args):
+        return subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t.t",
+                               *args], capture_output=True, text=True, check=True).stdout.strip()
+
+    def commit(name, text):
+        (pkg / name).write_text(text)
+        git("add", "-A")
+        git("commit", "-qm", name)
+        return git("rev-parse", "HEAD")
+
+    git("init", "-q")
+    ran = commit("house.py", "rows = [1]\n")
+    assert preflight.other_code(ran, commit("collate.py", "x = 2\n"), tmp_path) is None
+    now = commit("house.py", "rows = [2]\n")  # imported through seams, from inside a function
+    assert "src/exscriptor/house.py changed" in preflight.other_code(ran, now, tmp_path)
+    assert "spelling-map.tsv changed" in preflight.other_code(now, commit("spelling-map.tsv", "a\tc\n"), tmp_path)
+    assert "run preflight again" in preflight.other_code(now + "+dirty", now, tmp_path)
+    assert "run preflight again" in preflight.other_code("0" * 40, now, tmp_path)
