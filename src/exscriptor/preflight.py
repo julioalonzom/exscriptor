@@ -1731,6 +1731,27 @@ def reads_as(word: str, form: str) -> bool:
     return (hit is not None and _matches(hit[0], form)) or _matches(word.replace("œ", "æ").replace("Œ", "Æ"), form)
 
 
+def not_found(word: str) -> bool:
+    """A reader's « NOTFOUND »: the crop missed the site, which is no reading of it."""
+    return re.sub(r"[^a-z]", "", word.lower()) == "notfound"
+
+
+def line_gives(line: str, word: str) -> bool:
+    """Does the printed line a reader copied hold the word they gave? A word the line breaks
+    (« sese praesen- », or « de- cente » within it) and a reading of two words count too; a
+    line without the word is another spot on the page, and its read settles nothing."""
+    toks = re.sub(r"(?<=\w)-\s+(?=\w)", "", line).split()
+    n = max(len(word.split()), 1)
+    if any(reads_as(" ".join(toks[i:i + n]), word) for i in range(len(toks))):
+        return True
+    w = _plain(word)
+    if not toks:
+        return False
+    head, tail = toks[-1], _plain(toks[0])      # cut off at the line's end, or carried over to its start
+    return (head.endswith("-") and len(_plain(head)) >= 3 and w.startswith(_plain(head))) \
+        or (len(tail) >= 4 and w.endswith(tail))
+
+
 @functools.lru_cache(maxsize=1)
 def _map_rows():
     return house.read_map(house.default_map())
@@ -1753,13 +1774,12 @@ def site_readings(paths) -> dict[str, list[tuple[str, str]]]:
     for path in [paths] if isinstance(paths, Path) else paths:
         for r in _reading_rows(path):
             line = r.get("printed_line") or ""
-            tokens = re.findall(r"[^\s]+", line)
             # ``model`` is the API's own answer field: a readings.jsonl typed into tmp/ is no reader
             # (Correctorium, 2026-12-11); any other reader records through `shared record-reads`.
             # ponytail: a typed file can imitate the field; the hash-bound durable record is the route that cannot be typed blind
             if (r.get("found") and r.get("edition") and r.get("word") and r.get("model")
                     and str(r.get("confidence") or "").lower() != "low"
-                    and any(reads_as(token, r["word"]) for token in tokens)):
+                    and not not_found(r["word"]) and line_gives(line, r["word"])):
                 out.setdefault(_plain(r["edition"]), []).append((r.get("reader") or str(path), r["word"]))
     return out
 
@@ -1775,8 +1795,8 @@ def durable_blind_readings(work_dir: Path) -> dict[str, list[tuple[str, str]]]:
     for row in _reading_rows(path):
         if not all(row.get(k) for k in ("id", "unit", "edition", "word", "reader", "crop")) or row.get("found") is not True:
             continue
-        if (str(row.get("confidence") or "").lower() == "low" or not
-                any(reads_as(token, row["word"]) for token in re.findall(r"[^\s]+", row.get("printed_line") or ""))):
+        if (str(row.get("confidence") or "").lower() == "low" or not_found(row["word"])
+                or not line_gives(row.get("printed_line") or "", row["word"])):
             continue
         if not all(re.fullmatch(r"[0-9a-f]{64}", str(row.get(k, ""))) for k in
                    ("crop_sha256", "page_sha256", "prompt_sha256")):
