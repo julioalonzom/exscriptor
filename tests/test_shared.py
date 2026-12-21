@@ -257,3 +257,12 @@ def test_witness_sites_set_aside_what_the_second_reader_doubted(tmp_path):
     assert [(r["b"], r["unsure"]) for r in rows] == [("bota", False), ("dolta", True), ("zota", False)]
     assert rows[1]["own_logprob"] == -2.0 and rows[2]["reader_logprob"] == -6.0
     assert "unsure" not in shared.witness_sites([d / "pg-001.md"], w)[0]
+
+
+def test_blind_packets_name_neither_form_and_record_reads_takes_their_prompt(tmp_path):
+    sites = tmp_path / "sites.jsonl"
+    sites.write_text('{"id": "m1", "unit": "pg-001", "a": "mediar", "b": "mediat", "context": "non […] conceptus", "crop": "/c.png"}\n'
+                     '{"id": "m2", "unit": "pg-001", "a": "x", "b": "y", "context": "[…]", "crop": null}\n')
+    S.packets(sites, out_dir=tmp_path / "p", size=25, blind=True)
+    assert (tmp_path / "p" / "01.tsv").read_text() == "m1\tnon […] conceptus\t/c.png\t\n"
+    assert "NOTFOUND" in (tmp_path / "p" / "prompt.txt").read_text()

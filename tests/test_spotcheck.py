@@ -354,3 +354,14 @@ def test_a_repaired_pair_is_reviewed_again_with_a_fresh_one_and_the_rest_keep_th
     assert second[1]["block_index"] == broken["block_index"]
     assert second[2]["block_index"] not in {t["block_index"] for t in first}
     assert not any("stale" in e for e in sc.verify_translation(wd, manifest=m)["integrity_errors"])
+
+
+def test_crops_cut_the_column_a_task_names_and_every_column_for_a_named_one(tmp_path):
+    from PIL import Image
+    (tmp_path / "pages").mkdir()
+    (tmp_path / "spotcheck").mkdir()
+    Image.new("RGB", (100, 100), "white").save(tmp_path / "pages" / "pg-1.jpg")
+    (tmp_path / "spotcheck" / "tasks.jsonl").write_text(
+        '{"id": "sc-001", "image": "pages/pg-1.jpg", "band": "bottom"}\n')
+    assert [p.name for p in sc.crops(tmp_path)] == ["sc-001-2U.jpg", "sc-001-2D.jpg"]
+    assert len(sc.crops(tmp_path, ["sc-001"])) == 4

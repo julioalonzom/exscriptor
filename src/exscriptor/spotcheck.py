@@ -1085,6 +1085,44 @@ def sample_cmd(
     )
 
 
+def crops(work_dir: Path, ids: list[str] = (), columns: int = 2, out_dir: Path | None = None) -> list[Path]:
+    """The part of each task's page its ``band`` names, so a reader is not sent the whole leaf: the
+    column (of a two-column print) as an upper and a lower image, overlapping. A task named in ``ids``
+    (its passage was not in the band's column) gets every column. Task metadata only: blind."""
+    from PIL import Image
+    dest = out_dir or work_dir / "spotcheck" / "crops"
+    dest.mkdir(parents=True, exist_ok=True)
+    tasks = _load_tasks(work_dir / "spotcheck" / "tasks.jsonl")
+    out = []
+    for t in tasks:
+        if (ids and t["id"] not in ids) or not t.get("image"):
+            continue
+        im = Image.open(work_dir / t["image"])
+        w, h = im.size
+        own = 0 if columns < 2 or t["band"] in ("top", "upper-middle") else columns - 1
+        for c in range(columns) if ids else [own]:
+            box = (max(int(w * (c / columns - .06)), 0), min(int(w * ((c + 1) / columns + .06)), w))
+            for half, (top, bottom) in (("U", (.04, .55)), ("D", (.45, .98))):
+                path = dest / f"{t['id']}-{c + 1}{half}.jpg"
+                im.crop((box[0], int(h * top), box[1], int(h * bottom))).save(path, quality=88)
+                out.append(path)
+    return out
+
+
+def _load_tasks(path: Path) -> list[dict]:
+    return [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
+
+
+@app.command("crops")
+def crops_cmd(
+    work_dir: Annotated[Path, typer.Argument(help="Work directory containing spotcheck/")],
+    ids: Annotated[list[str] | None, typer.Argument(help="Only these tasks, every column of each")] = None,
+    columns: Annotated[int, typer.Option(help="Text columns of the print")] = 2,
+) -> None:
+    """Cut each spot-check task's part of the page into spotcheck/crops/<id>-<column><U|D>.jpg."""
+    print(f"{len(crops(work_dir, ids or [], columns))} crops in {work_dir / 'spotcheck' / 'crops'}")
+
+
 @app.command("grade")
 def grade_cmd(
     work_dir: Annotated[Path, typer.Argument(help="Work directory containing spotcheck/")],
