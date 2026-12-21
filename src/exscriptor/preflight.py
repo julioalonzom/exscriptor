@@ -33,6 +33,11 @@ Gates:
                (``seams.seam_violations``).
   parity       per section, every language has the same number of blocks,
                footnotes (``^[``) and citation links (``[[``).
+  continuity   a text with reference milestones (Bekker's « {{632b14}} », Stephanus's
+               « {{17a}} ») has no gap in their run: a whole work in a create or
+               append_sections batch, else each section; read in the language with the
+               most milestones; a commentary is exempt. A treatise's first and last
+               page may open or end both columns short.
   scripture    every Scripture citation the Vulgate settles is a link, in every
                language that prints it (``scripture.link_manifest``; the builders
                link as they write, the report names the command for the rest).
@@ -781,6 +786,68 @@ def gate_parity(manifest, sources: list[dict] = (), *, store: cache.Store | None
         store.set("parity", ck, res)
         out.extend(res)
     store.prune("parity", live)
+    return out
+
+
+# Reference milestones in sequence: Bekker's line (« {{632b14}} ») and Stephanus's section
+# (« {{17a}} »). A gap in the run is text lost: First1K numbers one History of Animals
+# chapter « 49b », the English prep read plain numbers only, and IX 632b14-633b8 went
+# missing from a staged batch that passed every other gate (2026-12-21).
+BEKKER_REF = re.compile(r"\{\{(\d{1,4})([ab])(\d{1,2})\}\}")
+STEPHANUS_REF = re.compile(r"\{\{(\d{1,4})([a-e])\}\}")
+
+
+def _bekker_next(a, b, first, last) -> bool:
+    """``first``, ``last``: the run's first and last line. A treatise's first page opens both
+    columns below its title (24a10, 24b10), and one that ends mid-page ends both early (24a9, 24b9)."""
+    (p, c, n), (q, d, m) = a, b
+    if (p, c) == (q, d):
+        return m <= n + 5  # a heading's or a grid's gap of up to four lines
+    turn = (q == p and c == "a" and d == "b") or (q == p + 1 and c == "b" and d == "a")
+    if not turn:
+        return False
+    if q == first[0] and m <= first[2] + 5:
+        return True  # the first page: column b opens where column a did
+    return m <= 5 and (n >= 20 or (q, d) == last[:2])
+
+
+def _stephanus_next(a, b, first, last) -> bool:
+    (p, c), (q, d) = a, b
+    return (q == p and ord(d) == ord(c) + 1) or (q == p + 1 and d == "a")
+
+
+def reference_jumps(text: str) -> list[tuple[str, str]]:
+    """Each place where a text's reference milestones skip, in reference order: (last held, next held)."""
+    out = []
+    for rx, conv, ok, fmt in (
+            (BEKKER_REF, lambda t: (int(t[0]), t[1], int(t[2])), _bekker_next, lambda r: f"{r[0]}{r[1]}{r[2]}"),
+            (STEPHANUS_REF, lambda t: (int(t[0]), t[1]), _stephanus_next, lambda r: f"{r[0]}{r[1]}")):
+        refs = sorted({conv(t) for t in rx.findall(text)})
+        out += [(fmt(a), fmt(b)) for a, b in zip(refs, refs[1:]) if not ok(a, b, refs[0], refs[-1])]
+    return out
+
+
+def gate_continuity(manifest) -> list[str]:
+    """Reference milestones with a gap: a whole work in a create or append_sections batch, else
+    each section. Read in the language that carries the most milestones (the original's), and
+    not in a commentary, which stops where its author stops."""
+    works = manifest.get("works") if isinstance(manifest, dict) else None
+    works = works if isinstance(works, list) else []
+    if any(s.get("commented_locus") for w in works for s in w.get("sections") or []):
+        return []
+    whole = manifest.get("mode") in ("create", "append_sections")
+    multi = len(works) > 1
+    groups: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
+    for key, langs in sections_by_key(manifest).items():
+        g = (key.split("/")[0] if multi else "") if whole else key
+        for lang, content in langs.items():
+            groups[g][lang].append(content)
+    out = []
+    for g, langs in groups.items():
+        text = max(("\n".join(v) for v in langs.values()),
+                   key=lambda t: len(BEKKER_REF.findall(t)) + len(STEPHANUS_REF.findall(t)))
+        out += [f"{g or 'work'}: the reference milestones jump from {a} to {b}: text lost between them, "
+                "line numbers never placed, or a gap the print has (waive that with the reason)" for a, b in reference_jumps(text)]
     return out
 
 
@@ -3072,6 +3139,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         "quotes": gate_quotes(manifest, store=store),
         "seams": gate_seams(manifest, src_docs, store=store),
         "parity": gate_parity(manifest, src_docs, store=store),
+        "continuity": gate_continuity(manifest),
         "scripture": (links := gate_links(manifest, src_docs, store=store))[0],
         "library": links[1],
         "link-targets": gate_link_targets(manifest, store=store),
