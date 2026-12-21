@@ -145,3 +145,25 @@ def test_a_data_file_the_edition_rules_read_rebuilds_the_latin(tmp_path):
     before = build.latin_inputs_sha(tmp_path, tmp_path, cfg, {})
     (tmp_path / "expansions.tsv").write_text("derived")
     assert build.latin_inputs_sha(tmp_path, tmp_path, cfg, {}) == before
+
+
+def test_check_rebuilds_a_copy_and_writes_nothing(tmp_path):
+    work = tmp_path / "w"
+    (work / "diplomatic").mkdir(parents=True)
+    (work / "diplomatic" / "pg-001.md").write_text("<!-- page 1 -->\n\n# Caput\n\nTextus breuis.\n")
+    (work / "work.json").write_text(json.dumps({"pages": {"first": 1, "last": 1}, "manifest": {"batch_slug": "w-v1"}}))
+    before = {p: p.read_bytes() for p in work.rglob("*") if p.is_file()}
+    ok, said = build.check(work)
+    assert not ok and "[structure] FAILED" in said
+    assert {p: p.read_bytes() for p in work.rglob("*") if p.is_file()} == before
+
+
+def test_excluded_pages_are_not_asked_of_assemble(tmp_path, monkeypatch):
+    # the Lyons Cajetan: leaves photographed twice, skipped by a work script because build did not
+    (tmp_path / "work.json").write_text(json.dumps({"pages": {"first": 1, "last": 4, "exclude": [[2, 3]]},
+                                                    "facsimile": False, "manifest": {"batch_slug": "w-v1"}}))
+    (tmp_path / "structure.json").write_text(json.dumps({"sections": []}))
+    seen = {}
+    monkeypatch.setattr(build, "_run", lambda step, cmd: seen.setdefault(step, cmd))
+    CliRunner().invoke(build.app, [str(tmp_path)])
+    assert seen["assemble"][-2:] == ["--skip-range", "2-3"]

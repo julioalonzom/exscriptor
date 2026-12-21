@@ -14,16 +14,23 @@ always: edit the page files (or ``decisions.tsv``, ``structure.json``), then run
 this again. It stops at the first step that fails, prints that step's own
 output and what to do, and exits 1; ``status`` names the same next step.
 
+``--check`` writes nothing in the work: it rebuilds a throwaway copy as far as the assembly and says
+whether today's rules still take the page files, and how many edition pages and sections would change.
+
 Never edits a page file, never stages: staging is the submit wrapper's.
 """
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import hashlib
+import io
 import json
 import shlex
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import typer
@@ -179,12 +186,56 @@ def _stale_facsimile(work: Path, fm: Path) -> str:
                                  f"no rows for {new[:3]}" if new else "") if x)
 
 
+def check(work: Path, lexicon: Path | None = None) -> tuple[bool, str]:
+    """Would ``work`` rebuild forward today? Built in a copy laid out like the original (its sibling
+    works and the corpus cache linked beside it, for relative paths); the scans are not needed."""
+    work = work.resolve()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "works").mkdir()
+        for other in work.parent.iterdir():
+            if other.name != work.name:
+                (root / "works" / other.name).symlink_to(other)
+        copy = root / "works" / work.name
+        shutil.copytree(work, copy, ignore=shutil.ignore_patterns("pages", "tmp", "runs", "spotcheck", "manifests", "*.pdf"))
+        # the files EXPAND.json names outside the work (the corpus lexicon), copied to the same place
+        # beside the copy: expand compares the paths, so a link back to the original would read as a change
+        record = work / "edition" / "EXPAND.json"
+        for v in (json.loads(record.read_text(encoding="utf-8")) if record.is_file() else {}).values():
+            if isinstance(v, str) and (work / v).is_file() and not (copy / v).is_file():
+                (copy / v).resolve().parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(work / v, copy / v)
+        said = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(said):
+                _build(copy, lexicon, "la", "", True, assemble_only=True)
+        except (Exception, SystemExit, typer.Exit) as e:     # any way a work can fail to build is the answer
+            lines = [x.strip(" │") for x in said.getvalue().splitlines() if x.strip(" │╭╮╰╯─")]
+            step = next((x.split("]")[0] + "]" for x in lines if "] FAILED" in x), "")
+            why = next((x for x in reversed(lines) if not x.startswith("next:")), "") if step else repr(e)
+            own = "" if (work / "BUILD.json").is_file() else " (never built with `build`: the work's own scripts)"
+            return False, f"does not build{own}: {step} {why}".replace(str(root), "")[:300]
+        changed = []
+        for kind, pattern in (("edition page", "edition/pg-*.md"), ("section", "assembled/*.md")):
+            names = {p.relative_to(base) for base in (work, copy) for p in base.glob(pattern)}
+            n = sum(not ((work / x).is_file() and (copy / x).is_file()
+                         and (work / x).read_bytes() == (copy / x).read_bytes()) for x in names)
+            changed.append(f"{n} {kind}(s)")
+        return True, f"builds; would change {', '.join(changed)}"
+
+
 def main(work: Annotated[Path, typer.Argument(help="The work dir")],
          lexicon: Annotated[Path | None, typer.Option(help="Corpus lexicon (default: the one EXPAND.json recorded)")] = None,
          languages: Annotated[str, typer.Option(help="Languages to stage (default: la, and every language "
                                                 "of work.json that has a translation-<lang>/ folder)")] = "",
          screen: Annotated[str, typer.Option(help="A command run with the manifest path appended (the platform screen)")] = "",
-         force: Annotated[bool, typer.Option("--force", help="Re-run every stage even when inputs are unchanged")] = False):
+         force: Annotated[bool, typer.Option("--force", help="Re-run every stage even when inputs are unchanged")] = False,
+         dry: Annotated[bool, typer.Option("--check", help="Write nothing: say whether the work still "
+                                           "builds and what would change")] = False):
+    if dry:
+        ok, said = check(work, lexicon)
+        typer.echo(f"{work.resolve().name}: {said}")
+        raise typer.Exit(0 if ok else 1)
     (work / "tmp").mkdir(exist_ok=True)
     with open(work / "tmp" / "build.lock", "w") as lock:     # two builds of one work race on its files
         try:
@@ -195,7 +246,8 @@ def main(work: Annotated[Path, typer.Argument(help="The work dir")],
         _build(work, lexicon, languages, screen, force)
 
 
-def _build(work: Path, lexicon: Path | None, languages: str, screen: str, force: bool) -> None:
+def _build(work: Path, lexicon: Path | None, languages: str, screen: str, force: bool,
+           assemble_only: bool = False) -> None:
     py = sys.executable
     cfg = json.loads((work / "work.json").read_text(encoding="utf-8"))
     pf = cfg.get("page_files") or {}
@@ -269,6 +321,8 @@ def _build(work: Path, lexicon: Path | None, languages: str, screen: str, force:
         voices = []
         if cfg.get("edition_rules"):
             voices += ["--edition-rules", str(work / cfg["edition_rules"])]
+        for a, b in (cfg.get("pages") or {}).get("exclude") or ():      # leaves scanned twice, plates
+            voices += ["--skip-range", f"{a}-{b}"]
         for zone in cfg.get("drop_layers") or ():
             voices += ["--drop-layer", zone]
         # scan-adjudicated page joins (``joins.json``, assemble's docstring): a sentence the print carries over
@@ -280,6 +334,9 @@ def _build(work: Path, lexicon: Path | None, languages: str, screen: str, force:
                           "--out-dir", str(work / "assembled"), *voices])
         stages["latin"] = latin_inputs_sha(work, pages, cfg, flags)
         _save_stages(work, stages)
+
+    if assemble_only:
+        return
 
     # ``"facsimile": false`` in work.json: the work attaches no scan images (a print whose every
     # page carries a modern apparatus the project may not publish); no leaf is aligned or filed.
