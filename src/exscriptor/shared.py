@@ -276,13 +276,22 @@ def misreading_sites(report: dict, pages: list[Path], columns: int = 1) -> list[
         if m:
             pairs.append(m.groups())
     out = []
-    for p in sorted(pages):
-        raw = p.read_text(encoding="utf-8").split()
-        for i, w in enumerate(raw):
+    pages = sorted(pages)
+    bodies = [re.sub(r"<!--.*?-->|<<<[^<>]*>>>|\^\[[^\]]*\]", " ", p.read_text(encoding="utf-8"), flags=re.S).split()
+              for p in pages]
+    for n, (p, raw) in enumerate(zip(pages, bodies)):
+        # a word the page breaks over to the next is one word to the gate: a site on the page it starts
+        if n + 1 < len(pages) and raw and raw[-1].endswith(("-", "¬")) and bodies[n + 1]:
+            raw = raw[:-1] + [raw[-1][:-1] + bodies[n + 1][0]] + bodies[n + 1][1:7]
+            own = len(bodies[n])
+            bodies[n + 1] = bodies[n + 1][1:]
+        else:
+            own = len(raw)
+        for i, w in enumerate(raw[:own]):
             toks = {t.lower() for t in tokens(w)}
             for form, near in pairs:
                 if form in toks:  # the edition's own token: norm would match every subiectum for svbiectum
-                    out.append({"unit": p.stem, "id": f"m{len(out) + 1:02d}", "a": w.strip(".,;:!?*()"),
+                    out.append({"unit": p.stem, "id": f"m{len(out) + 1:02d}", "a": w.strip(".,;:!?*()[]"),
                                 "b": near, "kind": "misreading",
                                 "key": f"{p.stem}-c1" if columns > 1 else p.stem,
                                 "context": " ".join(raw[max(i - 6, 0):i]) + " […] " + " ".join(raw[i + 1:i + 7])})
@@ -297,9 +306,14 @@ def misreading_sites_cmd(
     columns: Annotated[int, typer.Option(help="As `ocr --columns`: keys <page>-c1 ...")] = 1,
 ) -> None:
     """Write a site per occurrence of each misreadings finding, for `crop`."""
-    rows = misreading_sites(json.loads(report.read_text(encoding="utf-8")), pages, columns)
+    findings = json.loads(report.read_text(encoding="utf-8"))
+    rows = misreading_sites(findings, pages, columns)
     _write_jsonl(out, rows)
     typer.echo(f"{out}: {len(rows)} sites")
+    gate = findings["gates"]["misreadings"]
+    named = {m[1] for f in gate["findings"] if (m := re.match(r"(\S+): .*?one letter from ", f))}
+    if lost := sorted(named - {t.lower() for r in rows for t in re.findall(r"[^\W\d_]+", r["a"])}):
+        typer.echo(f"  no site in these pages (find them by hand): {', '.join(lost)}")
 
 
 def _witness_fold(w: str) -> str:
@@ -583,7 +597,8 @@ def locate(site: dict, boxes: dict[str, list], order: list[str]) -> tuple[str, i
                 seg = L[i:i + k]
                 if len(seg) < k:
                     break
-                txt = " ".join(norm(w) for s in seg for w in s[0].split())
+                # a word broken at a line end is one word of the probe
+                txt = " ".join(norm(w) for w in re.sub(r"[-¬=]\n", "", "\n".join(s[0] for s in seg)).split())
                 if len(txt) < len(probe) * 0.9:
                     continue  # the probe must fit inside the lines, never the reverse
                 sc = _cover(probe, txt)
@@ -693,6 +708,7 @@ def record_reads(
     prompt by hash. A reader that is not ``gemini_sites`` (a subagent, a person) writes its
     answers as a TSV; a site without a crop inside the work dir, or an empty answer, is
     refused, never guessed. Rows already there for the same (site, reader) are replaced."""
+    from exscriptor import preflight as pf
     work = work.resolve()
     sites = {r["id"]: r for r in _load_jsonl(sites_path)}
     out, refused = [], []
@@ -701,6 +717,7 @@ def record_reads(
             continue
         sid, word, printed, conf = (line.split("\t") + ["", "", "", ""])[:4]
         site, word = sites.get(sid.strip()), word.strip()
+        missed = pf.not_found(word)
         crop = Path(site["crop"]).resolve() if site and site.get("crop") else None
         page = Path(site.get("page") or work / "pages" / f"{site['unit']}.jpg") if site else None
         if not site or not word or not crop or not crop.is_file() or not crop.is_relative_to(work) \
@@ -708,7 +725,7 @@ def record_reads(
             refused.append(sid.strip() or line)
             continue
         out.append({"id": sid.strip(), "unit": site["unit"], "edition": site["a"], "word": word,
-                    "reader": reader, "found": True, "confidence": conf.strip() or "high",
+                    "reader": reader, "found": not missed, "confidence": conf.strip() or "high",
                     "printed_line": printed.strip() or word, "crop": str(crop.relative_to(work)),
                     "crop_sha256": _sha(crop), "page_sha256": _sha(page), "prompt_sha256": _sha(prompt)})
     dest = work / "qa-reports" / "blind-readings.jsonl"
@@ -762,15 +779,38 @@ def waive_settled(
         typer.echo(f"  unread: {u}")
 
 
+BLIND_PROMPT = """You are a blind reader of a printed page. Each row of your packet is: id, the words around
+one gap (written […]), a line crop (a few printed lines), and sometimes a close zoom. Open the crop (and the
+zoom if it helps), find the place by the words around the gap, and transcribe the single printed word that
+stands where the gap is, letter by letter as printed, without correcting or normalising it (keep ligatures;
+join a word broken by a hyphen at a line end). Also copy the whole printed line that holds that word, as
+printed. If you cannot find the place, answer NOTFOUND for the word. Open no other file of this work, and do
+not guess from the sense: read the letters.
+Answer in a TSV file, one row per site, no header: id<TAB>word<TAB>printed line.
+"""
+
+
 @app.command()
 def packets(
     sites_path: Annotated[Path, typer.Argument(help="sites JSONL with crops")],
     out_dir: Annotated[Path, typer.Option(help="Where packets go (NN.tsv)")],
     size: Annotated[int, typer.Option(help="Sites per packet")] = 25,
+    blind: Annotated[bool, typer.Option("--blind", help="For a blind reader: neither form, only the words "
+                     "around the gap and the crops; writes prompt.txt for record-reads")] = False,
 ) -> None:
     """Reader packets, ``site left A B right crop``. Spelling-only pairs
     (u/v, i/j, ae/oe/e, y/i, ci/ti, h) are left out: house style settles
     those. Doubled letters are not folded: Summo/Sumo is a reading."""
+    if blind:
+        rows = [[r["id"], " ".join(r["context"].split()), r["crop"], r.get("zoom") or ""]
+                for r in _load_jsonl(sites_path) if r.get("crop")]
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "prompt.txt").write_text(BLIND_PROMPT, encoding="utf-8")
+        for i in range(0, len(rows), size):
+            (out_dir / f"{i // size + 1:02d}.tsv").write_text(
+                "".join("\t".join(row) + "\n" for row in rows[i:i + size]), encoding="utf-8")
+        typer.echo(f"{len(rows)} sites in {-(-len(rows) // size)} blind packet(s) + {out_dir / 'prompt.txt'}")
+        return
     rows, skipped = [], 0
     for r in _load_jsonl(sites_path):
         if _fold(r["a"]) == _fold(r["b"]):

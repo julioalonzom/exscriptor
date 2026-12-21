@@ -103,6 +103,8 @@ DROP_CAP_SMALL = re.compile(r"(?m)^((?:\^\[[^\]\n]*\])?[ \t]*\*{0,2})(?![IVXLCDM
                             r"([A-Z])([A-ZÆŒ][a-zæœſ]+)")
 LIGATURES = {"æ": "ae", "œ": "oe", "Æ": "Ae", "Œ": "Oe"}
 COMMENT = re.compile(r"<!--.*?-->", re.S)
+# what a page's first and last word are not: its comment and its layer lines (« <<<END THOMAS>>> »)
+UNSET = re.compile(r"<!--.*?-->|^<<<[^\n]*>>>$", re.S | re.M)
 METADATA = re.compile(r"⟦(?:M|R|R-NOTE|NOTE-CONTINUES|CONTINUED-NOTE)⟧")
 # a note's label may be its number or « N. » (Scotus Academicus: ^[N. Editor's note: …])
 EDITOR_NOTE = re.compile(r"^(?:⟦R-NOTE⟧\s*)?(?:(?:\d+|N)\.\s*)?Editor['’]s note", re.I)
@@ -611,7 +613,7 @@ def expand_text(text: str, page: str, *, rules: list[Rule], decisions: list[Deci
             # A word cut at a hyphen is decided on the joined word, never alone
             # (iu- of iu-stitiam is not iv).
             fragment = m.string[m.end():m.end() + 1] == "-"
-            at_end = fragment and next_head and not m.string[m.end() + 1:].strip()
+            at_end = fragment and next_head and not m.string[m.end() + 1:].strip(" \t\n*_")
             at_start = prev_tail and total_seen == 1
             if (at_end or at_start) and lexicon is not None and not keep_uv:
                 left, right = (cur, builtin(next_head)) if at_end else (builtin(prev_tail), cur)
@@ -690,7 +692,7 @@ def _apply_spelling(res: Result, spelling: list[house.Row], keep: set[str] | Non
     hit = house.respell(tail + right, spelling) if tail else None
     if hit and hit[0].lower().endswith(right.lower()) and (keep is None or tail not in keep):
         new = hit[0][:len(hit[0]) - len(right)]
-        m = re.search(rf"{re.escape(tail)}(?=-(?:\s|<!--.*?-->)*$)", res.text, re.S)
+        m = re.search(rf"{re.escape(tail)}(?=-(?:\s|[*_]|<!--.*?-->|<<<[^\n]*>>>)*$)", res.text, re.S)
         if m and new != tail:
             res.text = res.text[:m.start()] + new + res.text[m.end():]
             res.changes.append((tail, new, "spelling", f"map:{hit[1].form} seam"))
@@ -698,12 +700,12 @@ def _apply_spelling(res: Result, spelling: list[house.Row], keep: set[str] | Non
 
 def seam_tail(text: str) -> str | None:
     """The fragment a page ends on when it ends with a hyphen (``iu-``)."""
-    m = re.search(rf"({TOKEN.pattern})-$", COMMENT.sub("", text).rstrip())
+    m = re.search(rf"({TOKEN.pattern})-[*_]*$", UNSET.sub("", text).rstrip())  # « tempora-* »
     return m.group(1) if m else None
 
 
 def seam_head(text: str) -> str | None:
-    m = TOKEN.search(COMMENT.sub(" ", text))
+    m = TOKEN.search(UNSET.sub(" ", text))
     return m.group(0) if m else None
 
 

@@ -1,6 +1,8 @@
 from collections import Counter
 from pathlib import Path
 
+import json
+
 from exscriptor import shared as S
 
 WORDS = ("primo dicendum est quod forma substantialis non potest esse sine materia nisi divinitus "
@@ -257,3 +259,45 @@ def test_witness_sites_set_aside_what_the_second_reader_doubted(tmp_path):
     assert [(r["b"], r["unsure"]) for r in rows] == [("bota", False), ("dolta", True), ("zota", False)]
     assert rows[1]["own_logprob"] == -2.0 and rows[2]["reader_logprob"] == -6.0
     assert "unsure" not in shared.witness_sites([d / "pg-001.md"], w)[0]
+
+
+def test_blind_packets_name_neither_form_and_record_reads_takes_their_prompt(tmp_path):
+    sites = tmp_path / "sites.jsonl"
+    sites.write_text('{"id": "m1", "unit": "pg-001", "a": "mediar", "b": "mediat", "context": "non […] conceptus", "crop": "/c.png"}\n'
+                     '{"id": "m2", "unit": "pg-001", "a": "x", "b": "y", "context": "[…]", "crop": null}\n')
+    S.packets(sites, out_dir=tmp_path / "p", size=25, blind=True)
+    assert (tmp_path / "p" / "01.tsv").read_text() == "m1\tnon […] conceptus\t/c.png\t\n"
+    assert "NOTFOUND" in (tmp_path / "p" / "prompt.txt").read_text()
+
+
+def test_a_crop_that_misses_the_site_is_no_read_and_a_broken_word_is_one(tmp_path):
+    # Salmanticenses V: « NOTFOUND » was stored as found and counted against the form (emortui);
+    # reads of a word broken at the line's end were dropped
+    from exscriptor import preflight as pf
+    w = tmp_path / "w"
+    (w / "crops").mkdir(parents=True)
+    (w / "pages").mkdir()
+    (w / "crops" / "c.png").write_bytes(b"c")
+    (w / "pages" / "pg-001.jpg").write_bytes(b"p")
+    (tmp_path / "prompt.txt").write_text("read")
+    sites = tmp_path / "sites.jsonl"
+    sites.write_text(json.dumps({"id": "m1", "unit": "pg-001", "a": "praesentiat", "crop": str(w / "crops" / "c.png")}) + "\n")
+    answers = tmp_path / "a.tsv"
+    for reader, line in (("r1", "m1\tNOTFOUND\tNOTFOUND\n"), ("r2", "m1\tpræsentiat\textra memoriam sese præsen-\n")):
+        answers.write_text(line)
+        S.record_reads(w, sites_path=sites, answers=answers, reader=reader, prompt=tmp_path / "prompt.txt")
+    assert pf.durable_blind_readings(w) == {"praesentiat": [("r2", "præsentiat")]}
+    assert pf.line_gives("objectorum congrua, et de- cente volibilitate", "decente")
+    assert pf.line_gives("tialis, et simpliciter antecedentis", "substantialis")
+    assert pf.line_gives("quo lammodo non servare", "quo lammodo")
+    assert not pf.line_gives("quæst. 5 et ibi Palacios circa finem.", "Palac.")
+
+
+def test_a_word_broken_over_the_page_turn_is_a_site_on_its_first_page(tmp_path):
+    # Billuart VI: « Sapi- | tis » crossed pg-038/039 and no site was written
+    (tmp_path / "pg-038.md").write_text("<!-- joins-next: hyphen -->\nvt scribitur in libro Sapi-")
+    (tmp_path / "pg-039.md").write_text("tis, capite primo de sapientia.")
+    report = {"gates": {"misreadings": {"waived": [], "findings": [
+        "sapitis: once in the batch, one letter from 'sapitas' (60 in the corpus): a likely misreading."]}}}
+    rows = S.misreading_sites(report, [tmp_path / "pg-038.md", tmp_path / "pg-039.md"])
+    assert [(r["unit"], r["a"]) for r in rows] == [("pg-038", "Sapitis")]

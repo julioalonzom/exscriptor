@@ -2226,6 +2226,25 @@ def test_an_adjudication_on_the_print_outweighs_disagreeing_blind_reads(tmp_path
         assert not adjudicated_forms(tmp_path)
 
 
+def test_alignment_gate_reads_a_recut_original_against_the_live_translation():
+    a, b, c = "α β γ δ ε ζ η θ.", "ι κ λ μ ν ξ ο π.", "ρ σ τ υ φ χ ψ ω."
+
+    def doc(*texts):
+        return {"works": [{"slug": "w", "sections": [{"section_key": "s1", "texts": [
+            {"language": l, "role": r, "content": x} for l, r, x in texts]}]}]}
+    live = doc(("grc", "transcription", f"{a}\n\n{b} {c}"), ("en", "translation", "One.\n\nTwo."))
+    recut = doc(("grc", "transcription", f"{a} {b}\n\n{c}"))
+    assert any("no alignment report" in p for p in pf.gate_alignment(recut, [], [live]))
+
+
+def test_parity_names_a_note_that_left_its_block():
+    """Lombard I-II, Cajetan De ente: the section's note count agreed and the pairs did not."""
+    la = "Primum^[Ibid. c. 3.] verbum.\n\nSecundum verbum."
+    en = "First word.\n\nSecond^[Ibid. c. 3.] word."
+    assert any("footnotes move between blocks, first at block 1" in d for d in pf.parity({"la": la, "en": en}))
+    assert not pf.parity({"la": la, "en": "First^[Ibid. c. 3.] word.\n\nSecond word."})
+
+
 def test_a_paragraph_moved_into_another_section_keeps_its_allowance(tmp_path, monkeypatch):
     """A note restored to its own page carried its old finding into a new section, and
     preflight refused it (« sDWYZbPc », a run of Leonine sigla, 2026-12)."""

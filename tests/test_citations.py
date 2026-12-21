@@ -79,7 +79,6 @@ def test_another_authors_reference_is_not_a_link_to_the_text_he_comments_on():
         "VI. Physical motion is sometimes",  # a heading's numeral and an English word
         "Aug. Lib. 1. de anima, et eius origine c. 1",  # Augustine's De anima et eius origine
         "for the Philosopher On the Soul 2[3].11 gives",  # the translator corrects the numeral: which book is not settled
-        "lib. 2. de Generat. animal. cap. 3",
     ):
         assert found(text) == [], text
 
@@ -264,3 +263,37 @@ def test_no_citation_runs_into_the_next_paragraph():
     assert found("ut patet in processu librorum *Ethicorum*.\n\nIII. In responsione ad primum") == []
     assert found("ut patet in processu librorum *Ethicorum* III. In responsione") == [
         ("*Ethicorum* III", "aristotle-nicomachean-ethics:book.3")]
+
+
+def test_a_margin_note_between_the_author_and_the_citation_does_not_take_it():
+    # « D. Thomas^[D.Thom.] 4 contra Gentes cap. 11 »: the note stands beside the sentence, not in it
+    link = ("4 contra Gentes cap. 11", "summa-contra-gentiles-liber-quartus:liber.4/capitulum.11")
+    assert found("D. Thomas^[D.Thom.] 4 contra Gentes cap. 11") == [link]
+    assert found("ut ait D. Thomas^[*Vide* [infra].] 4 contra Gentes cap. 11") == [link]
+    # the note that holds the citation still governs it, and another author's name stays another's
+    assert found("ut Rubio^[85. 1. de Generat., tract. 2] docet") == []
+    assert found("Scotus^[lib. 1] 3 contra Gent. c. 2") == []
+
+
+def test_john_of_st_thomas_is_not_thomas():
+    # live: « John of St. Thomas, III, q. 13, d. 15 » linked to the Summa, though it is John's own Cursus
+    for text in ("ut docet Ioan. a S. Thoma 1. p. q. 19. a. 4.", "ut Ioannes a Sancto Thoma I, q. 19, a. 4",
+                 "John of St. Thomas, I, q. 19, a. 4"):
+        assert found(text) == [], text
+
+
+def test_the_contra_gentiles_abbreviated_con_gen():
+    for text, display in (("Ita S. Thomas 1. con. Gen. c. 67.", "1. con. Gen. c. 67"),
+                          ("lib. 4. con. Gen. cap. 7", "lib. 4. con. Gen. cap. 7")):
+        assert [d for d, _ in found(text)] == [display], text
+
+
+def test_the_aristotle_books_the_prints_cite_by_book_link_to_the_book():
+    for text, target in (("ut in 1. Meteor. c. 3.", "aristotelis-meteorologica:liber.1"),
+                         ("Arist. 2. Priorum, c. 5", "aristotelis-analytica-priora:liber.2"),
+                         ("in 6 Topicorum", "aristotelis-topica:liber.6"),
+                         ("lib. 2. de partibus animalium", "aristotelis-de-partibus-animalium:liber.2"),
+                         ("1. de Generat. animal.", "aristotelis-de-generatione-animalium:liber.1")):
+        assert [t for _, t in found(text)] == [target], text
+    assert found("Cicero in 1. Topicorum") == []
+    assert found("Caiet. 1. Meteor.") == []

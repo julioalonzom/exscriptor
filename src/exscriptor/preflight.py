@@ -25,7 +25,10 @@ Gates:
                (``orthography_screen``; ``<work>/orthography-allow.txt``).
   breathing    no Greek word carries a breathing past its opening vowels: words run
                together (« ἔφη.ἀλλὰ ») or a displaced mark (« δοῦναἰ »); crasis and
-               the medial rho breathing pass (``greek_screen``, after John H. Boyer).
+               the medial rho breathing pass (``greek_screen``, after John H. Boyer). Nor the
+               marks of a converted digital text: a lone rho with a breathing (« παῤ »), an elided
+               word without its apostrophe, « ? », digits or Latin letters inside a word, a
+               line-end fragment printed twice, a « ] » never opened.
   spelling     no form the corpus spelling map changes, and no space before a stop
                (``house``; the corpus list shipped with exscriptor, each pair row at
                the batch's own majority).
@@ -54,6 +57,10 @@ Gates:
                ``<work>/alignment/<stem>.json`` and ``<stem>.<lang>.json``).
   duplicates   no block of 12 words or more occurs twice in one language: a
                section that carries its neighbour's text is clean block by block.
+  witness      a text whose source record declares a digital transcription (``digital_text``,
+               ``supplied_file``, ``cts_urn``, a text-host ``source_url``) has a current second-witness
+               collation (``exscriptor.second_witness``) with every flag settled. An edit that changes
+               few words of the live text owes none.
   source-order with a supplied source (``<work>/source-flow/*.txt``, one source
                paragraph per line, files in reading order; or ``--source-flow``),
                every transcription block matches the next source paragraph by its
@@ -130,7 +137,7 @@ from pathlib import Path
 import typer
 from typing_extensions import Annotated
 
-from exscriptor import alignment, build, cache, facsimile, gloss, greek_screen, house, layer_zones, ledger, lexicon, release, scripture, seams, spotcheck, text_screen, validate, work_series
+from exscriptor import alignment, build, cache, facsimile, gloss, greek_screen, house, layer_zones, ledger, lexicon, page_gate, release, scripture, seams, second_witness, spotcheck, text_screen, validate, work_series
 from exscriptor.expand import DROP_CAP_SMALL
 from exscriptor.check_markers import NOTE_CUT, note_defects
 from exscriptor.orthography_screen import drop_editorial_notes, failing, manifest_units, read_allow_file, screen_text
@@ -447,6 +454,14 @@ STALE_PROSE = (
     (r"\b(?:has|had) no works\b|\bno works (?:by|of) (?:his|hers|them)\b", "an inventory of the platform's holdings, which changes"),
     (r"\bthe only (?:edition|translation|work|text)\b", "a claim a later upload falsifies"),
     (r"\b(?:currently|so far|at present|at the time of writing)\b", "a present-tense claim that dates"),
+    # what this edition has not got: the Leonine Physics said « the Greek is held for a later
+    # transcription and is not published here » on two live works, and the Greek came that week
+    (r"\bfor (?:a )?later (?:transcription|translation|pass|batch|session)\b", "a promise about a later pass"),
+    (r"\bnot (?:yet )?(?:transcribed|published|translated) (?:here|as a text|in full)\b",
+     "a claim about what the edition lacks, which dates"),
+    (r"\b(?:presented|published|offered) (?:here )?in (?:its|the) \w+ form only\b",
+     "a claim about what the edition lacks, which dates"),
+    (r"\bno (?:Greek|Latin|English) (?:text )?(?:yet|so far)\b", "an inventory of what the edition lacks"),
 )
 
 
@@ -608,28 +623,31 @@ def gate_orthography(manifest, allow: set[str], language: str = "la", *,
 
 
 def gate_breathing(manifest, *, store: cache.Store | None = None) -> list[str]:
-    """Greek words with a breathing past their opening vowels (``greek_screen``)."""
+    """Damaged Greek: a breathing past a word's opening vowels, and the marks a converted digital
+    text carries (``greek_screen``)."""
     out = []
     live: set[str] = set()
-    for key, langs in sections_by_key(manifest).items():
-        for lang, text in sorted(langs.items()):
-            if lang.startswith("grc") and text:
-                if store is not None and store.enabled:
-                    ck = f"{key}:{lang}:{cache.hash_str(text)}"
-                    live.add(ck)
-                    hit = store.get("breathing", ck)
-                    if hit is not None:
-                        out.extend(hit)
-                        continue
-                    res = [f"{key} ({lang}): {n} × {w}: a breathing past the word's opening vowels (words run "
-                           "together, or a displaced mark): fix it on the print; waive a genuine form"
-                           for w, n in greek_screen.screen_text(text).most_common()]
-                    store.set("breathing", ck, res)
-                    out.extend(res)
-                else:
-                    out += [f"{key} ({lang}): {n} × {w}: a breathing past the word's opening vowels (words run "
-                            "together, or a displaced mark): fix it on the print; waive a genuine form"
-                            for w, n in greek_screen.screen_text(text).most_common()]
+    units = [(key, lang, alignment.link_display(text)) for key, langs in sections_by_key(manifest).items()
+             for lang, text in sorted(langs.items()) if lang.startswith("grc") and text]
+    counts = Counter(w for _, _, text in units for w in greek_screen.words(text))
+    for key, lang, text in units:
+        ck = ""
+        if store is not None and store.enabled:
+            # a fragment is judged by how often it stands in the batch
+            ck = f"{key}:{lang}:{cache.hash_str(text)}:{cache.hash_obj(sorted(w for w in set(greek_screen.words(text)) if counts[w] == 1))}"
+            live.add(ck)
+            hit = store.get("breathing", ck)
+            if hit is not None:
+                out.extend(hit)
+                continue
+        res = [f"{key} ({lang}): {n} × {w}: a breathing past the word's opening vowels (words run "
+               "together, or a displaced mark): fix it on the print; waive a genuine form"
+               for w, n in greek_screen.screen_text(text).most_common()]
+        res += [f"{key} ({lang}): {what}: « {excerpt} »: fix it on the print; waive what the print has"
+                for what, excerpt in greek_screen.damage(text, counts)]
+        if ck:
+            store.set("breathing", ck, res)
+        out.extend(res)
     if store is not None and store.enabled:
         store.prune("breathing", live)
     return out
@@ -764,6 +782,13 @@ def parity(langs: dict[str, str]) -> list[str]:
         if len(set(counts.values())) > 1:
             out.append(f"{label} differ: " + ", ".join(f"{l}={n}" for l, n in sorted(counts.items())))
         elif label == "blocks":
+            # a note that left its block: the section's totals agree and the pairs do not
+            per = {l: [len(FOOTNOTE.findall(b)) - len(EDITORIAL.findall(b)) for b in alignment.blocks(c)]
+                   for l, c in langs.items() if not l.startswith("grc") and len(alignment.blocks(c)) > 1}
+            if len(per) > 1 and len(set(map(sum, per.values()))) == 1 and len(set(map(tuple, per.values()))) > 1:
+                at = next(i for i, xs in enumerate(zip(*per.values())) if len(set(xs)) > 1)
+                out.append(f"footnotes move between blocks, first at block {at + 1}: "
+                           + ", ".join(f"{l}={v[at]}" for l, v in sorted(per.items())))
             md_counts = {lang: text_screen.markdown_block_count(c) for lang, c in langs.items()}
             if all(v is not None for v in md_counts.values()) and len(set(md_counts.values())) > 1:
                 out.append("markdown blocks differ (check bare '1. ' list lines or indentation): "
@@ -950,12 +975,16 @@ def gate_alignment(manifest, reports, sources: list[dict], source_language: str 
     # batch that only numbers a translation changes no pair.
     manifest, sources = alignment.without_milestones(manifest), alignment.without_milestones(sources)
     records = [t for _, t in text_records(manifest) if t.get("language")]
-    originals = {source_language} | {t["language"] for t in records
+    live_records = [t for doc in sources for _, t in text_records(doc) if t.get("language")]
+    originals = {source_language} | {t["language"] for t in records + live_records
                                      if t.get("role") in ("transcription", "source_text")}
-    targets = sorted({t["language"] for t in records if t.get("role") == "translation"} |
-                     {t["language"] for t in records
-                      if (t.get("role") == "correction" or t.get("op") == "put_text")
-                      and t["language"] not in originals})
+    targets = {t["language"] for t in records if t.get("role") == "translation"} | {
+        t["language"] for t in records
+        if (t.get("role") == "correction" or t.get("op") == "put_text") and t["language"] not in originals}
+    # A re-cut original changes the pairing of a live translation the batch does not carry.
+    live_langs = {t["language"] for t in live_records} - originals - targets
+    targets = sorted(targets | {t for t in live_langs
+                                if any(alignment.pairs_by_section(manifest, s, t, sources) for s in originals)})
     if not targets:
         return []
     if isinstance(reports, (str, Path)) or reports is None:
@@ -969,7 +998,7 @@ def gate_alignment(manifest, reports, sources: list[dict], source_language: str 
     for target in targets:
         reps = by_target.get(target) or []
         if not reps:
-            if not alignment.pairs_by_section(manifest, source_language, target, sources):
+            if not any(alignment.pairs_by_section(manifest, s, target, sources) for s in originals):
                 continue  # a reconcile that changes nothing in this language
             out.append(f"batch carries {target!r} and no alignment report for it among "
                        f"{[str(p) for p in reports] or 'none'} "
@@ -1759,6 +1788,27 @@ def reads_as(word: str, form: str) -> bool:
     return (hit is not None and _matches(hit[0], form)) or _matches(word.replace("œ", "æ").replace("Œ", "Æ"), form)
 
 
+def not_found(word: str) -> bool:
+    """A reader's « NOTFOUND »: the crop missed the site, which is no reading of it."""
+    return re.sub(r"[^a-z]", "", word.lower()) == "notfound"
+
+
+def line_gives(line: str, word: str) -> bool:
+    """Does the printed line a reader copied hold the word they gave? A word the line breaks
+    (« sese praesen- », or « de- cente » within it) and a reading of two words count too; a
+    line without the word is another spot on the page, and its read settles nothing."""
+    toks = re.sub(r"(?<=\w)-\s+(?=\w)", "", line).split()
+    n = max(len(word.split()), 1)
+    if any(reads_as(" ".join(toks[i:i + n]), word) for i in range(len(toks))):
+        return True
+    w = _plain(word)
+    if not toks:
+        return False
+    head, tail = toks[-1], _plain(toks[0])      # cut off at the line's end, or carried over to its start
+    return (head.endswith("-") and len(_plain(head)) >= 3 and w.startswith(_plain(head))) \
+        or (len(tail) >= 4 and w.endswith(tail))
+
+
 @functools.lru_cache(maxsize=1)
 def _map_rows():
     return house.read_map(house.default_map())
@@ -1781,13 +1831,12 @@ def site_readings(paths) -> dict[str, list[tuple[str, str]]]:
     for path in [paths] if isinstance(paths, Path) else paths:
         for r in _reading_rows(path):
             line = r.get("printed_line") or ""
-            tokens = re.findall(r"[^\s]+", line)
             # ``model`` is the API's own answer field: a readings.jsonl typed into tmp/ is no reader
             # (Correctorium, 2026-12-11); any other reader records through `shared record-reads`.
             # ponytail: a typed file can imitate the field; the hash-bound durable record is the route that cannot be typed blind
             if (r.get("found") and r.get("edition") and r.get("word") and r.get("model")
                     and str(r.get("confidence") or "").lower() != "low"
-                    and any(reads_as(token, r["word"]) for token in tokens)):
+                    and not not_found(r["word"]) and line_gives(line, r["word"])):
                 out.setdefault(_plain(r["edition"]), []).append((r.get("reader") or str(path), r["word"]))
     return out
 
@@ -1803,8 +1852,8 @@ def durable_blind_readings(work_dir: Path) -> dict[str, list[tuple[str, str]]]:
     for row in _reading_rows(path):
         if not all(row.get(k) for k in ("id", "unit", "edition", "word", "reader", "crop")) or row.get("found") is not True:
             continue
-        if (str(row.get("confidence") or "").lower() == "low" or not
-                any(reads_as(token, row["word"]) for token in re.findall(r"[^\s]+", row.get("printed_line") or ""))):
+        if (str(row.get("confidence") or "").lower() == "low" or not_found(row["word"])
+                or not line_gives(row.get("printed_line") or "", row["word"])):
             continue
         if not all(re.fullmatch(r"[0-9a-f]{64}", str(row.get(k, ""))) for k in
                    ("crop_sha256", "page_sha256", "prompt_sha256")):
@@ -2043,7 +2092,10 @@ def gate_catchword(work_dir: Path, *, store: cache.Store | None = None) -> list[
                 continue
         res: list[str] = []
         m = CATCHWORD_NOTE.search(s)
-        if m and m.group(1).strip().lower() != "none":
+        # pages that follow each other, whatever their catchword note says (or does not say)
+        if int(q.stem.split("-")[-1]) == int(p.stem.split("-")[-1]) + 1 and (double := page_gate.seam_double(s, qs)):
+            res.append(f"{p.stem}: {double}")
+        elif m and m.group(1).strip().lower() != "none":
             catch = _fold_word(m.group(1))
             body = re.sub(r"<!--.*?-->", "", s, flags=re.S).split()
             nxt = re.sub(r"<!--.*?-->", "", qs, flags=re.S).split()
@@ -3348,6 +3400,9 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
             before = live_before(manifest)
         except SystemExit as e:  # the platform unreadable: the whole section answers
             ratchet_info = {"skipped": str(e)}
+    findings["witness"] = second_witness.check(
+        manifest, second_witness.reports_for(work_dir, manifest_path.stem),
+        {f"{section}:{lang}": content for (section, lang), content in before.items()})
     if before:
         bm = before_manifest(manifest, before)
         prior = {"residue": gate_residue(bm), "text-screen": gate_text_screen(bm),
