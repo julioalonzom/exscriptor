@@ -112,11 +112,33 @@ def opcodes(a: list[str], b: list[str]):
     return merged
 
 
-def differences(ours: list[tuple[str, str, str]], witness: list[tuple[str, str]]) -> list[dict]:
-    """``ours``: [(folded, raw, section)]. Every difference from ``witness``, in reading order."""
+def misread(mine: str, theirs: str, vocabulary: Counter) -> bool:
+    """The witness's OCR took an e for a c (« wc », « arc » for « are ») : it prints a word ours hardly has,
+    where ours has one it uses again and again."""
+    return (mine != theirs and mine.replace("e", "c") == theirs.replace("e", "c")
+            and vocabulary[mine] >= max(3, 10 * (vocabulary[theirs] + 1)))
+
+
+def apparatus(run: list[str], vocabulary: Counter) -> bool:
+    """A print-only run that is page furniture or a footnote: a line number the OCR read as letters (« lo »),
+    or a run that cites numbers and either much of it is no word of the text or it refers like a note (cf.)."""
+    if len(run) == 1:
+        return len(run[0]) <= 2 and not vocabulary[run[0]]
+    digits = [any(c.isdigit() for c in w) for w in run]
+    if len(run) < 4 or not any(digits):
+        return False
+    return (sum(d or not vocabulary[w] for d, w in zip(digits, run)) >= 0.4 * len(run)
+            or len(run) >= 8 and any(w in ("cf", "cp") for w in run))
+
+
+def differences(ours: list[tuple[str, str, str]], witness: list[tuple[str, str]],
+                skipped: list[str] | None = None) -> list[dict]:
+    """``ours``: [(folded, raw, section)]. Every difference from ``witness``, in reading order. Runs passed
+    over as the witness's footnotes are added to ``skipped``."""
     a, b = [t[0] for t in ours], [t[0] for t in witness]
     grams = lambda ws: Counter(tuple(ws[k:k + 5]) for k in range(len(ws) - 4))
     mine, theirs = grams(a), grams(b)
+    vocabulary = Counter(a)
     ops = opcodes(a, b)
     edge = {0, len(ops) - 1}
     out = []
@@ -133,6 +155,12 @@ def differences(ours: list[tuple[str, str, str]], witness: list[tuple[str, str]]
             theirs_run = [w for w in theirs_run if not w[0].isdigit()]  # line, page and note numbers
         if "".join(a[i1:i2]) == "".join(theirs_run) or (n in edge and i1 == i2):
             continue  # a word split or joined; or matter outside our text
+        if i2 - i1 == 1 and len(theirs_run) == 1 and misread(a[i1], theirs_run[0], vocabulary):
+            continue
+        if i1 == i2 and apparatus(b[j1:j2], vocabulary):
+            if skipped is not None:
+                skipped.append(" ".join(t[1] for t in witness[j1:j2]))
+            continue
         run = grams(b[j1:j2])
         if i1 == i2 and run and all(mine[g] >= theirs[g] for g in run):
             continue  # a note or running head we hold elsewhere
@@ -184,6 +212,11 @@ def supplied_keys(manifest: dict) -> set[str]:
     return found
 
 
+def _from(source: str | None, keys: set[str]) -> bool:
+    """An edit's ``put_text`` names no source: in a batch that declares a supplied one, it is from it."""
+    return bool(keys) and (source is None or source in keys)
+
+
 def _id(flag: dict) -> str:
     return alignment.sha("\x00".join(flag[k] for k in ("section", "kind", "ours", "witness", "context")))[:12]
 
@@ -192,23 +225,35 @@ def report(manifest: dict, witness: str, language: str | None = None, previous: 
     """Collate the batch's supplied texts in ``language`` (all supplied texts when None) with ``witness``."""
     keys = supplied_keys(manifest)
     units = [(k, c) for k, c, s in texts(manifest)
-             if (s in keys or not keys) and (language is None or k.rsplit(":", 1)[1] == language)]
+             if (_from(s, keys) or not keys) and (language is None or k.rsplit(":", 1)[1] == language)]
     ours = [(f, raw, k) for k, c in units for f, raw in tokens(c)]
-    flags = differences(ours, tokens(witness)) if ours else []
+    skipped: list[str] = []
+    flags = differences(ours, tokens(witness), skipped) if ours else []
     done = {f["id"]: f.get("disposition") for f in (previous or {}).get("flags", [])}
     for flag in flags:
         flag["id"] = _id(flag)
         flag["disposition"] = done.get(flag["id"]) or ""
-    return {"sections": {k: alignment.sha(c) for k, c in units}, "flags": flags}
+    return {"sections": {k: alignment.sha(c) for k, c in units}, "flags": flags,
+            "witness_footnotes_skipped": skipped}
 
 
-def check(manifest: dict, reports: list[dict]) -> list[str]:
+def repair(old: str, new: str) -> bool:
+    """An edit that changes few words of a live text (a link, a title, a fixed word) imports nothing: the
+    collation is owed by text that is new."""
+    a, b = [f for f, _ in tokens(old)], [f for f, _ in tokens(new)]
+    changed = sum(max(q - p, s - r) for tag, p, q, r, s in SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+                  if tag != "equal")
+    return changed <= max(5, len(a) // 10)
+
+
+def check(manifest: dict, reports: list[dict], live: dict[str, str] | None = None) -> list[str]:
     """What preflight's ``witness`` gate finds: a supplied text with no current report, or an unsettled flag.
-    The missing-report finding carries no counts, so a reasoned waiver of it survives a rebuild."""
+    ``live``: {« section_id:lang »: the live text a ``put_text`` replaces}. The missing-report finding
+    carries no counts, so a reasoned waiver of it survives a rebuild."""
     keys = supplied_keys(manifest)
     out, missing = [], {}
     for key, content, source in texts(manifest):
-        if source not in keys:
+        if not _from(source, keys) or (key in (live or {}) and repair(live[key], content)):
             continue
         sha = alignment.sha(content)
         rep = next((r for r in reports if r.get("sections", {}).get(key) == sha), None)

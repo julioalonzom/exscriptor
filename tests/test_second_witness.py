@@ -1,5 +1,7 @@
 """The supplied-transcription incidents: dropped words, a function word swapped for another, a lost quote."""
-from exscriptor import alignment, second_witness as sw
+import json
+
+from exscriptor import alignment, preflight, second_witness as sw
 
 PRINT = """OF THE PARTS OF ANIMALS 35
 It is plain that the end of the things that undergo boiling is not always the same: some are meant
@@ -45,3 +47,39 @@ def test_gate_needs_a_current_settled_report():
 def test_a_text_host_declares_itself():
     assert sw.declares_supplied({"source_url": "https://raw.githubusercontent.com/x/y.xml"})
     assert not sw.declares_supplied({"source_url": "https://archive.org/details/a-scan"})
+
+
+def test_preflight_runs_the_gate(tmp_path):
+    (tmp_path / "manifests").mkdir()
+    path = tmp_path / "manifests" / "m.json"
+    path.write_text(json.dumps(manifest(OURS, digital_text="x")), encoding="utf-8")
+    rep = preflight.run(path, work_dir=tmp_path, offline=True)
+    assert "no current second-witness collation" in rep["gates"]["witness"]["findings"][0]
+    (tmp_path / "collation").mkdir()
+    done = sw.report(manifest(OURS, digital_text="x"), PRINT)
+    for f in done["flags"]:
+        f["disposition"] = "settled"
+    (tmp_path / "collation" / "m.json").write_text(json.dumps(done), encoding="utf-8")
+    assert preflight.run(path, work_dir=tmp_path, offline=True)["gates"]["witness"]["passed"]
+
+
+def test_an_edit_that_repairs_words_owes_no_collation():
+    edit = {"sources": manifest("", digital_text="x")["sources"],
+            "works": [{"import_mode": "edit", "operations": [
+                {"op": "put_text", "section_id": 7, "language": "en", "content": OURS.replace("would he", "would be")}]}]}
+    assert sw.check(edit, [], {"7:en": OURS}) == []
+    assert sw.check(edit, [], {"7:en": "A placeholder."})  # supplied text put where there was none
+    assert sw.check(edit, [])  # live text unreadable: owed
+
+
+def test_the_witnesss_footnotes_and_e_for_c_are_not_flags():
+    body = [f"and we say that we must see how we may boil the water of vessel {w} and then we stop."
+            for w in "one two three four five six".split()]
+    ours = manifest(" ".join(body), digital_text="x")
+    page = [body[0], body[1].replace("we stop", "wc stop"), "2 Read TOVTO in 1 25 with EJFHN Al. 374^",
+            body[2], "lo", body[3].replace("then we", "then 3 Cf. the water may boil and then we see, 2. 14. we"),
+            *body[4:]]
+    rep = sw.report(ours, "\n".join(page))
+    assert rep["flags"] == [] and len(rep["witness_footnotes_skipped"]) == 3, rep
+    dropped = [*body[:3], "we must see how we may boil 2 vessel and then we", *body[3:]]
+    assert sw.report(ours, " ".join(dropped))["flags"]  # a dropped sentence with a numeral still is

@@ -55,7 +55,8 @@ Gates:
                section that carries its neighbour's text is clean block by block.
   witness      a text whose source record declares a digital transcription (``digital_text``,
                ``supplied_file``, ``cts_urn``, a text-host ``source_url``) has a current second-witness
-               collation (``exscriptor.second_witness``) with every flag settled.
+               collation (``exscriptor.second_witness``) with every flag settled. An edit that changes
+               few words of the live text owes none.
   source-order with a supplied source (``<work>/source-flow/*.txt``, one source
                paragraph per line, files in reading order; or ``--source-flow``),
                every transcription block matches the next source paragraph by its
@@ -3235,6 +3236,9 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
             before = live_before(manifest)
         except SystemExit as e:  # the platform unreadable: the whole section answers
             ratchet_info = {"skipped": str(e)}
+    findings["witness"] = second_witness.check(
+        manifest, second_witness.reports_for(work_dir, manifest_path.stem),
+        {f"{section}:{lang}": content for (section, lang), content in before.items()})
     if before:
         bm = before_manifest(manifest, before)
         prior = {"residue": gate_residue(bm), "text-screen": gate_text_screen(bm),
