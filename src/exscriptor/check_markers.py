@@ -166,7 +166,9 @@ def markup_issues(text: str, name: str, apparatus_keys: bool = False) -> list[st
                           f"emptied or closed after a space): {line[max(0, m.start() - 30):m.end() + 20]!r}")
     # A note whose printed mark is an asterisk (`^[* text]`, `^[*. text]`) is not emphasis.
     if apparatus_keys:
-        body = re.sub(r"(?m)^\*(?=\d+\s)|\[\*(?=\d+\])", "", body)
+        # only on a line the key leaves odd: « *1 Cur … 2 Cur …* » is a numbered italic run, balanced
+        body = re.sub(r"(?m)^\*(?=\d+\s.*$)|\[\*(?=\d+\])",
+                      lambda m: m[0] if m[0] == "*" and m.string[m.start():].split("\n", 1)[0].count("*") % 2 == 0 else "", body)
         body = re.sub(MARGINAL_KEY, r"\1", body)
     body = re.sub(r"\^\[\*+(?=[ .])", "^[", body)
     # One paragraph = one line, and an italic span never crosses a line (a span

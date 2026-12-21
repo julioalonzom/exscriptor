@@ -130,7 +130,7 @@ from pathlib import Path
 import typer
 from typing_extensions import Annotated
 
-from exscriptor import alignment, build, cache, facsimile, gloss, greek_screen, house, layer_zones, ledger, lexicon, release, scripture, seams, spotcheck, text_screen, validate, work_series
+from exscriptor import alignment, build, cache, facsimile, gloss, greek_screen, house, layer_zones, ledger, lexicon, page_gate, release, scripture, seams, spotcheck, text_screen, validate, work_series
 from exscriptor.expand import DROP_CAP_SMALL
 from exscriptor.check_markers import NOTE_CUT, note_defects
 from exscriptor.orthography_screen import drop_editorial_notes, failing, manifest_units, read_allow_file, screen_text
@@ -2015,7 +2015,10 @@ def gate_catchword(work_dir: Path, *, store: cache.Store | None = None) -> list[
                 continue
         res: list[str] = []
         m = CATCHWORD_NOTE.search(s)
-        if m and m.group(1).strip().lower() != "none":
+        # pages that follow each other, whatever their catchword note says (or does not say)
+        if int(q.stem.split("-")[-1]) == int(p.stem.split("-")[-1]) + 1 and (double := page_gate.seam_double(s, qs)):
+            res.append(f"{p.stem}: {double}")
+        elif m and m.group(1).strip().lower() != "none":
             catch = _fold_word(m.group(1))
             body = re.sub(r"<!--.*?-->", "", s, flags=re.S).split()
             nxt = re.sub(r"<!--.*?-->", "", qs, flags=re.S).split()
