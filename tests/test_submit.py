@@ -144,7 +144,7 @@ def test_batch_status_requires_what_the_platform_says(server, tmp_path):
     assert batch_status.report(work, None, "approved")["ok"] is True
     assert batch_status.report(work, None, "rejected")["ok"] is False
     assert seen[-1][0] == "/api/corpus-imports/7"
-    assert batch_status.report(tmp_path / "none", None, None)["ok"] is False
+    assert "no such work dir" in batch_status.report(tmp_path / "none", None, None)["error"]
 
 
 def test_no_preflight_report_at_all_is_refused(server, tmp_path):

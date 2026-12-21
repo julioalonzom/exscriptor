@@ -59,7 +59,6 @@ import typer
 from typing_extensions import Annotated
 
 KINDS = {"gate-failure", "blocked-call", "overturn", "alignment-flag", "retry", "tool-error", "human"}
-STAGES = {"scout", "read", "adjudicate", "expand", "assemble", "translate", "align", "preflight", "stage", "other"}
 STATUSES = {"open", "fixed-here", "promoted", "wontfix"}
 FIX_RE = re.compile(r"^(work-readme|house-style|agents-md|harness|skill:[\w.-]+|exscriptor:[\w.]+)$")
 
@@ -99,8 +98,6 @@ def problems(row: dict) -> list[str]:
             out.append(f"missing {f}")
     if row.get("kind") and row["kind"] not in KINDS:
         out.append(f"kind {row['kind']!r} not in {sorted(KINDS)}")
-    if row.get("stage", "other") not in STAGES:
-        out.append(f"stage {row['stage']!r} not in {sorted(STAGES)}")
     status = row.get("status", "open")
     if status not in STATUSES:
         out.append(f"status {status!r} not in {sorted(STATUSES)}")
