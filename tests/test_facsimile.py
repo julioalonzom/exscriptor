@@ -286,3 +286,15 @@ def test_a_section_opens_on_its_leaf_past_a_subheading_and_number_the_edition_se
     page = "ARTICULUS XXXVII.\n\nQuod anima separata seipsam intelligit.\n\nItem, quaestione 89, articulo 2 in responsione quae-"
     assert fx.opens_on(section, page)
     assert not fx.opens_on(section, "Alia pagina de alia re omnino, quae nihil habet commune cum hoc articulo.")
+
+
+def test_reseat_early_survives_a_previous_leaf_emptied_by_an_earlier_section(tmp_path):
+    # s1's stale first row on pg-1 is dropped (its opening is on pg-2); s2 then starts mid pg-2
+    # and looks at the leaf before it, which no longer has a row: no crash, no row added.
+    pages = {"pg-1.md": "Nihil hic de ea re dicitur, sed alia res tractatur multis verbis longis.", "pg-2.md": S1}
+    rows = [row("pg-1.jpg", "s1", 0), row("pg-2.jpg", "s1", 0, 1), row("pg-2.jpg", "s2", 10)]
+    wd, m = work(tmp_path, rows, pages)
+    kept = [dict(r) for r in rows]
+    out = fx._reseat_early(m, wd, "la", kept, {"pg-1.jpg": 2, "pg-2.jpg": 2})
+    assert out == [{"filename": "pg-1.jpg", "section_path": "s1"}]
+    assert [(r["filename"], r["section_path"]) for r in kept] == [("pg-2.jpg", "s1"), ("pg-2.jpg", "s2")]

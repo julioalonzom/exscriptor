@@ -640,9 +640,9 @@ def _reseat_early(manifest: dict, work_dir: Path, language: str, kept: list[dict
             rs = sorted((r for r in kept if r["section_path"] == path), key=lambda r: r.get("sequence") or 0)
             i = leaves.index(rs[0]["filename"]) if rs else 0
             if rs and (rs[0].get("text_offset") or 0) > 0 and i > 0:
-                prev = next(r for r in kept if r["filename"] == leaves[i - 1])
-                p_prev = page(prev)
-                if p_prev.exists() and _check_opens(text, cache.hash_str(text), p_prev):
+                prev = next((r for r in kept if r["filename"] == leaves[i - 1]), None)
+                p_prev = page(prev) if prev else None  # None: an earlier drop emptied that leaf
+                if p_prev is not None and p_prev.exists() and _check_opens(text, cache.hash_str(text), p_prev):
                     kept.insert(kept.index(prev) + 1, {**prev, "section_path": path, "sequence": 0, "text_offset": 0})
                     for n, r in enumerate(rs, 1):
                         r["sequence"] = n
