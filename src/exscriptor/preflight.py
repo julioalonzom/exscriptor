@@ -7,7 +7,8 @@ passed. Running them by hand, from a checklist, is how one gets skipped; so
 ``preflight`` runs all of them on the manifest file itself and writes
 ``<manifest stem>.preflight.json`` beside it, bound to the file's sha256. A
 submit wrapper accepts a manifest only with a passing report whose hash
-matches -- edit one byte after preflight and it must run again.
+matches -- edit one byte after preflight and it must run again. A report from an
+older exscriptor commit stands while no file preflight imports differs.
 
 Gates:
 
@@ -114,12 +115,14 @@ Exits 1 unless every gate passes.
 """
 from __future__ import annotations
 
+import ast
 import datetime as dt
 import difflib
 import functools
 import hashlib
 import json
 import re
+import subprocess
 import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -146,7 +149,7 @@ _NUMBERED = ("chapter", "chapters", "question", "questions", "cuestión", "cuest
 XXX_PLACEHOLDER = (
     "".join(f"(?<!(?i:{re.escape(w)}) )" for w in _NUMBERED)
     + r"(?<![IVXLCDM] et )"  # a numeral joined by "et" (« disput. XXIX et XXX »)
-    + r"(?<![.*,] )(?<!\bin )\bXXX\b(?![.,;:)\]^|])(?!\s*\*)"  # « in XXX *Moral.* »: a book; « [[Psalm.XXX|… »: a link's own words
+    + r"(?<![.*,] )(?<!\bin )\bXXX\b(?![.,;:)\]^|])(?!\s*\*)(?! sqq?\b)"  # « in XXX *Moral.* »: a book; « [[Psalm.XXX|… »: a link's own words
     + r"(?!\s+(?:and|et|y|e|ac|atque|vel|or|o)\s+[IVXLCDM]+\b)(?!\s+Distinc)"
 )
 # An asterisk after a space that opens nothing: an emptied italic (« ** »,
@@ -174,7 +177,8 @@ RESIDUE = {
     # « 3^a^m »): the reader prints the caret. The print's form is « IIª IIae », « quª 1 ».
     "open superscript": re.compile(r"(?<=\w)\^[\w(][^\s^\[\]]{0,3}(?!\^)(?=[\s,.;:)\]]|$)", re.M),
     # a note opener written backwards (« vt patet [^1 … »): an inline note is « ^[ … ] », so the
-    # reader prints the bracket and caret (work 79, batch 980; schola-thomistica #599)
+    # reader prints the bracket and caret (work 79, batch 980; schola-thomistica #599). A marker
+    # paired with its « [^1]: » definition is a footnote and is set aside first (_paired_footnotes)
     "inverted note opener": re.compile(r"\[\^"),
     # two spaces between words: a key or note removed with the spaces around it (« quia [α] omnino »)
     "double space": re.compile(r"(?<=\S)[ \t]{2,}(?=\S)"),
@@ -325,6 +329,19 @@ def _residue_check_applicable(label: str, text: str) -> bool:
     return True
 
 
+_DEFINED_NOTE = re.compile(r"^ {0,3}\[\^([^\]\s]+)\]:", re.M)
+
+
+def _paired_footnotes(text: str) -> str:
+    """``text`` without the ``[^id]`` markers the reader renders: those referred to and
+    defined (« [^id]: … ») in the same text. What is left of ``[^`` is printed as it stands."""
+    if "[^" not in text:
+        return text
+    defined = set(_DEFINED_NOTE.findall(text))
+    used = set(re.findall(r"\[\^([^\]\s]+)\]", _DEFINED_NOTE.sub("", text)))
+    return re.sub(r"\[\^([^\]\s]+)\]:?", lambda m: "" if m[1] in defined & used else m[0], text)
+
+
 def _residue_unit(key: str, lang: str, content: str, greek: bool) -> list[str]:
     out: list[str] = []
     checks = {**RESIDUE, **LATIN_ONLY} if lang == "la" else RESIDUE
@@ -334,6 +351,8 @@ def _residue_unit(key: str, lang: str, content: str, greek: bool) -> list[str]:
         if label in LATIN_ONLY:
             # an Editor's note quotes the misread on purpose (« the print reads *praeAictum* »)
             text = de
+        if label == "inverted note opener":
+            text = _paired_footnotes(text)
         if not _residue_check_applicable(label, text):
             continue
         m = rx.search(text)
@@ -428,6 +447,14 @@ STALE_PROSE = (
     (r"\b(?:has|had) no works\b|\bno works (?:by|of) (?:his|hers|them)\b", "an inventory of the platform's holdings, which changes"),
     (r"\bthe only (?:edition|translation|work|text)\b", "a claim a later upload falsifies"),
     (r"\b(?:currently|so far|at present|at the time of writing)\b", "a present-tense claim that dates"),
+    # what this edition has not got: the Leonine Physics said « the Greek is held for a later
+    # transcription and is not published here » on two live works, and the Greek came that week
+    (r"\bfor (?:a )?later (?:transcription|translation|pass|batch|session)\b", "a promise about a later pass"),
+    (r"\bnot (?:yet )?(?:transcribed|published|translated) (?:here|as a text|in full)\b",
+     "a claim about what the edition lacks, which dates"),
+    (r"\b(?:presented|published|offered) (?:here )?in (?:its|the) \w+ form only\b",
+     "a claim about what the edition lacks, which dates"),
+    (r"\bno (?:Greek|Latin|English) (?:text )?(?:yet|so far)\b", "an inventory of what the edition lacks"),
 )
 
 
@@ -1498,7 +1525,14 @@ def gate_section_label(manifest) -> list[str]:
 TITLE_MARKUP = re.compile(r"\*\*|\^\[|⟦|\[\[|<[a-z!/]|\b_|_\b|\b(?:TODO|FIXME|frag_\w*)\b")
 
 
-def title_form(title: str) -> str:
+# Latin words no sentence-cased title capitalizes past its first: « Quotuplex Sit Malum », « Ac
+# Termino » (195 titles in the manifests, 2026-12). « In », « De », « Ad » may open a work's name
+# inside a title (*De amicitia*), so they say nothing.
+LATIN_TITLE_CASE = re.compile(r"(?<![.:;,?«(—–*-]) (?:Sit|Sint|Est|Sunt|Et|Ac|Atque|Vel|Sive|Seu|Quam)\b(?![.'’])")
+ENGLISH_TITLE = re.compile(r"\b(?:the|of|and)\b", re.I)
+
+
+def title_form(title: str, latin: bool = False) -> str:
     """What is wrong with a title's form, or ''. Capitals follow the handbook, not the print
     (« DE FIDE » is « De fide »); a title carries no bold, note, link, unread mark or
     placeholder; single spaces, none before a stop."""
@@ -1509,8 +1543,13 @@ def title_form(title: str) -> str:
         return f"carries {m.group(0)!r}: a title holds the words alone (italics as *…* only)"
     if title.count("*") % 2:
         return "has an unpaired '*'"
+    if "\n" in title:
+        return "runs over two lines"
     if title != title.strip() or "  " in title or re.search(r"\s[,.;:!?]", title):
         return "has a stray space"
+    if latin and not ENGLISH_TITLE.search(title) and (m := LATIN_TITLE_CASE.search(title)):
+        return (f"capitalizes{m.group(0)!s}: a Latin title takes a capital on its first word and on "
+                "names only (handbook), « Quotuplex sit malum »")
     return ""
 
 
@@ -1522,12 +1561,12 @@ def gate_title_form(manifest) -> list[str]:
     out = []
     for _, key, s in new_titles(manifest):
         for lang, title in [("", s.get("title"))] + list((s.get("title_translations") or {}).items()):
-            if title and (why := title_form(str(title))):
+            if title and (why := title_form(str(title), latin=lang in ("", "la"))):
                 out.append(f"{key}{f' [{lang}]' if lang else ''}: the title «{str(title)[:80]}» {why}")
     for w in manifest.get("works") or []:
         for title in [w.get("title")] if w.get("import_mode", "create") == "create" else [
                 (op.get("set") or {}).get("title") for op in w.get("operations") or [] if op.get("op") == "update_work"]:
-            if title and (why := title_form(str(title))):
+            if title and (why := title_form(str(title), latin=True)):
                 out.append(f"{w.get('slug')}: the work title «{title[:80]}» {why}")
     return out
 
@@ -1739,6 +1778,27 @@ def reads_as(word: str, form: str) -> bool:
     return (hit is not None and _matches(hit[0], form)) or _matches(word.replace("œ", "æ").replace("Œ", "Æ"), form)
 
 
+def not_found(word: str) -> bool:
+    """A reader's « NOTFOUND »: the crop missed the site, which is no reading of it."""
+    return re.sub(r"[^a-z]", "", word.lower()) == "notfound"
+
+
+def line_gives(line: str, word: str) -> bool:
+    """Does the printed line a reader copied hold the word they gave? A word the line breaks
+    (« sese praesen- », or « de- cente » within it) and a reading of two words count too; a
+    line without the word is another spot on the page, and its read settles nothing."""
+    toks = re.sub(r"(?<=\w)-\s+(?=\w)", "", line).split()
+    n = max(len(word.split()), 1)
+    if any(reads_as(" ".join(toks[i:i + n]), word) for i in range(len(toks))):
+        return True
+    w = _plain(word)
+    if not toks:
+        return False
+    head, tail = toks[-1], _plain(toks[0])      # cut off at the line's end, or carried over to its start
+    return (head.endswith("-") and len(_plain(head)) >= 3 and w.startswith(_plain(head))) \
+        or (len(tail) >= 4 and w.endswith(tail))
+
+
 @functools.lru_cache(maxsize=1)
 def _map_rows():
     return house.read_map(house.default_map())
@@ -1761,13 +1821,12 @@ def site_readings(paths) -> dict[str, list[tuple[str, str]]]:
     for path in [paths] if isinstance(paths, Path) else paths:
         for r in _reading_rows(path):
             line = r.get("printed_line") or ""
-            tokens = re.findall(r"[^\s]+", line)
             # ``model`` is the API's own answer field: a readings.jsonl typed into tmp/ is no reader
             # (Correctorium, 2026-12-11); any other reader records through `shared record-reads`.
             # ponytail: a typed file can imitate the field; the hash-bound durable record is the route that cannot be typed blind
             if (r.get("found") and r.get("edition") and r.get("word") and r.get("model")
                     and str(r.get("confidence") or "").lower() != "low"
-                    and any(reads_as(token, r["word"]) for token in tokens)):
+                    and not not_found(r["word"]) and line_gives(line, r["word"])):
                 out.setdefault(_plain(r["edition"]), []).append((r.get("reader") or str(path), r["word"]))
     return out
 
@@ -1783,8 +1842,8 @@ def durable_blind_readings(work_dir: Path) -> dict[str, list[tuple[str, str]]]:
     for row in _reading_rows(path):
         if not all(row.get(k) for k in ("id", "unit", "edition", "word", "reader", "crop")) or row.get("found") is not True:
             continue
-        if (str(row.get("confidence") or "").lower() == "low" or not
-                any(reads_as(token, row["word"]) for token in re.findall(r"[^\s]+", row.get("printed_line") or ""))):
+        if (str(row.get("confidence") or "").lower() == "low" or not_found(row["word"])
+                or not line_gives(row.get("printed_line") or "", row["word"])):
             continue
         if not all(re.fullmatch(r"[0-9a-f]{64}", str(row.get(k, ""))) for k in
                    ("crop_sha256", "page_sha256", "prompt_sha256")):
@@ -2457,7 +2516,7 @@ def gate_facsimile_start(manifest, ocr: dict[str, str] | None, language: str = "
     same work scores 10-40. Flagged: under ``START_MIN``, or the next leaf
     better by ``START_GAP``. ``ocr`` is ``{filename: text}``, or per column
     (``<leaf>-c1``, ``-c2``…, joined in order); None with facsimile rows
-    present is a finding. A flag is settled on the image: a fix, or a waiver
+    present and no page files is a finding. A flag is settled on the image: a fix, or a waiver
     saying what the leaf shows. The probe is the ``language`` text (the
     print's), never a translation. With ``pages`` (the work's ``edition/``),
     the leaf's own page file is the evidence where it exists: it holds the
@@ -2466,6 +2525,8 @@ def gate_facsimile_start(manifest, ocr: dict[str, str] | None, language: str = "
     rows = [r for w in manifest.get("works") or [] for r in w.get("facsimile") or []]
     if not rows:
         return []
+    if ocr is None and pages and all((pages / (IMAGE_EXT.sub("", r.get("filename") or "") + ".md")).exists() for r in rows):
+        ocr = {}            # the page files are the better witness: no OCR is needed
     if ocr is None:
         return ["facsimile rows but no leaf OCR to check section starts against "
                 "(<work>/tmp/facsimile-ocr.json, or --leaf-ocr). Generate it with: "
@@ -2482,6 +2543,8 @@ def gate_facsimile_start(manifest, ocr: dict[str, str] | None, language: str = "
         w = leaves_cache.get(stem)
         if w is None:
             cs = cols.get(stem) or []
+            if not cs and pages and (page := pages / f"{stem}.md").exists():
+                cs = [(0, facsimile.leaf_text(pages.parent, page))]
             w = leaves_cache[stem] = [t for _, v in sorted(cs) for t in map(norm, v.split()) if t]
         return w
 
@@ -2640,6 +2703,28 @@ def gate_ledger(manifest, paths: list[Path], pages: dict[str, str] | None = None
     return [p for p in out if "unit not found" not in p]
 
 
+def _around(text: str, final: str):
+    """Around each place ``final`` stands as a word: from just before it (a final that is the
+    note itself) to 300 characters past it, or to the end of the footnote that holds it."""
+    pat = re.escape(final)
+    pat = (r"(?<!\w)" if re.match(r"\w", final) else "") + pat + (r"(?!\w)" if re.search(r"\w$", final) else "")
+    notes = []  # (start, end) of each ^[...], whatever brackets it holds
+    for m in re.finditer(r"\^\[", text):
+        depth, j = 1, m.end()
+        while j < len(text) and depth:
+            depth += {"[": 1, "]": -1}.get(text[j], 0)
+            j += 1
+        notes.append((m.start(), j))
+    # a final that stands only inside a longer word (an enclitic, a word part) is still looked for
+    found = list(re.finditer(pat, text))
+    quoting = [(i, j) for i, j in notes if re.match(r"\^\[(?:⟦R-NOTE⟧\s*)?(?:\d+\.\s*)?Editor['’]s note", text[i:])]
+    if all(any(i < m.start() < j for i, j in quoting) for m in found):  # or no place at all
+        found += re.finditer(re.escape(final), text)
+    for m in found:
+        end = max([m.end() + 300] + [j for i, j in notes if i < m.start() < j])
+        yield text[max(0, m.start() - 16):end]
+
+
 def escalations_without_note(rows, pages: dict[str, str], layers) -> list[str]:
     """An unsettled reading (escalate=true) stands in the text with an editor's note saying
     what the print has (AGENTS.md); without it the best guess reads as the print
@@ -2651,8 +2736,7 @@ def escalations_without_note(rows, pages: dict[str, str], layers) -> list[str]:
             continue
         texts = [t for name, t in pages.items() if ledger.unit_matches(r["unit"], Path(name).stem)]
         texts += [t for layer in layers.values() for k, t in layer.items() if ledger.unit_matches(r["unit"], k)]
-        # from just before the final: a row whose final is the note itself
-        hits = [t[max(0, i - 16):i + len(final) + 300] for t in texts for i in [t.find(final)] if i >= 0]
+        hits = [w for t in texts for w in _around(t, final)]
         # inside a footnote the note is in plain brackets at its end (check_markers: no nesting)
         # a rubric's note travels as ^[⟦R-NOTE⟧ Editor's note: ...] (expand.EDITOR_NOTE)
         if hits and not any(re.search(r"\[(?:⟦R-NOTE⟧\s*)?(?:\d+\.\s*)?Editor['’]s note", h) for h in hits):
@@ -2950,14 +3034,16 @@ RATCHET = ("residue", "orthography", "breathing", "spelling", "quotes", "seams",
 
 
 def live_before(manifest: dict, api: str | None = None) -> dict[tuple[int, str], str]:
-    """{(section_id, language): content} of each live text a put_text replaces, while it is still current."""
+    """{(section_id, language): content} of each live text a put_text replaces or a delete_section
+    removes, while it is still current."""
     import urllib.parse
     from exscriptor import snapshot
     api = api or snapshot.credential("SCHOLA_API_URL", required=False) or snapshot.API
     out = {}
     for w in manifest.get("works") or []:
         ops = [o for o in w.get("operations") or [] if o.get("op") == "put_text" and o.get("expected_text_id")]
-        ids, current = sorted({o["section_id"] for o in ops}), {}
+        gone = [o for o in w.get("operations") or [] if o.get("op") == "delete_section"]
+        ids, current = sorted({o["section_id"] for o in ops + gone}), {}
         for i in range(0, len(ids), snapshot.PER_REQUEST):
             q = urllib.parse.urlencode([("section_ids", x) for x in ids[i:i + snapshot.PER_REQUEST]])
             path = f"/api/works/{urllib.parse.quote(str(w.get('slug')))}/sections/texts?{q}"
@@ -2966,6 +3052,10 @@ def live_before(manifest: dict, api: str | None = None) -> dict[tuple[int, str],
             t = (current.get(o["section_id"]) or {}).get(o["language"]) or {}
             if t.get("id") == o["expected_text_id"]:
                 out[(o["section_id"], o["language"])] = alignment.MILESTONE.sub("", t["content"])
+        for o in gone:
+            for lang, t in (current.get(o["section_id"]) or {}).items():
+                if t.get("id") in (o.get("expected_text_ids") or []):
+                    out[(o["section_id"], lang)] = alignment.MILESTONE.sub("", t["content"])
     return out
 
 
@@ -3005,6 +3095,59 @@ def before_manifest(manifest: dict, before: dict[tuple[int, str], str]) -> dict:
         if o.get("op") == "put_text" and (o.get("section_id"), o.get("language")) in before]}
         for w in manifest.get("works") or []]
     return m
+
+
+def _new_sections(node):
+    """Each section an add_sections operation creates, at any depth."""
+    if isinstance(node, dict):
+        if "texts" in node:
+            yield node
+        for v in node.values():
+            yield from _new_sections(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _new_sections(v)
+
+
+def moved_manifest(manifest: dict, before: dict[tuple[int, str], str]) -> dict:
+    """The paragraphs the batch moves, word for word, from one live text into another section,
+    under the key they arrive at: what a text screen finds in them the library already had.
+    A paragraph counts once, and only when it left its old place (a copy excuses nothing)."""
+    new = {(o.get("section_id"), o.get("language")): o.get("content") or ""
+           for w in manifest.get("works") or [] for o in w.get("operations") or [] if o.get("op") == "put_text"}
+    gone = {o.get("section_id") for w in manifest.get("works") or []
+            for o in w.get("operations") or [] if o.get("op") == "delete_section"}
+    pool: dict[str, Counter] = defaultdict(Counter)
+    for (sid, lang), old in before.items():
+        if (sid, lang) in new or sid in gone:
+            pool[lang] += Counter(alignment.blocks(old)) - Counter(alignment.blocks(new.get((sid, lang), "")))
+
+    def arrived(content: str, lang: str, old: str = "") -> str:
+        came = Counter(alignment.blocks(content)) - Counter(alignment.blocks(old))
+        out = []
+        for b in alignment.blocks(content):
+            if came[b] > 0 and pool[lang][b] > 0:
+                came[b] -= 1
+                pool[lang][b] -= 1
+                out.append(b)
+        return "\n\n".join(out)
+
+    works = []
+    for w in manifest.get("works") or []:
+        ops, sections = [], []
+        for o in w.get("operations") or []:
+            if o.get("op") == "put_text":
+                key = (o.get("section_id"), o.get("language"))
+                if text := arrived(o.get("content") or "", o.get("language"), before.get(key, "")):
+                    ops.append(o | {"content": text})
+            elif o.get("op") == "add_sections":
+                for sec in _new_sections(o.get("sections")):
+                    texts = [t | {"content": text} for t in sec.get("texts") or []
+                             if (text := arrived(t.get("content") or "", t.get("language")))]
+                    if texts:
+                        sections.append({"section_key": sec.get("section_key") or sec.get("slug"), "texts": texts})
+        works.append({"slug": w.get("slug"), "operations": ops, "sections": sections})
+    return {"works": works}
 
 
 def _ratchet_key(gate: str, finding: str) -> tuple[str, int]:
@@ -3238,7 +3381,8 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
     }
     fac_store.save()
     before, prior, ratchet_info = {}, {}, {}
-    if not offline and any(o.get("op") == "put_text" for w in works_list or [] for o in w.get("operations") or []):
+    if not offline and any(o.get("op") in ("put_text", "delete_section")
+                           for w in works_list or [] for o in w.get("operations") or []):
         try:
             before = live_before(manifest)
         except SystemExit as e:  # the platform unreadable: the whole section answers
@@ -3255,6 +3399,18 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
                  "duplicates": gate_duplicates(bm), "gloss": gate_gloss(bm, source_language),
                  "translation": gate_translation(bm, source_language),
                  **({"unknown": gate_unknown(bm, vocab, judged, own_verdicts, backed=backed)} if judged else {})}
+        # a moved paragraph answers to the gates that read it alone; seams, parity and duplicates
+        # depend on its neighbours, so a move earns nothing there
+        mm = moved_manifest(manifest, before)
+        links_moved = gate_links(mm, src_docs)
+        for gate, found in (("residue", gate_residue(mm)), ("text-screen", gate_text_screen(mm)),
+                            ("orthography", gate_orthography(mm, allow)), ("breathing", gate_breathing(mm)),
+                            ("spelling", gate_spelling(mm, spelling, allow)), ("quotes", gate_quotes(mm)),
+                            ("scripture", links_moved[0]), ("library", links_moved[1]),
+                            ("link-targets", gate_link_targets(mm)),
+                            *([("unknown", gate_unknown(mm, vocab, judged, own_verdicts, backed=backed))]
+                              if judged else [])):
+            prior[gate] = prior[gate] + found
         try:
             prior["facsimile-coverage"] = refreshed_coverage(manifest, blank)
         except SystemExit as e:
@@ -3415,6 +3571,49 @@ def report_path(manifest_path: Path) -> Path:
     return manifest_path.with_name(f"{manifest_path.stem}.preflight.json")
 
 
+def _imported(src: Path, name: str = "preflight") -> set[str]:
+    """The files of ``src``'s modules that ``name`` imports, itself included, read from the source."""
+    seen: set[str] = set()
+    todo = ["__init__", name]
+    while todo:
+        path = src / f"{todo.pop()}.py"
+        if path.name in seen or not path.exists():
+            continue
+        seen.add(path.name)
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom):
+                base = node.module or ""
+                if node.level:  # from . import x / from .x import y
+                    base = f"exscriptor.{base}".rstrip(".")
+                names = [f"{base}.{a.name}" for a in node.names] + [base]
+            elif isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            else:
+                continue
+            todo += [n.split(".")[1] for n in names if n.startswith("exscriptor.")]
+    return seen
+
+
+def other_code(ran: str | None, now: str | None, root: Path = release.ROOT) -> str | None:
+    """None when a report written by commit ``ran`` still stands under ``now``: nothing preflight
+    runs differs between them. A module it does not import may change; one it imports, or a data
+    file or dependency, means run it again, as does any commit that cannot be compared."""
+    if ran == now:
+        return None
+    refusal = f"preflight ran on other exscriptor code ({ran}), this is {now}"
+    if not ran or not now or "+dirty" in ran + now:
+        return f"{refusal}; run preflight again"
+    try:
+        changed = release._git(root, "diff", "--name-only", "--no-renames", ran, now,
+                               "--", "src", "pyproject.toml").splitlines()
+    except (subprocess.SubprocessError, OSError):
+        return f"{refusal}; run preflight again"
+    needed = {f"src/exscriptor/{f}" for f in _imported(root / "src" / "exscriptor")}
+    if forced := [f for f in changed if f in needed or not f.endswith(".py")]:
+        return f"{refusal}, and {', '.join(forced)} changed; run preflight again"
+    return None
+
+
 def verify(manifest_path: Path) -> str | None:
     """None if a passing report matches the manifest bytes, else the reason."""
     rp = report_path(manifest_path)
@@ -3423,8 +3622,8 @@ def verify(manifest_path: Path) -> str | None:
     rep = json.loads(rp.read_text(encoding="utf-8"))
     if rep.get("sha256") != hashlib.sha256(manifest_path.read_bytes()).hexdigest():
         return "the manifest changed after preflight; run preflight again"
-    if (ran := rep.get("exscriptor")) != (now := release.identity()):
-        return f"preflight ran on other exscriptor code ({ran}), this is {now}; run preflight again"
+    if refusal := other_code(rep.get("exscriptor"), release.identity()):
+        return refusal
     if not rep.get("passed"):
         failed = [g for g, v in rep.get("gates", {}).items() if not v.get("passed")]
         return f"preflight failed: {', '.join(failed)}"

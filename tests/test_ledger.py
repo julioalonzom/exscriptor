@@ -313,3 +313,13 @@ def test_a_final_reading_holds_when_a_citation_in_it_is_linked_later():
     r = dict(decided(), quoted="Item, questione 55, articulo 2, dicit", final="Item, questione 55, articulo 2, dicit")
     text = "1. Item, [[questione 55, articulo 2|summa-theologiae:pars.I/quaestio.55/articulus.2]], dicit quod omnes species."
     assert lg.check([r], {"m@la": {"q1": text}}) == []
+
+
+def test_a_printers_error_row_carries_the_note_and_is_no_best_guess():
+    """Three slips of the print were filed as misreadings, which says the reader erred."""
+    slip = row(category="printer-error", verdict="editorial-note", rung="context", evidence="Ps. 81, 6",
+               quoted="Psalm. 8.", final="Psalm. 81.^[Editor's note: the print reads Psalm. 8.; read Psalm. 81.]")
+    assert lg.validate([lg.normalize(slip)]) == []
+    assert "editor's note" in lg.validate([lg.normalize(dict(slip, final="Psalm. 81."))])[0]
+    got = lg.summary([lg.normalize(slip)])
+    assert got["by_category"] == {"printer-error": 1} and got["best_guesses"] == []

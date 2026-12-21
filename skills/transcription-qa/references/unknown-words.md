@@ -51,7 +51,7 @@ Rules:
   gate refuses an accepting verdict without that note, and the note alone is
   not enough: a recorded blind read must give the form (`hard-sites.md`,
   `qa-reports/blind-readings.jsonl`), or the leaf OCR
-  (`tmp/facsimile-ocr.json`) must have it.
+  (`tmp/facsimile-ocr.json`, written by `exscriptor.shared ocr`) must have it.
 - **Unsure** rows are read on the scan, one adjudication each
   (`hard-sites.md`). The verdict becomes the reading, with
   `scan:` in the note.

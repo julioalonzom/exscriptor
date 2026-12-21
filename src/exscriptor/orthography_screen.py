@@ -236,9 +236,20 @@ def manifest_units(manifest: dict, language: str = "la", titles: bool | None = N
 
     auto_titles = has_language_text(root) if titles is None else titles
 
+    def only_other_languages(work) -> bool:
+        """A work that carries texts, none in ``language``: its titles are in theirs
+        (City of God, ``original_language`` la, is here in English only)."""
+        def texts(node) -> bool:
+            if isinstance(node, dict):
+                return bool(node.get("texts")) or any(texts(v) for v in node.values())
+            return isinstance(node, list) and any(texts(v) for v in node)
+        return texts(work) and not has_language_text(work)
+
     def walk(node, key_hint="", work_lang=None):
         if isinstance(node, dict):
             work_lang = node.get("original_language", work_lang)
+            if titles is None and "original_language" in node and only_other_languages(node):
+                work_lang = "other"
             key = node.get("section_key") or node.get("slug") or key_hint
             if "section_key" in node and isinstance(node.get("title"), str) \
                     and (work_lang == language if work_lang and titles is None

@@ -92,6 +92,9 @@ python3 -m exscriptor.spotcheck sample-translation <work>/manifests/<stem>.json 
 python3 -m exscriptor.spotcheck grade-translation <work> --target en --manifest <work>/manifests/<stem>.json [--source live.json]
 ```
 
+After fixing a defect, run `sample-translation` again: unchanged pairs keep
+their reviews; review only the new ids (the repaired pair and a fresh one).
+
 `exscriptor.preflight` enforces `spot-check-translation` automatically
 whenever `spotcheck/translation-<lang>.manifest.json` exists (or
 `--require-spot-check` / `work.json` `"spot_check": true` is set).
