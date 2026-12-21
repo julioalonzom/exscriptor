@@ -1506,7 +1506,14 @@ def gate_section_label(manifest) -> list[str]:
 TITLE_MARKUP = re.compile(r"\*\*|\^\[|⟦|\[\[|<[a-z!/]|\b_|_\b|\b(?:TODO|FIXME|frag_\w*)\b")
 
 
-def title_form(title: str) -> str:
+# Latin words no sentence-cased title capitalizes past its first: « Quotuplex Sit Malum », « Ac
+# Termino » (195 titles in the manifests, 2026-12). « In », « De », « Ad » may open a work's name
+# inside a title (*De amicitia*), so they say nothing.
+LATIN_TITLE_CASE = re.compile(r"(?<![.:;,?«(—–*-]) (?:Sit|Sint|Est|Sunt|Et|Ac|Atque|Vel|Sive|Seu|Quam)\b(?![.'’])")
+ENGLISH_TITLE = re.compile(r"\b(?:the|of|and)\b", re.I)
+
+
+def title_form(title: str, latin: bool = False) -> str:
     """What is wrong with a title's form, or ''. Capitals follow the handbook, not the print
     (« DE FIDE » is « De fide »); a title carries no bold, note, link, unread mark or
     placeholder; single spaces, none before a stop."""
@@ -1517,8 +1524,13 @@ def title_form(title: str) -> str:
         return f"carries {m.group(0)!r}: a title holds the words alone (italics as *…* only)"
     if title.count("*") % 2:
         return "has an unpaired '*'"
+    if "\n" in title:
+        return "runs over two lines"
     if title != title.strip() or "  " in title or re.search(r"\s[,.;:!?]", title):
         return "has a stray space"
+    if latin and not ENGLISH_TITLE.search(title) and (m := LATIN_TITLE_CASE.search(title)):
+        return (f"capitalizes{m.group(0)!s}: a Latin title takes a capital on its first word and on "
+                "names only (handbook), « Quotuplex sit malum »")
     return ""
 
 
@@ -1530,12 +1542,12 @@ def gate_title_form(manifest) -> list[str]:
     out = []
     for _, key, s in new_titles(manifest):
         for lang, title in [("", s.get("title"))] + list((s.get("title_translations") or {}).items()):
-            if title and (why := title_form(str(title))):
+            if title and (why := title_form(str(title), latin=lang in ("", "la"))):
                 out.append(f"{key}{f' [{lang}]' if lang else ''}: the title «{str(title)[:80]}» {why}")
     for w in manifest.get("works") or []:
         for title in [w.get("title")] if w.get("import_mode", "create") == "create" else [
                 (op.get("set") or {}).get("title") for op in w.get("operations") or [] if op.get("op") == "update_work"]:
-            if title and (why := title_form(str(title))):
+            if title and (why := title_form(str(title), latin=True)):
                 out.append(f"{w.get('slug')}: the work title «{title[:80]}» {why}")
     return out
 
