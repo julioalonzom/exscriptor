@@ -86,3 +86,10 @@ def test_submit_cuts_a_refused_part_into_single_blocks(tmp_path, monkeypatch):
     r = CliRunner().invoke(g.app, ["submit", str(tmp_path), "--brief", str(tmp_path / "brief.md"), "--model", "models/m"])
     assert r.exit_code == 0 and "4 parts to submit" in r.output
     assert [(u["lo"], u["hi"]) for u in json.loads((run / "jobs.json").read_text())[0]["units"]] == [(1, 1), (2, 2), (3, 3), (4, 4)]
+
+
+def test_spent_totals_every_response_and_counts_thinking_as_output(tmp_path):
+    u = tmp_path / "usage.jsonl"
+    u.write_text('{"prompt_tokens": 1000, "candidates_tokens": 200, "thoughts_tokens": 50}\n'
+                 '{"prompt_tokens": 500, "candidates_tokens": 100, "thoughts_tokens": null}\n')
+    assert g.spent(u) == "spent so far: 1,500 input, 350 output tokens (50 of them thinking)"
