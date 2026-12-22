@@ -482,3 +482,17 @@ def test_a_readers_slip_is_settled_only_by_two_recorded_reads_of_the_image(tmp_p
     assert rep["passed"] and rep["total_errors"] == 0
     record("fourth", lambda s: s["b"] or "nihil")  # a read that disagrees reopens it
     assert not sc.verify(wd)["passed"]
+
+
+def test_a_translation_sample_holds_with_and_without_line_milestones(tmp_path):
+    """The commands read the manifest with its Bekker marks, preflight checks it without them: one sample
+    must answer for both (the Politics' was « stale » the moment it was drawn, 2026-12-23)."""
+    wd, mp, m = _make_translated_manifest(tmp_path)
+    for t in m["works"][0]["sections"][0]["texts"]:
+        t["content"] = "{{1252a1}}" + t["content"].replace(". ", ". {{1252a2}}").replace(" non ", " {{1252a2}}non ")
+    mp.write_text(json.dumps(m), encoding="utf-8")
+    sc.sample_translation(mp, target="en", count=2)
+    assert "{{" not in (wd / "spotcheck" / "translation-en.tasks.jsonl").read_text(encoding="utf-8")
+    for seen in (m, sc.alignment.without_milestones(m)):
+        errors = sc.verify_translation(wd, target="en", manifest=seen)["integrity_errors"]
+        assert not any("stale" in e for e in errors), errors

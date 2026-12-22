@@ -809,6 +809,7 @@ def _brought(manifest: dict, source_language: str) -> list[tuple[bool, dict]]:
 def _published_blocks(manifest: dict, target: str, source_language: str) -> set[str]:
     """Blocks of the translations into ``target`` that are their translator's published work: the source
     names a translator and the text is no contribution of ours. They are given as printed, mistakes included."""
+    manifest = alignment.without_milestones(manifest)  # as _translation_pairs
     records = {s.get("source_key"): s for s in manifest.get("sources") or []}
     out: set[str] = set()
     for translated, t in _brought(manifest, source_language):
@@ -835,6 +836,8 @@ def _translation_pairs(
     src_docs: list[dict] = (),
 ) -> tuple[list[dict], str]:
     """Extract all eligible (source, target) block pairs and a combined pairs_sha256."""
+    # preflight hands in text without its Bekker or Stephanus marks, the commands text with them: one form for both
+    manifest, src_docs = alignment.without_milestones(manifest), alignment.without_milestones(list(src_docs))
     raw_pairs = alignment.pairs_by_section(manifest, source_language, target, list(src_docs))
     eligible: list[dict] = []
     short: list[dict] = []
