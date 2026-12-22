@@ -112,10 +112,11 @@ TITLES = (
     Title(("aristotelis-topica",), r"Topic(?:orum|a|\.)|Topics",
           _ARISTOTLE, chapters=False, stop=_COMMENT + r"|Cicer|M\.\s*T", rivals=_THOMAS_TOO),
     # Book XI is never settled: until book K was translated « XI Metaph. » was Lambda, our XII. The Leonine's
-    # notes count as Didot does, without alpha (« *Metaphys.* lib. VI, cap. X, n. 3. – S. Th. lib. VII »)
-    Title(("aristotelis-metaphysica",), r"Metaph(?:ysi(?:corum|cae|cæ|ca|c\.)|ys\.|\.)|Metaphysics",
+    # notes count as Didot does, without alpha (« *Metaphys.* lib. VI, cap. X, n. 3. – S. Th. lib. VII »), and
+    # so do the moderns who write « *Metaph.* l. 4, c. 12, 1019 a 15 »: title, then « lib. », is never settled
+    Title(("aristotelis-metaphysica",), r"Metaph(?:ysi(?:corum|cae|cæ|ca|c\.)|ys\.|\.)(?!\*{0,2},?\s*(?:lib|l)\.\s*[IVXL\d])|Metaphysics",
           _ARISTOTLE, chapters=False, rivals=_THOMAS_TOO + r"|Algaz", unsettled=(11,),
-          stop=_COMMENT + r"|n\.\s*\d|[IVXLCivxlc]+[.,]\s*(?:n\.\s*)?[\d–-]|(?:\d[\d,\s]*)?[–;-]\s*[Ss]\.\s*Th|α|ed\."),
+          stop=_COMMENT + r"|n\.\s*\d|[IVXLCivxlc]+[.,]\s*(?:n\.\s*)?[\d–-]|[^\[\]]{0,60}?[Ss]\.\s*Th\.|α|ed\."),
     # Cicero's De inventione and the ad Herennium are « Rhetorica » too
     Title(("aristotelis-rhetorica",), r"Rh?eth?or(?:icorum|icae|ica|ic\.|\.)|Rhetoric",
           _ARISTOTLE, chapters=False, named=True, stop=_COMMENT + r"|ad\s+(?:C\.\s*)?(?:Heren|Alex)|Cicer|M\.\s*T",
