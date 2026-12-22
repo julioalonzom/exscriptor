@@ -806,6 +806,19 @@ def _brought(manifest: dict, source_language: str) -> list[tuple[bool, dict]]:
     return out
 
 
+def _published_blocks(manifest: dict, target: str, source_language: str) -> set[str]:
+    """Blocks of the translations into ``target`` that are their translator's published work: the source
+    names a translator and the text is no contribution of ours. They are given as printed, mistakes included."""
+    records = {s.get("source_key"): s for s in manifest.get("sources") or []}
+    out: set[str] = set()
+    for translated, t in _brought(manifest, source_language):
+        record = records.get(t.get("source_key")) or {}
+        if (translated and t["language"] == target and record.get("translator_name")
+                and (t.get("rights_basis") or record.get("rights_basis")) not in (None, "own_contribution")):
+            out.update(alignment.blocks(t["content"]))
+    return out
+
+
 def needs_scan_check(manifest: dict, source_language: str = "la") -> bool:
     """Does the batch bring an original-language text that no second-witness collation answers for?
     (A digital source's text answers to preflight's ``witness`` gate instead.)"""
@@ -1009,7 +1022,10 @@ def verify_translation(
     out_dir: Path | None = None,
     write_report: bool = False,
 ) -> dict:
-    """Verify semantic translation spot-check integrity and critic verdicts."""
+    """Verify semantic translation spot-check integrity and critic verdicts.
+
+    A defect counts, except the mistake of a published translation's own translator: its review row
+    carries ``"as_printed": "<edition and page where the print reads so>"``."""
     dest = out_dir or (work_dir / "spotcheck")
     m_path = dest / f"translation-{target}.manifest.json"
     r_path = dest / f"translation-{target}.reviews.jsonl"
@@ -1031,11 +1047,15 @@ def verify_translation(
 
     m_raw = m_path.read_bytes()
     rec = json.loads(m_raw.decode("utf-8"))
+    published: set[str] = set()  # ids of sampled pairs from a published translation
     if manifest is not None:
         eligible, _ = _translation_pairs(
             manifest, target=target, source_language=rec.get("source_language", source_language), src_docs=src_docs
         )
-        changed = [t["id"] for t in rec.get("tasks") or [] if _same_pair(t, eligible) is None]
+        pairs = {t["id"]: _same_pair(t, eligible) for t in rec.get("tasks") or []}
+        changed = [tid for tid, pair in pairs.items() if pair is None]
+        theirs = _published_blocks(manifest, target, rec.get("source_language", source_language))
+        published = {tid for tid, pair in pairs.items() if pair and pair["target"] in theirs}
         sections = {p["section_key"] for p in eligible}
         added = sorted(sections - set(rec.get("sections", sections)))
         if changed or added:
@@ -1134,7 +1154,15 @@ def verify_translation(
         }
         if verdict == "defect":
             entry["defect_summary"] = str(row.get("defect_summary") or note)
-            defects.append(entry)
+            printed = str(row.get("as_printed") or "").strip()
+            if tid in published and re.search(r"\d", printed):
+                entry["as_printed"] = printed
+            else:
+                if tid in published:
+                    entry["defect_summary"] += (
+                        ' (a published translation: look at its print. If our copy departs from it, fix the copy; if the '
+                        'print reads so, it stands: add "as_printed": "<edition, page>" to the review)')
+                defects.append(entry)
         review_rows.append(entry)
 
     defect_rate = round(len(defects) / max(len(tasks), 1), 5) if tasks else 1.0
@@ -1196,7 +1224,8 @@ def translation_findings_for_preflight(
                 f"{d.get('defect_summary') or d.get('note')}"
             )
         if rep["passed"]:
-            info[lang] = f"PASSED (0/{rep['count']} defects)"
+            stand = sum("as_printed" in r for r in rep["reviews"])
+            info[lang] = f"PASSED (0/{rep['count']} defects" + (f", {stand} the translator's own, as printed)" if stand else ")")
         else:
             info[lang] = f"FAILED ({len(rep['defects'])} defect(s), {len(rep['integrity_errors'])} integrity error(s))"
     return findings, info
