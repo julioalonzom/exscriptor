@@ -2377,6 +2377,24 @@ def test_independent_reading_of_a_translation_that_reports_a_dropped_sentence_re
     assert "grace moving the will is missing" in finding
 
 
+def test_independent_reading_lets_a_published_translations_own_mistake_stand_but_never_ours(tmp_path):
+    from exscriptor import spotcheck as sc
+
+    def gate(basis, **row):
+        m = manifest()
+        m["sources"] = [{"source_key": "owen", "translator_name": "O. F. Owen", "rights_basis": "public_domain_life_70"}]
+        m["works"][0]["sections"][0]["texts"][1] |= {"source_key": "owen", "rights_basis": basis}
+        wd, path = make_work(tmp_path, m)
+        _reviews(wd, sc.sample_translation(path), verdict="defect", terminology_ok=False,
+                 defect_summary="act is rendered as habit", **row)
+        return pf.run(path, work_dir=wd)["gates"]["spot-check-translation"]
+
+    assert "look at its print" in gate("public_domain_life_70")["findings"][0]
+    assert not gate("public_domain_life_70", as_printed="the print has it")["passed"]   # no page named
+    assert gate("public_domain_life_70", as_printed="London 1853, p. 612")["passed"]
+    assert not gate("own_contribution", as_printed="London 1853, p. 612")["passed"]
+
+
 def test_a_page_turn_mark_left_by_the_reader_is_residue():
     from exscriptor.preflight import RESIDUE
     rx = RESIDUE["page-turn mark"]

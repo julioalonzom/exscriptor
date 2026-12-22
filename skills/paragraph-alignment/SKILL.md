@@ -95,6 +95,13 @@ python3 -m exscriptor.spotcheck grade-translation <work> --target en --manifest 
 After fixing a defect, run `sample-translation` again: unchanged pairs keep
 their reviews; review only the new ids (the repaired pair and a fresh one).
 
+A published translation is given as printed, its mistakes included. The critic
+still reports what it finds; then look at the translation's own print. Where our
+copy departs from it, fix the copy. Where the print reads so, the defect stands:
+add `"as_printed": "<edition, page>"` to that review row, and list it for the
+translator or the editor. The field counts only for a text whose source names a
+translator and is not our own contribution.
+
 `exscriptor.preflight` requires it (`spot-check-translation`, never waived) of
 every translation a batch brings, `append_texts` included; only edit batches
 are exempt. For a work whose original is not Latin, pass `--source-language`
