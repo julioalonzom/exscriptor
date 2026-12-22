@@ -2291,3 +2291,11 @@ def test_a_deleted_sections_paragraph_moves_with_it(monkeypatch):
     before = pf.live_before(m)
     assert before == {(1, "la"): "Primum.", (2, "la"): "Tertium."}
     assert pf.moved_manifest(m, before)["works"][0]["operations"][0]["content"] == "Primum."
+
+
+def test_print_reads_keeps_greek_accents():
+    def doc(note):
+        return {"works": [{"slug": "w", "original_language": "grc", "sections": [{"section_key": "s1", "texts": [
+            {"language": "grc", "content": "βέλτιον^[Editor's note: " + note + "]"}]}]}]}
+    assert pf.gate_print_reads(doc("the print reads βελτιον; read βέλτιον.")) == []
+    assert pf.gate_print_reads(doc("the print reads βέλτιον; read βέλτιον."))  # oxia or tonos, the same word
