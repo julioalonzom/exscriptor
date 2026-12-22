@@ -9,3 +9,11 @@ def test_markdown_block_count_counts_no_footnote_definition():
     if text_screen.markdown_block_count("x") is None:
         return
     assert text_screen.markdown_block_count(text) == 2
+
+
+def test_low_high_quotes_pair_up():
+    from exscriptor.text_screen import unpaired_quotes
+    assert unpaired_quotes("ἔφη „οὔπω γε,“ ἔφη. „ἀλλὰ πότε;“", "grc") == []
+    assert unpaired_quotes("„a\n\n„b“ then “c”", "de") == []  # a quotation reopened on the next paragraph
+    assert unpaired_quotes("„ἀλλὰ πότε; ἔφη.", "grc")
+    assert unpaired_quotes("ἀλλὰ πότε;“ ἔφη.", "grc")

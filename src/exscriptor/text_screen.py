@@ -106,13 +106,15 @@ def unpaired_quotes(text: str, language: str = "") -> list[str]:
     found = []
     for opening, closing in (("“", "”"), ("«", "»")):
         open_at: int | None = None
+        low = False  # inside „…“, the German and Greek-print pair, “ closes
         for offset, paragraph in _paragraphs(text):
             for i, ch in enumerate(paragraph):
-                if ch == opening:
+                if ch == opening and not (low and ch == "“") or ch == "„" and opening == "“":
                     if open_at is not None and paragraph[:i].strip():
                         found.append(_example(text, open_at, open_at + 1))
-                    open_at = offset + i
-                elif ch == closing:
+                    open_at, low = offset + i, ch == "„"
+                elif ch == closing or low and ch == "“":
+                    low = False
                     if open_at is None:
                         found.append(_example(text, offset + i, offset + i + 1))
                     open_at = None
