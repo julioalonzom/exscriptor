@@ -2303,3 +2303,12 @@ def test_print_reads_keeps_greek_accents():
             {"language": "grc", "content": "βέλτιον^[Editor's note: " + note + "]"}]}]}]}
     assert pf.gate_print_reads(doc("the print reads βελτιον; read βέλτιον.")) == []
     assert pf.gate_print_reads(doc("the print reads βέλτιον; read βέλτιον."))  # oxia or tonos, the same word
+
+
+def test_a_page_turn_mark_left_by_the_reader_is_residue():
+    from exscriptor.preflight import RESIDUE
+    rx = RESIDUE["page-turn mark"]
+    assert rx.search("est iudicium infalli-[continuat in p. 228] bile")
+    assert rx.search("the supreme Pon-[continued on p. 231] tiff")
+    assert not rx.search("ut dictum est^[Continuat hoc argumentum Caietanus.] supra")
+    assert not rx.search("quod [continuatur] in rebus")

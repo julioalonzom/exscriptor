@@ -180,6 +180,9 @@ RESIDUE = {
     # the editor. Say it in an ^[Editor's note: …] beside the best reading, or finish the text.
     "editorial remark": re.compile(r"(?<!\^)\[(?![^\]]*Editor['’]s note)[^\[\]\n]{0,60}\b(?:print|faded|"
                                    r"unreadable|smudged|blurred|obscured|truncated|sigla)\b[^\[\]\n]{0,60}\]", re.I),
+    # a reader's page-turn mark (« iudicium infalli-[continuat in p. 228] bile »): 58 of them live in
+    # Billuart III until 2026-12-22, half of them inside a word
+    "page-turn mark": re.compile(r"(?<!\^)\[(?:continuat|continued|contin[uú]a)\b[^\[\]\n]{0,40}\](?!\()", re.I),
     # a raised letter written with an opening caret and no closing one (« II^a II^ae », « qu^a 1 »,
     # « 3^a^m »): the reader prints the caret. The print's form is « IIª IIae », « quª 1 ».
     "open superscript": re.compile(r"(?<=\w)\^[\w(][^\s^\[\]]{0,3}(?!\^)(?=[\s,.;:)\]]|$)", re.M),
