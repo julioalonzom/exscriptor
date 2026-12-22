@@ -11,15 +11,12 @@ Blocking violations (``seam_violations``; stage nothing until there are 0):
      letter (a continuation that was split off, or a miscapitalization).
   2. PAIR-SEAM   : paragraph i does not end with a sentence terminal AND the
      next paragraph (non-list) starts lowercase: one paragraph, split in two.
-  3. TAIL-TERMINAL: the LAST paragraph does not end a sentence (or ends in a
-     hyphen or an abbreviation such as ``etc.``): the text stops mid-sentence,
-     so the next page was not transcribed or a chunk boundary cut it.
-  4. NOTE-END (``note_violations``): an inline footnote body does not end
-     with a terminal (or a non-Latin-script letter): the note was cut in
-     half, usually a note continuing on the next page whose second half
-     was parsed as body text.
+  3. TAIL-TERMINAL: the LAST paragraph stops on a word, a comma or a hyphen:
+     the next page was not transcribed or a chunk boundary cut it.
+  4. NOTE-END (``note_violations``): an inline footnote body left open (hyphen,
+     comma, hanging word), or closed early on its own lemma bracket.
 
-Lists, structural headings, short bold title lines and colonic lead-ins
+Lists, headings, verse, set-off quotations and colonic lead-ins
 (``...las siguientes:``) are exempt; a trailing inline footnote is stripped
 before the terminal check.
 
@@ -40,7 +37,6 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import unicodedata
 from pathlib import Path
 
 import typer
@@ -91,11 +87,14 @@ _LIST = re.compile(
     # Ordinal labels include masculine `1º`, feminine `1ª` (Merkelbach numbers
     # his points and sub-points `1ª est prudentia`), and superscript forms
     # handled in _first_letter.
-    r"^\s*\*{0,2}(?:\d+[.)]|\d+\s+[a-z][.)]|\d+[°ºª]\*{0,2}(?:\.|\s)|[a-z]\*{0,2}\)|[α-ω]{1,2}\*{0,2}\)|[ivxlcdm]+\)|\((?:[ivxlcdm]+|[a-z]|\d+)\)\s|[•\-\u2013\u2014·]\s|"
+    r"^\s*\*{0,2}(?:\d+[.)]|\d+\s+[a-z][.)]|\d+[°ºª]\*{0,2}(?:[.)]|\s)|[a-z]\*{0,2}\)|[α-ω]{1,2}\*{0,2}\)|[ivxlcdm]+\)|\((?:[ivxlcdm]+|[a-z]|\d+)\)\s|[•\-\u2013\u2014·]\s|"
     r"(?:Primero|Segundo|Tercero|Cuarto|Quinto)\s*[:.]|"
     # Scholastic reply labels: `ad 2. Deus Israel…`, `ad b) dist.: …`.
     r"ad\s+(?:\d+|[a-z])\*{0,2}[.)]|"
-    r"\*{1,2}\s)")
+    r"\*{1,2}\s|"
+    # « δ. die … », « c. A principal agent … »: a letter and its period (a capital after a
+    # Latin letter, so « i. e. » and « c. 4 » stay seams)
+    r"[α-ω]\.\s|(?-i:[a-h]\.\s+[A-ZÀ-Ý]))")
 # A leading ellipsis marks a DELIBERATE mid-phrase continuation (the print's
 # dot-glyph convention in Felder's intro, pp. 2-3: '…de Deo rebusque
 # divinis.'), not an accidental seam split — exempt from lowercase-start.
@@ -188,8 +187,32 @@ def _first_letter(s: str) -> str:
     return ""
 
 
+_NOTE_REF = re.compile(r"\[\^[^\]\n]+\]")
+
+
+# « …Unde sit » / « …there must be premised the following »: a lead-in to what the next section sets out
+_LEAD_IN = re.compile(
+    r"\b(?:sit|sea|be it|it be|there be|the following|sequens|aperiet|mostrará|will (?:disclose|reveal))$", re.I)
+
+
+def _verse(blocks: list[str], i: int) -> bool:
+    """Block i is a line of verse: one of three single short lines in a row, two of them open-ended."""
+    for j in range(max(i - 2, 0), min(i, len(blocks) - 3) + 1):
+        run = blocks[j:j + 3]
+        if all(len(x) < 80 and "\n" not in x for x in run) and sum(not _TERMINAL.search(x) for x in run) >= 2:
+            return True
+    return False
+
+
+def _display(b: str) -> bool:
+    """A quotation or verse set off from the prose; the sentence around it may run on."""
+    if b.rstrip("* ").endswith("-"):
+        return False  # « …eccle-* » || « *siasticam… » is a word cut in two
+    return bool(_BLOCKQUOTE.match(b)) or (b.startswith("*") and not b.startswith("**") and b.endswith("*"))
+
+
 def _nterm(b: str) -> bool:
-    strip = (_strip_trailing_note(b).strip() or b)
+    strip = _NOTE_REF.sub("", _strip_trailing_note(b)).strip() or b
     strip = re.sub(r"\s*[—–]+\s*$", "", strip)
     # Latin abbreviations are not sentence terminals (e. g. / i. e. / v. g.
     # / sc. / scil. / etc.) — a block ending in one is mid-sentence. The
@@ -221,44 +244,47 @@ def _closes_on_etc(block: str, nxt: str | None) -> bool:
     return bool(first) and first.isupper()
 
 
-# Two print conventions that end a complete note without a terminal: a margin label set as
-# a note (« Divisio summae », Torquemada: 2,147 waivers), at most six words opening in a
-# capital; and a citation ending on its number (« art. 2 », « Pa VII, 100b »). A note cut in
-# two ends on a comma or mid-clause, and stays flagged.
-_LABEL_NOTE = re.compile(r"^[*_\s]*[A-ZÀ-Ý][^,;:\n]*$(?<![,;])")
-# (arabic, or a capital roman after « capítulo », « Luc. » or a comma: « chapter VI », « Matth. IX, XII »)
-_CITATION_END = re.compile(r"\d+[a-z]?$|\b[IVXL]{2,}$|(?:[.,]|\bchapter|\bcapítulo|\bbook|\blibro) [IVX]$")
+# A note without a full stop is the print's habit (a margin label, a citation, an apparatus
+# line): only a body left open was cut. It ends on a hyphen, a comma or a word that cannot
+# end a sentence.
+_NOTE_HANGING = re.compile(
+    r"(?:^|[\s,(])(?:quod|quem|quia|quoniam|et|ut|sed|nam|enim|cum|si|vel|aut|ac|atque|nec|neque|de|ad|"
+    r"that|and|the|of|which|que|y|el|la|los|las|porque)$")
+_CITATION_END = re.compile(r"\d+[a-z]?$|\b[IVXL]+$")
 
-def _note_end_ok(body: str) -> bool:
-    """A footnote body is complete when it ends in a sentence terminal
-    (possibly inside emphasis/quotes), or in a non-Latin-script letter
-    (Greek/Hebrew/Syriac quotations carry no terminal punctuation).
-    A body ending in a comma, a conjunction or a lowercase Latin word was
-    cut in half: the rest of the note was parsed as body text."""
-    strip = body.strip()
-    strip = re.sub(r"[\*\_»\"'’”“„‘‚‹\)\]]+$", "", strip).rstrip()  # German closes with “
-    if not strip:
-        return True
-    if (_LABEL_NOTE.match(strip) and len(strip.split()) <= 6) or _CITATION_END.search(strip):
-        return True
-    if _TERMINAL.search(strip) or strip.endswith(":") or strip.endswith(";"):
-        return True
-    last = strip[-1]
-    while len(strip) > 1 and not last.isalpha():
-        # a trailing vowel point or other combining mark belongs to the
-        # letter before it (Hebrew pointings end many notes)
-        if unicodedata.category(last) not in ("Mn", "Me"):
-            break
-        strip = strip[:-1]
-        last = strip[-1]
-    return last.isalpha() and not last.isascii()
+
+def _note_end_ok(body: str, after: str = "") -> bool:
+    """False when the footnote body was cut in two. ``after`` is the rest of the block:
+    a comma after a citation's number (« epist. 31,^] », the sentence going on) is the
+    sentence's own."""
+    strip = re.sub(r"[\*\_»\"'’”“„‘‚‹\)\]\s]+$", "", body.strip())
+    if strip.endswith(("-", "¬")):
+        return False
+    if strip.endswith(","):
+        return bool(after.strip() and _CITATION_END.search(strip[:-1].rstrip("*_ ")))
+    # a discursive note (not a citation) that stops on a bare word, the sentence's period not after it
+    last = body.rstrip()[-1:]  # a Greek or Hebrew quotation carries no terminal
+    if len(body.split()) >= 25 and last.isalpha() and last.isascii() and not after.lstrip("] ").startswith("."):
+        return False
+    return not _NOTE_HANGING.search(strip)
+
+
+def _closes_unopened(text: str) -> bool:
+    """A « ] » with no « [ » before it: the note closed on its own lemma bracket
+    (« ^[24 catholicum] caro factum BCX.] ») and the rest of it fell into the text."""
+    depth = 0
+    for c in text:
+        depth += {"[": 1, "]": -1}.get(c, 0)
+        if depth < 0:
+            return True
+    return False
 
 
 _OPEN_NOTE = re.compile(r"\^\[(?:\d+\.\s*)?")
 
 
 def _note_bodies(block: str):
-    """Yield footnote bodies, honouring nested [...] brackets."""
+    """Yield (footnote body, the block after it), honouring nested [...] brackets."""
     for m in _OPEN_NOTE.finditer(block):
         depth = 1
         i = m.end()
@@ -269,11 +295,11 @@ def _note_bodies(block: str):
                 depth -= 1
             i += 1
         if depth == 0:
-            yield block[m.end():i - 1]
+            yield block[m.end():i - 1], block[i:]
 
 
 def note_violations(text: str):
-    """Flag inline footnotes whose body does not end (NOTE-END).
+    """Flag inline footnotes cut in two (NOTE-END).
 
     Catches the classic cut-note: a note starting on one page and
     continuing on the next whose second half was parsed as body text,
@@ -286,8 +312,9 @@ def note_violations(text: str):
     for i, b in enumerate(blocks):
         if _LIST.match(b) or _heading(b):
             continue
-        for body in _note_bodies(b):
-            if not _note_end_ok(body):
+        for body, after in _note_bodies(b):
+            if not _note_end_ok(body, after) or (_closes_unopened(after) and b.count("]") > b.count("[")
+                                                 and not _TERMINAL.search(body)):
                 out.append((i, "NOTE-END", f"note ends {body[-40:]!r}"))
     return out
 
@@ -350,7 +377,7 @@ def seam_violations(text: str, *, has_children: bool = False, language: str = ""
     greek = language.startswith("grc")
     out = []
     for i, b in enumerate(blocks):
-        if not b or _heading(b) or _markdown_table(b) or _NOTE_DEF.match(b):
+        if not b or _heading(b) or _markdown_table(b) or _NOTE_DEF.match(b) or _verse(blocks, i):
             continue
         # a list item cut on a conjunction is cut too (« **10.** …probatur. Et || Probari », Scotus)
         if _LIST.match(b):
@@ -364,17 +391,21 @@ def seam_violations(text: str, *, has_children: bool = False, language: str = ""
         if fl and fl.islower() and not greek and not _ELLIPSIS.match(b) and not _QUOTE_OPEN.match(b) \
                 and not _TERM_OPEN.match(b) and not _CITE_OPEN.match(b) \
                 and not _BLOCKQUOTE.match(b) \
+                and not (i and _display(blocks[i - 1])) \
                 and not _attribution_line(blocks[i - 1] if i else "", b):
             out.append((i, "LOWER-START", b[:80]))
             continue
         # 2) pair-seam: this block doesn't end with a terminal, next starts lowercase
         if i + 1 < len(blocks) and not _nterm(b) and not (greek and _GREEK_END.search(b)):
             nxt = blocks[i + 1]
+            if _NOTE_DEF.match(nxt) or bool(_BLOCKQUOTE.match(nxt)) != bool(_BLOCKQUOTE.match(b)):
+                continue
             nfl = _first_letter(nxt) if nxt else ""
             if _markdown_table(nxt):
                 out.append((i, "PAIR-SEAM", f"{b[-40:]} || table"))
                 continue
-            if nxt and not _heading(nxt) and _HANGING.search(_strip_trailing_note(b).strip() or b):
+            # a lead-in running into its labelled conclusion (« …est de fide, et || **Proof first.** ») is the print's
+            if nxt and not _heading(nxt) and not nxt.startswith("**") and not _LIST.match(nxt) and _HANGING.search(_strip_trailing_note(b).strip() or b):
                 out.append((i, "PAIR-SEAM", f"{b[-40:]} || {nxt[:40]}"))
                 continue
             if nxt and nfl and nfl.islower() and not greek and not _ELLIPSIS.match(nxt) \
@@ -382,22 +413,31 @@ def seam_violations(text: str, *, has_children: bool = False, language: str = ""
                     and not _LIST.match(nxt) and not _heading(nxt) and not _markdown_table(nxt) \
                     and not _QUOTE_OPEN.match(nxt) and not _TERM_OPEN.match(nxt) and not _CITE_OPEN.match(nxt):
                 out.append((i, "PAIR-SEAM", f"{b[-40:]} || {nxt[:40]}"))
-    # 3) tail-terminal: the last block must end a sentence (unless heading/list,
-    #    or a parent section's transitional lead-in ending in ':' or ',' before its first child)
-    if blocks:
-        last = blocks[-1]
-        if not _LIST.match(last) and not _heading(last) and not _markdown_table(last):
-            strip = _strip_trailing_note(last).strip() or last
+    # 3) tail-terminal: the last paragraph must not stop on a word, a comma or a hyphen. A colon
+    #    leads into the next section; a number, a mark or a title is not a sentence.
+    prose = [(i, b) for i, b in enumerate(blocks) if not _NOTE_DEF.match(b)]
+    if prose:
+        i, last = prose[-1]
+        # a title under its heading; a signature, a name alone after the last sentence
+        titled = last.splitlines()[-1].isupper() or (i and len(last.split()) <= 6 and (
+            (_heading(blocks[i - 1]) and len(last.split()) <= 4)
+            or (_nterm(blocks[i - 1]) and re.fullmatch(r"(?:[A-ZÀ-Ý][\w'’]*|de|of)(?:\s+(?:[A-ZÀ-Ý][\w'’]*|de|of))*", last))))
+        if not _LIST.match(last) and not _heading(last) and not _markdown_table(last) and not titled:
+            strip = _NOTE_REF.sub("", _strip_trailing_note(last)).strip() or last
+            # before a note, a closing quote or a bracket a lone full stop is missing, not text
+            closed = strip != last or last.endswith(("]", '"', "”"))
             if _nterm(strip):
                 strip = re.sub(r"\s*[—–]+\s*$", "", strip)
+            end = re.sub(r"[*_\"'”’»)\]\s]+$", "", strip)
             if strip.endswith("-"):
-                out.append((len(blocks) - 1, "TAIL-TERMINAL",
-                            f"ends with hyphen: {strip[-60:]}"))
+                out.append((i, "TAIL-TERMINAL", f"ends with hyphen: {strip[-60:]}"))
             elif not (_TERMINAL.search(strip) or _ends_on_etc(strip)) \
+                    and (end[-1:].isalpha() or end.endswith((",", ";", "—", "–"))) \
+                    and not _CITATION_END.search(end) and not _LEAD_IN.search(end) \
+                    and not (closed and not _HANGING.search(end)) \
                     and not (greek and _GREEK_END.search(strip)) \
-                    and not (has_children and re.search(r"[:,][\"'”’»\)\]]*$", strip)):
-                out.append((len(blocks) - 1, "TAIL-TERMINAL",
-                            f"no sentence-terminal: {strip[-60:]}"))
+                    and not (has_children and end.endswith(",")):
+                out.append((i, "TAIL-TERMINAL", f"no sentence-terminal: {strip[-60:]}"))
     seen = {i for i, k, _ in out if k == "PAIR-SEAM"}
     return out + [c for c in cuts if c[0] not in seen]
 
