@@ -188,6 +188,11 @@ exits 0. Draw lessons from approved batches only.
 - **A pending batch is corrected by a revision:** `<stem>-v2.json` and
   `--supersedes-batch-id`. Approving the tip rejects its pending ancestors.
   A slug is spent even by a refused batch.
+- **Correcting live Latin sends its translation back to be read, in the same
+  batch.** Read the whole sentence of every translation beside each corrected
+  word, and correct it where the misreading was translated: of 1,148 places
+  corrected in 73 works, about one translation in nine said something else than
+  its Latin, several the opposite.
 - **Two pending batches on one work** are approved in dependency order: a
   Latin correction before the translation built on it. A translation
   follows the corrected Latin, never a defective live one. Stage the later
