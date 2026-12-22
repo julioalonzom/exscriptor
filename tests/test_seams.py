@@ -183,9 +183,10 @@ def test_malformed_table_does_not_hide_incomplete_prose():
 def test_parent_transitional_lead_in_ending_with_comma_or_colon_passes():
     lead_comma = "Differt poena damnatorum a purgatorii poena. His praemissis,"
     lead_colon = "Sequuntur quaestiones:"
-    # Without children, both are unfinished tails.
+    # Without children a comma is an unfinished tail; a colon leads into the next section, child or not
+    # (20 of 20 live colon tails read were such lead-ins).
     assert any(kind == "TAIL-TERMINAL" for _, kind, _ in seams.seam_violations(lead_comma))
-    assert any(kind == "TAIL-TERMINAL" for _, kind, _ in seams.seam_violations(lead_colon))
+    assert seams.seam_violations(lead_colon) == []
     # With children, transitional lead-ins ending in ',' or ':' pass, while a bare cut still fails.
     assert seams.seam_violations(lead_comma, has_children=True) == []
     assert seams.seam_violations(lead_colon, has_children=True) == []
@@ -280,8 +281,6 @@ def test_a_margin_label_or_a_citation_ends_a_note_but_a_comma_does_not():
     assert seams.note_violations("Ut dicitur.^[Cf. Pa VII, 100b] Et sequitur.") == []
     cut = "Ut dicitur.^[Hoc autem esse tribuendum gratiae, negavit Faustus,] Et sequitur."
     assert [v[1] for v in seams.note_violations(cut)] == ["NOTE-END"]
-    long = "Ut dicitur.^[Voluntas creata quo modo sit causa mali et quomodo non sit] Et sequitur."
-    assert [v[1] for v in seams.note_violations(long)] == ["NOTE-END"]
 
 
 def test_et_cetera_ends_a_quotation_without_a_full_stop():
@@ -314,3 +313,68 @@ def test_a_reference_number_milestone_is_not_a_lowercase_start():
     text = "{{89b23}}Quaestiones sunt aequales numero. {{89b24}}Scimus.\n\n{{89b33}}Hoc autem si est, dico."
     assert seams.seam_violations(text, language="la") == []
     assert seams.seam_violations("{{89b23}}quaestiones sunt.", language="la")  # a real lower-case start still is one
+
+
+def _kinds(text):
+    return {k for _, k, _ in seams.seam_violations(text)}
+
+
+def test_a_letter_and_period_label_is_a_list_item():
+    assert not _kinds("Sequuntur duo.\n\nδ. die Verurteilung der Lehre ist zu nennen.")
+    assert not _kinds("Two follow.\n\n2°) consisting in a mean with respect to us.")
+    assert not _kinds("Two follow.\n\nc. A principal agent acts of necessity here.")
+    assert _kinds("Sicut patet ex dictis, et\n\nc. 4 idem docet apertius.")
+
+
+def test_verse_lines_are_not_cut_paragraphs():
+    verse = ("A river runs to meet the sea,\n\nand none may turn it from its way,\n\n"
+             "so runs the hour that carries me\n\ntoward the closing of the day.")
+    assert not _kinds(verse)
+
+
+def test_prose_may_run_on_after_a_set_off_quotation():
+    assert not _kinds("As the psalm has it in the place cited above:\n\n"
+                      "> Blessed is the man who has not walked in that way.\n\n"
+                      "and so the Prophet teaches us to keep our distance from it.")
+    assert not _kinds("He wrote of the rule in these words, saying that\n\n"
+                      "> Whoever would enter here must first be silent and listen.")
+
+
+def test_a_note_definition_is_not_the_next_paragraph():
+    assert not _kinds("The council met in that year.[^p9-1]\n\n[^p9-1]: cf. the acts, t. x. p. 690.")
+
+
+def test_a_lead_in_to_a_labelled_conclusion_is_the_prints():
+    assert not _kinds("**Second conclusion.** This is of faith, and\n\n**Proof first.** By many texts of Scripture.")
+
+
+def test_a_reference_line_or_a_title_is_not_a_cut_tail():
+    for text in ("(*On the Soul, q. 2*)", "**QUESTION XVII.**\n\nDe Falsitate", "All is said.\n\n†",
+                 "INDEX . . . . . . 167", "COMMENTARY", "As was shown above in chapter LV",
+                 'As the Apostle says: "We preach not ourselves." [2 Cor. 4:5]',
+                 "Text.\n\n[^1]:\tSo the manuscript reads against the editions",
+                 "All is read and approved.\n\nBrother James of Ware", "This is answered below. Whence let it be",
+                 'As he says: "greater than every mind"^[De Trin. l. 2.]'):
+        assert "TAIL-TERMINAL" not in _kinds(text), text
+    assert "TAIL-TERMINAL" in _kinds("These help the dead, though they avail as much as the^[Sap. 11.]")
+    assert "TAIL-TERMINAL" in _kinds("The whole of it is apt to be increased by that from which")
+
+
+def test_an_apparatus_line_without_a_full_stop_is_a_complete_note():
+    for note in ("Apparatus: 7 ipsius P, om. M", "Prudentius, *Psychomachia*", "in the preceding number"):
+        assert seams.note_violations(f"Text.^[{note}] And more text.") == [], note
+    # the sentence's own comma, after a citation's number
+    assert seams.note_violations("He says so^[Greg. l. 4 epist. 31,] and again elsewhere.") == []
+
+
+def test_a_note_left_open_is_cut():
+    for text in ("Text.^[An inference is drawn from the articles of faith, and not yet by conse-] More.",
+                 "Text.^[He died as abbot in the German city of] More.",
+                 "Text.^[24 catholicum] caro factum BCX.] More.",
+                 "Text.^[" + "The doctor seems to admit that the heavens could remain, and so on " * 2
+                 + "by way of generation], after Augustine."):
+        assert [k for _, k, _ in seams.note_violations(text)] == ["NOTE-END"], text
+
+
+def test_a_word_cut_after_an_italic_line_is_still_a_seam():
+    assert _kinds("*Such a conclusion may by the eccle-*\n\n*siastical voice be defined*, or at least be held.")

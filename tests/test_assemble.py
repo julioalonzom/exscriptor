@@ -1045,17 +1045,17 @@ def test_declared_non_prose_tail_preserves_imprint_without_weakening_prose():
             {"key": "contents", "type": "section", "non_prose": True},
         ],
     }
-    text = "**TITLE.**\n\nMCMXX\n\n**BODY.**\n\nTextus integer.\n\n**INDEX.**\n\nEpilogus 172"
+    text = "**TITLE.**\n\nMCMXX\n\n**BODY.**\n\nTextus integer.\n\n**INDEX.**\n\nElenchus rerum quae hic continentur"
     result = asm.assemble([page(1, text)], structure=structure)
     assert result.errors == []
     assert result.sections["front"] == "MCMXX"
-    assert result.sections["contents"] == "Epilogus 172"
+    assert result.sections["contents"] == "Elenchus rerum quae hic continentur"
     assert any("non-prose" in line for line in result.report)
     broken = asm.assemble([page(1, text.replace("Textus integer.", "Textus integer"))], structure=structure)
     assert any("body: seam TAIL-TERMINAL" in e for e in broken.errors)
-    structure["sections"][0].pop("non_prose")
+    structure["sections"][2].pop("non_prose")
     undeclared = asm.assemble([page(1, text)], structure=structure)
-    assert any("front: seam TAIL-TERMINAL" in e for e in undeclared.errors)
+    assert any("contents: seam TAIL-TERMINAL" in e for e in undeclared.errors)
 
 
 @pytest.mark.parametrize("body, expected", [
@@ -1078,7 +1078,7 @@ def test_non_prose_declaration_requires_boolean():
         asm.assemble([page(1, "Imprint 1900")], structure=structure)
 
 
-def test_parent_colon_may_introduce_immediately_following_child_but_not_sibling():
+def test_parent_colon_may_introduce_the_next_section():
     structure = {
         'headings': {'chapter': r'^\*\*CAPUT', 'part': r'^\*\*PARS'},
         'sections': [
@@ -1090,8 +1090,6 @@ def test_parent_colon_may_introduce_immediately_following_child_but_not_sibling(
     result = asm.assemble(pages, structure=structure)
     assert result.errors == []
     assert result.sections['parent'] == 'Sequuntur quaestiones:'
-    structure['sections'][1]['parent'] = None
-    assert any('TAIL-TERMINAL' in e for e in asm.assemble(pages, structure=structure).errors)
 
 
 def test_invalid_joins_next_declaration_is_refused(tmp_path):
