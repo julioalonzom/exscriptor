@@ -1792,6 +1792,10 @@ def reads_as(word: str, form: str) -> bool:
         return True
     # the print's own spelling, as the edition's spelling map writes it (diffinirem -> definirem)
     hit = house.respell(word, _map_rows())
+    # a critical edition in medieval spelling prints ci for ti before a vowel (senciencia -> sentientia, Leonine 45):
+    # one way only, so a print's ti is never taken for the edition's ci
+    if _matches(re.sub(r"c(?=i[aeiou])", "t", word, flags=re.I), form):
+        return True
     # the edition writes the digraph oe as ae in some words (mœret -> maeret)
     return (hit is not None and _matches(hit[0], form)) or _matches(word.replace("œ", "æ").replace("Œ", "Æ"), form)
 
