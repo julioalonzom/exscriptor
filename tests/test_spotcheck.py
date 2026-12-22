@@ -365,3 +365,9 @@ def test_crops_cut_the_column_a_task_names_and_every_column_for_a_named_one(tmp_
         '{"id": "sc-001", "image": "pages/pg-1.jpg", "band": "bottom"}\n')
     assert [p.name for p in sc.crops(tmp_path)] == ["sc-001-2U.jpg", "sc-001-2D.jpg"]
     assert len(sc.crops(tmp_path, ["sc-001"])) == 4
+
+
+def test_greek_words_are_compared():
+    from exscriptor.spotcheck import canon
+    assert canon("ἔστω δὴ ῥητορική δύναμις") == ["εστω", "δη", "ρητορικη", "δυναμισ"]
+    assert canon("ἐνθύ-\nμημα") == ["ενθυμημα"]
