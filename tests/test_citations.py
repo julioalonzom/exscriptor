@@ -293,10 +293,19 @@ def test_the_aristotle_books_the_prints_cite_by_book_link_to_the_book():
                          ("Arist. 2. Priorum, c. 5", "aristotelis-analytica-priora:liber.2"),
                          ("in 6 Topicorum", "aristotelis-topica:liber.6"),
                          ("Arist. 2. Rhetoricorum, cap. 4", "aristotelis-rhetorica:liber.2"),
+                         ("ut dicitur in V *Metaphys.*", "aristotelis-metaphysica:liber.5"),
+                         ("Philosophus, duodecimo Metaphysicae", "aristotelis-metaphysica:liber.12"),
                          ("lib. 2. de partibus animalium", "aristotelis-de-partibus-animalium:liber.2"),
                          ("1. de Generat. animal.", "aristotelis-de-generatione-animalium:liber.1")):
         assert [t for _, t in found(text)] == [target], text
     assert found("Cicero in 1. Topicorum") == []
     assert found("Tullius in 2. Rhetoricae") == []
+    assert found("ut dicitur in XI Metaphys.") == []  # Lambda before book K was known
+    assert found("Cf. Aristot. *Metaphys.* lib. VI, cap. XII, n. 5. - S. Th. lib. VII, lect. XII.") == []  # Didot's count
+    assert found("Cf. *Metaphys.*, lib. VI, cap. X. – S. Th. lib. VII, lect. IX") == []
+    assert found("Cf. IV Metaph., xxix, 1, 2; S. Th. V, lect. 22.") == []
+    assert found("*Metaphys.*, lib. VI, cap. XIV, XV. – S. Th. lib. VII, lect. XIV") == []
+    assert found("late disserui in disputatione 8 Metaphysicae, sect. 7") == []
+    assert found("Avicenna, 6 Metaph., c. 2") == []
     assert found("Cicero, lib. 2. Rhetoric., cap. 53") == []
     assert found("Caiet. 1. Meteor.") == []
