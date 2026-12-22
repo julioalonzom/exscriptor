@@ -930,6 +930,18 @@ def test_rubrics_preserve_footnote_sequence_across_sections(numbered):
                                'c2': "*Alia*.— Aliud est.^[2. Editor's note: sic.]"}
 
 
+@pytest.mark.parametrize('numbered', [True, False])
+def test_footnotes_start_again_in_the_second_work(numbered):
+    note = "^[8. Editor's note: sic.]"
+    result = asm.assemble([page(1, '\n\n'.join(f'**CAPUT {n}.**\n\nCorpus{note} est.' for n in ('I', 'II', 'III')))],
+                          structure={'headings': {'cap': r'^\*\*CAPUT'},
+                                     'sections': [{'key': 'a1', 'type': 'cap', 'work': 'a'}, {'key': 'a2', 'type': 'cap', 'work': 'a'},
+                                                  {'key': 'b1', 'type': 'cap', 'work': 'b'}]},
+                          numbered_author_notes=numbered)
+    assert result.errors == []
+    assert result.sections == {k: f"Corpus^[{n}. Editor's note: sic.] est." for k, n in (('a1', 1), ('a2', 2), ('b1', 1))}
+
+
 def test_numeral_anchored_note_stays_before_run_in_rubric():
     result = asm.assemble([page(1, '**12.**^[8. Nota.] Corpus^[⟦M⟧⟦R⟧ Summa.] est.')])
     assert result.errors == []
