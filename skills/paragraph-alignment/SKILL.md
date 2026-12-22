@@ -95,9 +95,10 @@ python3 -m exscriptor.spotcheck grade-translation <work> --target en --manifest 
 After fixing a defect, run `sample-translation` again: unchanged pairs keep
 their reviews; review only the new ids (the repaired pair and a fresh one).
 
-`exscriptor.preflight` enforces `spot-check-translation` automatically
-whenever `spotcheck/translation-<lang>.manifest.json` exists (or
-`--require-spot-check` / `work.json` `"spot_check": true` is set).
+`exscriptor.preflight` requires it (`spot-check-translation`, never waived) of
+every translation a batch brings, `append_texts` included; only edit batches
+are exempt. For a work whose original is not Latin, pass `--source-language`
+to `sample-translation` (and `grade-translation`).
 
 ## Limits
 

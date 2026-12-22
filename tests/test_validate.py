@@ -242,6 +242,8 @@ def test_a_report_that_never_reached_the_platform_cannot_stage(validate_server, 
     mpath.write_text(json.dumps(_minimal_manifest()), encoding="utf-8")
     monkeypatch.setattr(preflight, "misreadings_unscreened", lambda m, r: None)
     monkeypatch.setattr(preflight, "gate_metadata", lambda m: [])
+    monkeypatch.setattr(preflight.spotcheck, "needs_scan_check", lambda *a: False)
+    monkeypatch.setattr(preflight.spotcheck, "translation_findings_for_preflight", lambda *a, **k: ([], {}))
 
     def report(**k):
         preflight.report_path(mpath).write_text(json.dumps(preflight.run(mpath, work_dir=work, **k)))

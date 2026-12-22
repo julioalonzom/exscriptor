@@ -9,7 +9,7 @@ disagree fails assembly), the English
 translation and the alignment readers' notes. Every command a job runs
 goes over it, as the skills give them:
 
-    expand -> assemble -> manifest (create) -> alignment -> preflight
+    expand -> assemble -> manifest (create) -> alignment -> spot-checks -> preflight
     append_texts (a translation of the same text, live) -> alignment -> preflight
 
 Two things are checked. A finished batch must pass preflight: a gate or a
@@ -70,6 +70,29 @@ def dispose(work: Path, manifest: str, report: str, *source: str) -> None:
         "--dispositions", "dispositions-now.json", *source)
 
 
+def read_blind(work: Path) -> None:
+    """The scan check: the sample commands a job runs, with a stand-in for the blind reader who
+    reads every passage as the page file has it."""
+    run(work, "exscriptor.spotcheck", "sample", ".")
+    tasks = json.loads((work / "spotcheck/manifest.json").read_text(encoding="utf-8"))["tasks"]
+    (work / "spotcheck/readings.jsonl").write_text("".join(json.dumps(
+        {"id": t["id"], "image_sha256": t["image_sha256"], "reading": t["expected"], "reader": "stand-in"}) + "\n"
+        for t in tasks), encoding="utf-8")
+    run(work, "exscriptor.spotcheck", "grade", ".")
+
+
+def review_translation(work: Path, manifest: str, *source: str) -> None:
+    """The translation check, with a stand-in for the critic."""
+    run(work, "exscriptor.spotcheck", "sample-translation", manifest, "--target", "en", "--out", "spotcheck", *source)
+    tasks = json.loads((work / "spotcheck/translation-en.manifest.json").read_text(encoding="utf-8"))["tasks"]
+    (work / "spotcheck/translation-en.reviews.jsonl").write_text("".join(json.dumps(
+        {"id": t["id"], "pair_sha256": t["pair_sha256"], "critic": "stand-in", "verdict": "faithful",
+         "negation_ok": True, "completeness_ok": True, "terminology_ok": True,
+         "note": f"Compared every clause of pair {t['id']} with its source."}) + "\n"
+        for t in tasks), encoding="utf-8")
+    run(work, "exscriptor.spotcheck", "grade-translation", ".", "--target", "en", "--manifest", manifest, *source)
+
+
 def passed(work: Path, manifest: str) -> None:
     report = json.loads((work / manifest).with_suffix(".preflight.json").read_text(encoding="utf-8"))
     failed = {g: v["findings"] for g, v in report["gates"].items() if not v.get("passed")}
@@ -93,6 +116,8 @@ def job(tmp_path_factory):
     run(work, "exscriptor.manifest", ".", "--mode", "create", "--languages", "la,en", "--out", create)
     run(work, "exscriptor.alignment", "screen", create, "--target", "en", "--report", "alignment/create.json")
     dispose(work, create, "alignment/create.json")
+    read_blind(work)
+    review_translation(work, create)
     run(work, "exscriptor.preflight", create, "--lexicon", "lexicon.json", "--alignment", "alignment/create.json")
 
     live = "live/manifests/sample-en-v1.json"
@@ -102,6 +127,7 @@ def job(tmp_path_factory):
     source = ("--source", "live/live.json")
     run(work, "exscriptor.alignment", "screen", live, "--target", "en", "--report", "alignment/live.json", *source)
     dispose(work, live, "alignment/live.json", *source)
+    review_translation(work, live, *source)
     run(work, "exscriptor.preflight", live, "--work-dir", ".", "--lexicon", "lexicon.json",
         "--alignment", "alignment/live.json", *source)
     return work

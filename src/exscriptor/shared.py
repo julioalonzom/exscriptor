@@ -781,10 +781,10 @@ def waive_settled(
 
 BLIND_PROMPT = """You are a blind reader of a printed page. Each row of your packet is: id, the words around
 one gap (written […]), a line crop (a few printed lines), and sometimes a close zoom. Open the crop (and the
-zoom if it helps), find the place by the words around the gap, and transcribe the single printed word that
+zoom if it helps), find the place by the words around the gap, and transcribe the printed word (or words) that
 stands where the gap is, letter by letter as printed, without correcting or normalising it (keep ligatures;
 join a word broken by a hyphen at a line end). Also copy the whole printed line that holds that word, as
-printed. If you cannot find the place, answer NOTFOUND for the word. Open no other file of this work, and do
+printed (both lines, if the words run over). If you cannot find the place, answer NOTFOUND for the word. Open no other file of this work, and do
 not guess from the sense: read the letters.
 Answer in a TSV file, one row per site, no header: id<TAB>word<TAB>printed line.
 """

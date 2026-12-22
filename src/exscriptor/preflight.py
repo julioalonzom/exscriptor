@@ -95,6 +95,12 @@ Gates:
   gloss        no translation glosses ordinary Latin (« teacher [*doctor*] ») or repeats
                its English word (« species [*species*] ») in brackets
                (``exscriptor.gloss``; house style, "Latin glosses").
+  spot-check   a batch other than an edit that brings original-language text has it checked
+               by a blind reader against the scans (``exscriptor.spotcheck``: at most 0.5% wrong
+               words on 1,000 sampled words, or the whole text); a text from a digital source
+               answers to ``witness`` instead. Never waived.
+  spot-check-translation  every translation such a batch brings has passed the critic's
+               sample (``spotcheck sample-translation`` / ``grade-translation``). Never waived.
   ledger       ``<work>/ledger.jsonl`` (or ``--ledger``): valid, no open row,
                and every correction present in this manifest's text.
   misreadings  with ``--lexicon`` (built without this work, else refused as info):
@@ -1849,7 +1855,7 @@ def site_readings(paths) -> dict[str, list[tuple[str, str]]]:
     return out
 
 
-def durable_blind_readings(work_dir: Path) -> dict[str, list[tuple[str, str]]]:
+def durable_blind_readings(work_dir: Path, key=lambda row: _plain(row["edition"])) -> dict:
     """Traceable site reads from any reader, with an immutable retained crop.
 
     Metadata and hashes make a reading auditable; they cannot prove the reader
@@ -1871,7 +1877,7 @@ def durable_blind_readings(work_dir: Path) -> dict[str, list[tuple[str, str]]]:
             continue
         if hashlib.sha256(crop.read_bytes()).hexdigest() != row["crop_sha256"]:
             continue
-        out.setdefault(_plain(row["edition"]), []).append((row["reader"], row["word"]))
+        out.setdefault(key(row), []).append((row["reader"], row["word"]))
     return out
 
 
@@ -2180,6 +2186,8 @@ def contextual_misreading_waived(finding: str, waiver: dict, manifest: dict, *,
 
 
 def contextual_waiver_allowed(gate: str, finding: str) -> bool:
+    if gate in ("spot-check", "spot-check-translation"):
+        return False  # an accuracy check is passed or a site settled on the image, never asserted away
     if gate == "long-s-swap":
         return False  # a genuine form is kept by a ledger row on its page, never by a waiver
     return not (gate == "long-s" and finding.startswith(("decisions.tsv: wildcard ", "decisions.tsv: scan method ", "old-print long-s screen needs ", "unresolved long-s ")))
@@ -2404,17 +2412,6 @@ def gate_unknown(manifest, vocab, judged: tuple, own: dict, *,
 MODEL_API = re.compile(r"generativelanguage\.googleapis|api\.openai\.com|api\.anthropic\.com|openrouter\.ai|api\.deepinfra|api\.deepseek"
                        r"|^\s*(?:import|from)\s+(?:openai|anthropic|google\.genai|google\.generativeai|google\s+import\s+genai)", re.I | re.M)
 WRITES = re.compile(r"write_text|write_bytes|open\([^)\n]*[\"'][wa]")
-
-
-def read_from_scans(work_dir: Path, works: list) -> bool:
-    """A new work read from page images answers to a blind spot-check whether or not anyone
-    asked for one: the gate used to pass a work that never ran it (Correctorium, 2026-12-10)."""
-    try:
-        pf = json.loads((work_dir / "work.json").read_text(encoding="utf-8")).get("page_files") or {}
-    except (OSError, ValueError):
-        return False
-    return (bool(pf) and any(w.get("import_mode") not in ("edit", "append_texts") for w in works or [])
-            and any(p.suffix.lower() in (".jpg", ".jpeg", ".png") for p in (work_dir / (pf.get("scans") or "pages")).glob("*.*")))
 
 
 def misplaced_work_fields(work_dir: Path) -> list[str]:
@@ -3301,13 +3298,16 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
     if edit_only:
         spot_check_findings, spot_check_info = [], ""
         spot_check_tr_findings, spot_check_tr_info = [], {}
+        scan_checked = False
     else:
+        scan_checked = sc_require or spotcheck.needs_scan_check(manifest, source_language)
         spot_check_findings, spot_check_info = spotcheck.findings_for_preflight(
-            work_dir, require=sc_require or read_from_scans(work_dir, works_list), max_wer=sc_max_wer
-        )
+            work_dir, require=True, max_wer=sc_max_wer) if scan_checked else ([], "")
+        scan_checked = scan_checked and not spot_check_findings
+        command = " ".join(["python3 -m exscriptor.spotcheck sample-translation", str(manifest_path),
+                            *(f"--source {p}" for p in sources)])
         spot_check_tr_findings, spot_check_tr_info = spotcheck.translation_findings_for_preflight(
-            manifest, work_dir, src_docs, source_language=source_language, require=sc_require
-        )
+            manifest, work_dir, src_docs, source_language=source_language, command=command)
     sv_findings, sv_info = validate.gate_server_validate(sent, offline=offline)
     # Read shared work-dir artifacts once across gates.
     dip_dir = work_dir / "diplomatic"
@@ -3489,6 +3489,8 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
             w = next((w for w in cands
                       if str(w.get("reason") or "").strip() and not PREEXISTING.search(str(w.get("reason")))
                       and contextual_waiver_allowed(gate, item)
+                      # a digital source's collation is waived only when a scan check stands in for it
+                      and (gate != "witness" or scan_checked or "no current second-witness" not in item)
                       and (gate != "misreadings" or misreading_waived(item.split(":")[0], w["reason"], readings, adjudicated)
                            or _ctx_waived(item, w))), None)
             (waived.append({"finding": item, "reason": w["reason"]}) if w else open_items.append(item))
@@ -3778,8 +3780,8 @@ def main(
     leaf_ocr: Annotated[Path | None, typer.Option(help="OCR of the facsimile leaves, {filename: text} (default <work>/tmp/facsimile-ocr.json)")] = None,
     scan_mode: Annotated[bool, typer.Option("--scan", help="Read-only scan of a workspace dir without building or staging a manifest")] = False,
     as_json: Annotated[bool, typer.Option("--json", help="Print JSON report (used with --scan)")] = False,
-    require_spot_check: Annotated[bool, typer.Option("--require-spot-check", help="Require a passing random blind spotcheck before staging")] = False,
-    spot_check_max_wer: Annotated[float | None, typer.Option("--spot-check-max-wer", help="Max allowed blind spotcheck WER (default 0.02)")] = None,
+    require_spot_check: Annotated[bool, typer.Option("--require-spot-check", help="Require the scan spotcheck even where the batch does not by itself")] = False,
+    spot_check_max_wer: Annotated[float | None, typer.Option("--spot-check-max-wer", help="Stricter blind spotcheck WER than the default 0.005")] = None,
     offline: Annotated[bool, typer.Option("--offline", help="Skip live POST /api/corpus-imports/validate check")] = False,
     no_cache: Annotated[bool, typer.Option("--no-cache", help="Ignore and do not write <work>/tmp/preflight-cache.json")] = False,
 ):

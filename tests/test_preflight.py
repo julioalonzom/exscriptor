@@ -9,6 +9,7 @@ from exscriptor import alignment as al
 from exscriptor import ledger as lg
 from exscriptor import facsimile
 from exscriptor import preflight as pf
+from exscriptor import spotcheck
 
 LA = "Primum argumentum est hoc.^[1. Arist.]\n\nSecundum sic procedit."
 EN = "The first argument is this.^[1. Arist.]\n\nThe second proceeds thus."
@@ -23,6 +24,15 @@ def corpus_lexicon(forms: dict) -> str:
 def no_live_text(monkeypatch):
     """Preflight reads the live text an edit replaces (the ratchet); these tests never reach the platform."""
     monkeypatch.setattr(pf, "live_before", lambda manifest, api=None: {})
+
+
+@pytest.fixture(autouse=True)
+def no_accuracy_checks(request, monkeypatch):
+    """These tests are about other gates: their batches owe no independent reading.
+    The tests named « spot_check » or « independent_reading » run the real requirement."""
+    if not any(k in request.node.name for k in ("spot_check", "independent_reading")):
+        monkeypatch.setattr(spotcheck, "needs_scan_check", lambda *a, **k: False)
+        monkeypatch.setattr(spotcheck, "translation_findings_for_preflight", lambda *a, **k: ([], {}))
 
 
 @pytest.fixture(autouse=True)
@@ -1548,26 +1558,21 @@ def test_preflight_spot_check_gate_enforces_blind_verification(tmp_path):
     (wd / "edition" / "pg-001.md").write_text(words + ".\n<!-- notes: joins-next: para -->\n")
     (wd / "pages" / "pg-001.jpg").write_bytes(b"scan-1")
 
-    # Without spotcheck/ and not required -> passes with info reminder
-    rep_opt = pf.run(path, work_dir=wd)
-    assert rep_opt["gates"]["spot-check"]["passed"]
-    assert "not run" in rep_opt["info"]["spot-check"]
+    # A batch that brings Latin is refused until a blind reader has checked it
+    rep_no = pf.run(path, work_dir=wd)
+    [finding] = rep_no["gates"]["spot-check"]["findings"]
+    assert "exscriptor.spotcheck sample" in finding and "exscriptor.second_witness" in finding
 
-    # Required via flag or work.json -> fails until spotcheck is sampled and graded
-    rep_req = pf.run(path, work_dir=wd, require_spot_check=True)
-    assert not rep_req["gates"]["spot-check"]["passed"]
-
-    # Sample without blind readings -> spotcheck/ exists, so preflight fails automatically
-    sm = sc.sample(wd, count=1, words_per_sample=12)
+    # Sample without blind readings -> still refused
+    sm = spotcheck.sample(wd)
     assert not pf.run(path, work_dir=wd)["gates"]["spot-check"]["passed"]
 
-    # Supply valid blind reading -> passes with empirical WER in info
-    t0 = sm["tasks"][0]
-    (wd / "spotcheck" / "readings.jsonl").write_text(json.dumps({
-        "id": t0["id"], "image_sha256": t0["image_sha256"],
-        "reading": t0["expected"], "reader": "blind-checker",
-    }) + "\n")
-    rep_ok = pf.run(path, work_dir=wd, require_spot_check=True)
+    # Supply valid blind readings -> passes with empirical WER in info
+    (wd / "spotcheck" / "readings.jsonl").write_text("".join(json.dumps({
+        "id": t["id"], "image_sha256": t["image_sha256"],
+        "reading": t["expected"], "reader": "blind-checker",
+    }) + "\n" for t in sm["tasks"]))
+    rep_ok = pf.run(path, work_dir=wd)
     assert rep_ok["gates"]["spot-check"]["passed"]
     assert "PASSED (0.00% WER" in rep_ok["info"]["spot-check"]
 
@@ -1580,6 +1585,7 @@ def test_preflight_spot_check_translation_gate_enforces_semantic_reviews(tmp_pat
         en="To the first it must be said that potency is not act, but efficacious grace moves the will sweetly toward its ultimate end.",
     )
     wd, path = make_work(tmp_path, m)
+    assert not pf.run(path, work_dir=wd)["gates"]["spot-check-translation"]["passed"]
     rec = sc.sample_translation(path, target="en", count=1)
     # Manifest sampled without reviews -> fails preflight spot-check-translation automatically
     assert not pf.run(path, work_dir=wd)["gates"]["spot-check-translation"]["passed"]
@@ -1749,7 +1755,7 @@ def test_a_new_work_read_from_scans_answers_to_the_spot_check(tmp_path, monkeypa
     # Correctorium (2026-12-10): staged with no spot-check, and the gate said « not run » and passed
     monkeypatch.setattr(pf.validate, "gate_server_validate", lambda m, **k: ([], {"valid": True, "errors": 0, "warnings": 0, "screen_findings": 0}))
     wd, path = make_work(tmp_path, manifest(en=None))
-    assert pf.run(path, work_dir=wd)["gates"]["spot-check"]["passed"]          # no scans: not asked
+    assert not pf.run(path, work_dir=wd)["gates"]["spot-check"]["passed"]      # asked, scans or none
     (wd / "work.json").write_text(json.dumps({"page_files": {"dir": "diplomatic"}}))
     (wd / "pages").mkdir()
     (wd / "pages" / "pg-001.jpg").write_bytes(b"scan")
@@ -2299,3 +2305,69 @@ def test_print_reads_keeps_greek_accents():
             {"language": "grc", "content": "βέλτιον^[Editor's note: " + note + "]"}]}]}]}
     assert pf.gate_print_reads(doc("the print reads βελτιον; read βέλτιον.")) == []
     assert pf.gate_print_reads(doc("the print reads βέλτιον; read βέλτιον."))  # oxia or tonos, the same word
+
+
+def _reviews(wd, record, **defect):
+    (wd / "spotcheck" / f"translation-{record['target']}.reviews.jsonl").write_text("".join(json.dumps({
+        "id": t["id"], "pair_sha256": t["pair_sha256"], "critic": "critic-en", "verdict": "faithful",
+        "negation_ok": True, "completeness_ok": True, "terminology_ok": True,
+        "note": f"Compared every clause of pair {t['id']} with its source.", **defect,
+    }) + "\n" for t in record["tasks"]))
+
+
+def test_independent_reading_is_required_of_a_create_batch_and_cannot_be_waived(tmp_path):
+    wd, path = make_work(tmp_path, manifest())
+    rep = pf.run(path, work_dir=wd)
+    assert not rep["gates"]["spot-check"]["passed"] and not rep["gates"]["spot-check-translation"]["passed"]
+    assert f"sample-translation {path} --target en" in rep["gates"]["spot-check-translation"]["findings"][0]
+    (wd / "preflight-waivers.json").write_text(json.dumps(
+        [{"gate": g, "finding": f, "reason": "I read it, it is fine"}
+         for g in ("spot-check", "spot-check-translation") for f in rep["gates"][g]["findings"]]))
+    again = pf.run(path, work_dir=wd)["gates"]
+    assert not again["spot-check"]["passed"] and not again["spot-check-translation"]["passed"]
+
+
+def test_independent_reading_is_required_of_an_appended_translation(tmp_path):
+    from exscriptor import spotcheck as sc
+
+    m = manifest()
+    m["works"][0]["import_mode"] = "append_texts"
+    m["works"][0]["sections"][0]["texts"] = m["works"][0]["sections"][0]["texts"][1:]
+    live = manifest(en=None)
+    wd, path = make_work(tmp_path, m)
+    src = tmp_path / "live.json"
+    src.write_text(json.dumps(live))
+    gates = pf.run(path, work_dir=wd, sources=[src])["gates"]
+    assert gates["spot-check"]["passed"]                       # no original text is brought
+    assert f"--source {src} --target en" in gates["spot-check-translation"]["findings"][0]
+    _reviews(wd, sc.sample_translation(path, sources=[src]))
+    assert pf.run(path, work_dir=wd, sources=[src])["gates"]["spot-check-translation"]["passed"]
+
+
+def test_independent_reading_of_a_digital_source_is_its_settled_collation(tmp_path):
+    from exscriptor import second_witness as sw
+
+    m = manifest(en=None)
+    m["sources"] = [{"source_key": "ed-1900", "metadata": {"digital_text": "a transcription"}}]
+    wd, path = make_work(tmp_path, m)
+    rep = pf.run(path, work_dir=wd)
+    assert rep["gates"]["spot-check"]["passed"] and not rep["gates"]["witness"]["passed"]
+    (wd / "preflight-waivers.json").write_text(json.dumps(
+        [{"gate": "witness", "finding": rep["gates"]["witness"]["findings"][0], "reason": "no second copy"}]))
+    assert not pf.run(path, work_dir=wd)["gates"]["witness"]["passed"]     # nothing else read it
+    (wd / "collation").mkdir()
+    (wd / "collation" / "x-v1.json").write_text(json.dumps(sw.report(m, LA)))
+    rep = pf.run(path, work_dir=wd)
+    assert rep["gates"]["witness"]["passed"] and rep["gates"]["spot-check"]["passed"]
+
+
+def test_independent_reading_of_a_translation_that_reports_a_dropped_sentence_refuses_it(tmp_path):
+    from exscriptor import spotcheck as sc
+
+    la = ("Primum argumentum est hoc quod potentia non est actus in omnibus rebus creatis. "
+          "Praeterea gratia movet voluntatem.")
+    wd, path = make_work(tmp_path, manifest(la=la, en="The first argument is that potency is not act in all created things."))
+    _reviews(wd, sc.sample_translation(path), verdict="defect", completeness_ok=False,
+             defect_summary="the sentence on grace moving the will is missing")
+    [finding] = pf.run(path, work_dir=wd)["gates"]["spot-check-translation"]["findings"]
+    assert "grace moving the will is missing" in finding
