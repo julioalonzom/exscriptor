@@ -53,7 +53,7 @@ def declares_supplied(source: dict) -> bool:
 
 def fold(word: str) -> str:
     word = unicodedata.normalize("NFD", word.casefold().replace("æ", "ae").replace("œ", "oe"))
-    return "".join(c for c in word if c.isalnum())
+    return "".join(c for c in word if c.isalnum() and c != "\u02bc")  # the Greek elision mark is a "letter" to Unicode
 
 
 def tokens(text: str) -> list[tuple[str, str]]:
@@ -114,9 +114,10 @@ def opcodes(a: list[str], b: list[str]):
 
 
 def misread(mine: str, theirs: str, vocabulary: Counter) -> bool:
-    """The witness's OCR took an e for a c (« wc », « arc » for « are ») : it prints a word ours hardly has,
-    where ours has one it uses again and again."""
-    return (mine != theirs and mine.replace("e", "c") == theirs.replace("e", "c")
+    """The witness's OCR took an e for a c (« wc », « arc » for « are »), or the κ of old Greek type for a χ (« χαὶ »):
+    it prints a word ours hardly has, where ours has one it uses again and again."""
+    same = lambda w: w.replace("e", "c").replace("κ", "χ")
+    return (mine != theirs and same(mine) == same(theirs)
             and vocabulary[mine] >= max(3, 10 * (vocabulary[theirs] + 1)))
 
 
@@ -156,7 +157,7 @@ def differences(ours: list[tuple[str, str, str]], witness: list[tuple[str, str]]
             theirs_run = [w for w in theirs_run if not w[0].isdigit()]  # line, page and note numbers
         if "".join(a[i1:i2]) == "".join(theirs_run) or (n in edge and i1 == i2):
             continue  # a word split or joined; or matter outside our text
-        if i2 - i1 == 1 and len(theirs_run) == 1 and misread(a[i1], theirs_run[0], vocabulary):
+        if i2 - i1 == len(theirs_run) and all(m == t or misread(m, t, vocabulary) for m, t in zip(a[i1:i2], theirs_run)):
             continue
         if i1 == i2 and apparatus(b[j1:j2], vocabulary):
             if skipped is not None:
