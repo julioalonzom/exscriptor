@@ -832,6 +832,8 @@ def test_a_misreading_waiver_holds_only_when_the_site_reader_read_the_form():
     assert not reads_as("Reſpondet", "responder")
     assert reads_as("senciencia", "sentientia") and not reads_as("sentientia", "senciencia")
     assert not reads_as("sentencia", "sentientia")
+    assert reads_as("salse", "salsae") and reads_as("sciencie", "scientiae") and not reads_as("salsae", "salse")
+    assert not reads_as("falsae", "salsae")
 
 
 def test_an_escalated_reading_needs_its_editors_note():
