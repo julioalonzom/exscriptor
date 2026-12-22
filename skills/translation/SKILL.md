@@ -39,9 +39,11 @@ publish it as a separate work.
 - Subheadings are `### ` blocks in both languages, paragraph numbers lead the
   block in both. An editor's note on the first numbered paragraph says they
   are the translator's and not in the print; the translation mirrors it.
-- Parse the translation from its published file by script, and keep its
-  wording. A slip of the pen (an unpaired quotation mark, a word split at a
-  line end) is corrected in a list the script carries.
+- **Never reword it, not even where it is wrong**: the translation is the
+  translator's own work, given as printed, its mistakes included. Parse it from
+  its published file by script. Only the copy is set right against the print
+  (a word split at a line end, a page header in the text). What seems wrong
+  goes in a list for the translator, never into the text.
 - Where the translator breaks a paragraph inside a Latin sentence, break the
   Latin there and waive the two `seams` findings with that reason.
 - `paragraph-alignment` and preflight then run as for any translation. A
@@ -58,7 +60,9 @@ publish it as a separate work.
   building; re-translate any section whose Latin changed. The batch is
   `python3 -m exscriptor.append_texts` (`--help`).
 - **Correcting a live translation** is an `edit` batch (`corpus-import`,
-  "The modes").
+  "The modes"). Read its source record first: only a translation made for this
+  library is corrected. One published elsewhere, or shown by its translator's
+  permission, is never reworded (above).
 
 ## Workflow
 
