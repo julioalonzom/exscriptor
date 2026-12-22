@@ -110,6 +110,10 @@ TITLES = (
           _ARISTOTLE, chapters=False, stop=_COMMENT, rivals=_THOMAS_TOO),
     Title(("aristotelis-topica",), r"Topic(?:orum|a|\.)|Topics",
           _ARISTOTLE, chapters=False, stop=_COMMENT + r"|Cicer|M\.\s*T", rivals=_THOMAS_TOO),
+    # Cicero's De inventione and the ad Herennium are « Rhetorica » too
+    Title(("aristotelis-rhetorica",), r"Rh?eth?or(?:icorum|icae|ica|ic\.|\.)|Rhetoric",
+          _ARISTOTLE, chapters=False, named=True, stop=_COMMENT + r"|ad\s+(?:C\.\s*)?(?:Heren|Alex)|Cicer|M\.\s*T",
+          rivals=_THOMAS_TOO + r"|Cicer|Tull|Quintil"),
     Title(("aristotelis-meteorologica",), r"Meteor(?:olog(?:icorum|ica|\.)|orum|\.)|Meteorology|Meteorologica",
           _ARISTOTLE, chapters=False, stop=_COMMENT, rivals=_THOMAS_TOO),
     Title(("aristotelis-de-partibus-animalium",),
