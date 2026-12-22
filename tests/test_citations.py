@@ -292,8 +292,11 @@ def test_the_aristotle_books_the_prints_cite_by_book_link_to_the_book():
     for text, target in (("ut in 1. Meteor. c. 3.", "aristotelis-meteorologica:liber.1"),
                          ("Arist. 2. Priorum, c. 5", "aristotelis-analytica-priora:liber.2"),
                          ("in 6 Topicorum", "aristotelis-topica:liber.6"),
+                         ("Arist. 2. Rhetoricorum, cap. 4", "aristotelis-rhetorica:liber.2"),
                          ("lib. 2. de partibus animalium", "aristotelis-de-partibus-animalium:liber.2"),
                          ("1. de Generat. animal.", "aristotelis-de-generatione-animalium:liber.1")):
         assert [t for _, t in found(text)] == [target], text
     assert found("Cicero in 1. Topicorum") == []
+    assert found("Tullius in 2. Rhetoricae") == []
+    assert found("Cicero, lib. 2. Rhetoric., cap. 53") == []
     assert found("Caiet. 1. Meteor.") == []
