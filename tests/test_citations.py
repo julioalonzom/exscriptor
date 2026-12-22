@@ -305,6 +305,11 @@ def test_the_aristotle_books_the_prints_cite_by_book_link_to_the_book():
     assert found("Cf. *Metaphys.*, lib. VI, cap. X. – S. Th. lib. VII, lect. IX") == []
     assert found("Cf. IV Metaph., xxix, 1, 2; S. Th. V, lect. 22.") == []
     assert found("*Metaphys.*, lib. VI, cap. XIV, XV. – S. Th. lib. VII, lect. XIV") == []
+    assert found("sit inesse^[Metaph. IV, VII; (s. Th. V. l. IX).]") == []
+    assert found("est unum^[III Metaph., text. 5; S. Th. IV, l. 2.]") == []
+    assert found("proaeresim^[Vide *Metaphys.* lib. VIII, cap. V.]") == []
+    assert found("*Arist.*, *Metaph.* l. 4, c. 12, 1019, a, 15.") == []
+    assert len(found("ut patet in V *Metaphys.*^[S. Th. lect. II. - Did. lib. IV, cap. II.]")) == 1
     assert found("late disserui in disputatione 8 Metaphysicae, sect. 7") == []
     assert found("Avicenna, 6 Metaph., c. 2") == []
     assert found("Cicero, lib. 2. Rhetoric., cap. 53") == []
