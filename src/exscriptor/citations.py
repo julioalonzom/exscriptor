@@ -118,7 +118,7 @@ TITLES = (
           _ARISTOTLE, chapters=False, rivals=_THOMAS_TOO + r"|Algaz", unsettled=(11,),
           stop=_COMMENT + r"|n\.\s*\d|[IVXLCivxlc]+[.,]\s*(?:n\.\s*)?[\d–-]|[^\[\]]{0,60}?[Ss]\.\s*Th\.|α|ed\."),
     # Cicero's De inventione and the ad Herennium are « Rhetorica » too
-    Title(("aristotelis-rhetorica",), r"Rh?eth?or(?:icorum|icae|ica|ic\.|\.)|Rhetoric",
+    Title(("aristotelis-rhetorica",), r"Rh?eth?or(?:icorum|icae|ica|ic\.|\.)|Rhet\.|Rhetoric",
           _ARISTOTLE, chapters=False, named=True, stop=_COMMENT + r"|ad\s+(?:C\.\s*)?(?:Heren|Alex)|Cicer|M\.\s*T",
           rivals=_THOMAS_TOO + r"|Cicer|Tull|Quintil"),
     Title(("aristotelis-meteorologica",), r"Meteor(?:olog(?:icorum|ica|\.)|orum|\.)|Meteorology|Meteorologica",
@@ -135,12 +135,12 @@ TITLES = (
     Title(("anselm-monologion",), r"Monolog(?:ion|ium|io|ii|\.)", r"Anselm", books=False),
     Title(("anselm-proslogion",), r"Proslog(?:ion|ium|io|ii|\.)", r"Anselm", books=False),
     Title(("on-the-divine-names",),
-          r"[Dd]e\s+[Dd]iv(?:inis|in\.|\.)\s*[Nn]om(?:inibus|in\.|\.)|(?:On\s+)?(?:the\s+)?Divine\s+Names",
+          r"(?:[Dd]e\s+)?[Dd]iv(?:inis|in\.|\.)\s*[Nn]om(?:inibus|in\.|\.)|(?:On\s+)?(?:the\s+)?Divine\s+Names",
           r"Dion", books=False),
     Title(("the-celestial-hierarchy",),
           r"(?:[Dd]e\s+)?(?:[Cc](?:ae|oe|æ|œ)lest(?:is|i|\.)|[Aa]ngelic(?:ae|æ|a))\s*[Hh]ierarch(?:iae|iæ|ia|\.)"
           r"|[Hh]ierarch(?:iae|iæ|ia|\.)\s+(?:[Cc](?:ae|oe|æ|œ)lest(?:is|i|\.)|[Aa]ngelic(?:ae|æ|a))"
-          r"|(?:Celestial|Angelic)\s+Hierarchy",
+          r"|C(?:oe|ae)l\.\s*Hier\.|(?:Celestial|Angelic)\s+Hierarchy",
           r"Dion", books=False),
 )
 
@@ -312,6 +312,8 @@ def _part(match: re.Match[str]) -> tuple[str, bool]:
 
 _ORDINALS = "prim secund terti quart quint sext septim octav non decim undecim duodecim".split()
 _N = rf"(?:[0-9]{{1,3}}|[IVXLC]{{1,7}}|(?:{'|'.join(_ORDINALS)})o)"
+# « Ethic. ii, 6 », « De Trin. x »: the English Dominicans' numeral, only after a title; never « v. g. »
+_AFTER = rf"(?:{_N}|(?!v\.\s?g\.)[ivx]{{1,6}})"
 _LIB = r"(?:[Ll]ib(?:ro|ri|er|\.)?|[Bb]ook|[Bb]k\.?|l\.)"
 _CAP = r"(?:[Cc]ap(?:itulo|ite|ut|\.)?|c\.|[Cc]h(?:apter|ap\.|\.)?)"
 # a numeral that belongs to the reference before it: « cap. 8. de Trinitate vero », « in 4. dist. 1. q. 3 »,
@@ -340,13 +342,13 @@ def _patterns(title: Title) -> tuple[re.Pattern[str], ...]:
     t = rf"(?P<tt>(?P<em>\*{{1,2}})?(?P<t>{title.title})(?![\w])(?(em)(?P=em)))"
     if not title.books:
         return (re.compile(title.probe or title.title), # « Monolog. c. 57 », "Monologion 54"; never « Proslog. 1, c. 20 »
-                re.compile(rf"(?<![\w]){t}(?:[,.]?\s*{_CAP}\s*|(?<![.,])\s+)(?P<c>{_N})[º°ª]?(?![\w\[])(?![,.]\s*c\.)"),
+                re.compile(rf"(?<![\w]){t}(?:[,.]?\s*{_CAP}\s*|(?<![.,])\s+|\s+(?=[ivx]))(?P<c>{_AFTER})[º°ª]?(?![\w\[])(?![,.]\s*c\.)"),
                 re.compile(rf"(?<![\w])(?P<c>{_N})[.º°]?\s*{_CAP}\s*(?:de\s+)?{t}"),
                 re.compile(rf"(?<![\w]){_CAP}\s*(?P<c>{_N})[.º°]?\s*(?:de\s+)?{t}"))
     chapter = rf"(?:[,.]?\s*{_CAP}\s*(?P<c>{_N})[º°ª]?(?![\w]))?"
     return (re.compile(title.probe or title.title),
             re.compile(rf"(?<![\w])(?:{_LIB}\s*)?(?P<b>{_N})[.º°]?\s*(?:{_LIB}\s*)?{t}{chapter}"),
-            re.compile(rf"(?<![\w]){t}[,.]?\s*(?:{_LIB}\s*)?(?P<b>{_N})(?P<bo>[º°ª]?)(?![\w\[])"  # « On the Soul 2[3].11 »: a corrected numeral is not settled
+            re.compile(rf"(?<![\w]){t}[,.]?\s*(?:{_LIB}\s*)?(?P<b>{_AFTER})(?P<bo>[º°ª]?)(?![\w\[])"  # « On the Soul 2[3].11 »: a corrected numeral is not settled
                        rf"(?:(?:[,.]?\s*{_CAP}\s*|[.,]\s?)(?P<c>{_N})[º°ª]?(?![\w]))?"))
 
 
