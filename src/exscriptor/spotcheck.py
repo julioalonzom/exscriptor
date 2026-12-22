@@ -119,8 +119,8 @@ def fold_tokens(text: str) -> list[str]:
         t = t.replace(k, v)
     t = unicodedata.normalize("NFD", t)
     t = "".join(ch for ch in t if unicodedata.category(ch) != "Mn")
-    t = t.lower().replace("v", "u").replace("j", "i")
-    return re.findall(r"[a-z]+", t)
+    t = t.lower().replace("v", "u").replace("j", "i").replace("ς", "σ")
+    return re.findall(r"[a-zα-ω]+", t)  # Greek too: accents are folded like any other mark
 
 
 @functools.cache
@@ -135,7 +135,7 @@ def canon(text: str) -> list[str]:
     t = strip_notes(COMMENT_RE.sub(" ", text))
     for k, v in LIGATURES.items():
         t = t.replace(k, v)
-    t = re.sub(r"(?<=[^\W\d_])[-¬]\s*(?=[a-z])", "", t)  # line-end hyphen the reader kept
+    t = re.sub(r"(?<=[^\W\d_])[-¬]\s*(?=[a-zα-ωἀ-ῼ])", "", t)  # line-end hyphen the reader kept
     t = re.sub(r"&\s*c(?![^\W\d_])", " etc ", t).replace("&", " et ")
     out: list[str] = []
     for tok in fold_tokens(house.apply_spelling(t, _spelling_rows())[0]):
@@ -152,7 +152,7 @@ def _find(hay: list[str], needle: list[str]) -> list[int]:
 
 
 def word_count(text: str) -> int:
-    """Words in any script: fold_tokens keeps only a-z, so a Greek block counts as empty."""
+    """Words in any script: fold_tokens keeps Latin and Greek, so a Hebrew block counts as empty there."""
     t = strip_notes(COMMENT_RE.sub(" ", text))
     return max(len(fold_tokens(text)), len(re.findall(r"[^\W\d_]+", t)))
 
