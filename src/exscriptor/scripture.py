@@ -402,6 +402,8 @@ _ANOTHER_WORK = (
     ({"marc"}, re.compile(r"(?i)\b(?:adv|advers\w*|contra|contr|cont|c)\.?[\s*]*$")),  # Tertullian against Marcion
     ({"ap", "apoc"}, re.compile(r"\bAct\.?\s*$")),  # « Act Ap 16, 31 »: the Acts of the Apostles
     ({"gen"}, re.compile(r"(?i)\b(?:contra|contr|cont|con|c)\.?[\s*]*$")),  # « S. Th. 4. con. Gen. c. 7 »: Contra Gentiles
+    # « Augustinus lib. X. De Genes. cap. 23 », « et lib. VIII Gen. cap. 1 »: De Genesi ad litteram by its own books
+    ({"gen", "genes", "genesis"}, re.compile(r"(?i)\blib(?:er|ri|ro|r|\.)?\.?[\s*]*(?:\d+|[ivxlc]+)\.?[\s*]*(?:de[\s*]+)?$")),
     (_JOHN, re.compile(r"\bepist\w*\.?[\s*]*$")),  # « in priori epist. Joann. cap. V »: a letter of his, not the Gospel
 )
 # « Concilium Chalcedonense Act. 11 », « in Sexta Synodo^[Act. IV » : a council's session (actio), wherever the
