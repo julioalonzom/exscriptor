@@ -1774,6 +1774,14 @@ def _plain(s: str) -> str:
     return re.sub(r"[^\w]", "", s)
 
 
+def _as_noted(s: str) -> str:
+    """What a printer's-error note distinguishes: `_plain`, except that Greek accents and breathings
+    are letters of the word (the print's βελτιον is not βέλτιον)."""
+    if not re.search("[\u0370-\u03ff\u1f00-\u1fff]", s):
+        return _plain(s)
+    return re.sub(r"[^\w]", "", unicodedata.normalize("NFC", s.lower()))
+
+
 def reads_as(word: str, form: str) -> bool:
     """Does a blind reading give this edition form? Case, ſ, ligatures, u/v, i/j, hyphens and
     stops fold; an accented or barred vowel may stand for the vowel plus m/n (the nasal stroke)."""
@@ -2798,7 +2806,7 @@ def gate_print_reads(manifest, sources=(), *, store: cache.Store | None = None) 
             return []
         return [f"{label}: its note says the print reads {a!r} and to read {b!r}, the same word: a note "
                 "says what the print has where the text differs from it, or there is no note"
-                for a, b in NOTE_READS.findall(text) if _plain(a) == _plain(b) and
+                for a, b in NOTE_READS.findall(text) if _as_noted(a) == _as_noted(b) and
                 re.sub(r"[\w\s]", "", a.strip()) == re.sub(r"[\w\s]", "", b.strip().removesuffix("."))]
 
     # The originals are Latin and whatever else the batch transcribes (a Greek work's Greek).
