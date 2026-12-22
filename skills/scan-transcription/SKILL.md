@@ -154,7 +154,11 @@ The OCR layer earns a place in three cases only:
 Reopen this only with a new benchmark run, never on intuition. Where a
 page does get a second reader, the two must be independent (different
 vendors or architectures): two readers of one family, or a run guided by
-its own earlier draft, share their errors.
+its own earlier draft, share their errors. On a hard old print (Madrid
+1639), two readings by one model agreed on wrong words; a stronger model's
+reading differed from them with another real word in 100 places, and the
+page proved it right in about half. Such places are settled on the page,
+never by majority.
 
 Before dispatching a vision reader, run `pdffonts` (`reconnaissance` §1).
 A layer can be exact on typography and corrupt on the words.

@@ -129,7 +129,16 @@ publish it as a separate work.
    in `translation-<lang>/revision-log.md`. Drafts that read well still
    misparse hard Latin: on one commentary the revision changed 298 places
    in 19 articles, some reversing the sense. A cheap draft is fine; an
-   unrevised draft is not finished. Done when every block has been revised.
+   unrevised draft is not finished.
+
+   One reading finds about three defects in four: two readers given the same
+   497 pairs of a manual of moral theology marked 50 and 38, 28 of them the
+   same. So a third agent then reads a random sample of 100 revised pairs.
+   Where it finds more than two real defects (a changed sense, a lost clause,
+   a sentence nobody can parse), every block is read again. Parallel readers
+   each work in a folder of their own: two that shared a scratch file name
+   read the wrong text. Done when every block has been revised and the sample
+   passes.
 
 8. **Adjudication**: `transcription-qa`, QA-2. Collect every confirmed
    Latin correction for a work into one `edit` batch, never one by one,
