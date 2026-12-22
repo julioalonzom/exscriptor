@@ -89,3 +89,11 @@ def test_a_link_is_read_by_its_display():
     # porphyry-isagoge and boethius-in-isagogen: every link was flagged, its target read as the print's word
     assert [w for _, w in sw.tokens("in [[Praedicamentis|aristotle-categories]], ut [[Matth. 5|matthew:5]].")] == [
         "in", "Praedicamentis,", "ut", "Matth.", "5."]
+
+
+def test_greek_elision_and_old_kappa_are_not_flags():
+    """Ammonius, CAG IV.5: 15,408 flags, most of them καθʼ against καθ᾽ and the κ of old type read as χ."""
+    ours = "λέγει καθʼ ἑαυτὸ πάλιν ἀλλʼ οὐχὶ τοῦτο ζητεῖ τὸ κενόν " + " καὶ ".join("πρῶτον ὄνομα ῥῆμα λόγος φάσις ψυχὴ νόημα σημεῖον εἶδος μέρος δόξα".split())
+    print_ = ours.replace("ʼ", "᾽").replace("κ", "χ").replace("χαθ", "καθ")
+    flags = sw.report(manifest(ours, digital_text="someone's copy"), print_)["flags"]
+    assert [(f["ours"], f["witness"]) for f in flags] == [("κενόν", "χενόν")]  # a rare word is still looked at

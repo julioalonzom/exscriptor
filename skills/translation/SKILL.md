@@ -39,9 +39,11 @@ publish it as a separate work.
 - Subheadings are `### ` blocks in both languages, paragraph numbers lead the
   block in both. An editor's note on the first numbered paragraph says they
   are the translator's and not in the print; the translation mirrors it.
-- Parse the translation from its published file by script, and keep its
-  wording. A slip of the pen (an unpaired quotation mark, a word split at a
-  line end) is corrected in a list the script carries.
+- **Never reword it, not even where it is wrong**: the translation is the
+  translator's own work, given as printed, its mistakes included. Parse it from
+  its published file by script. Only the copy is set right against the print
+  (a word split at a line end, a page header in the text). What seems wrong
+  goes in a list for the translator, never into the text.
 - Where the translator breaks a paragraph inside a Latin sentence, break the
   Latin there and waive the two `seams` findings with that reason.
 - Preflight refuses a translation until an independent critic has passed its
@@ -60,7 +62,9 @@ publish it as a separate work.
   building; re-translate any section whose Latin changed. The batch is
   `python3 -m exscriptor.append_texts` (`--help`).
 - **Correcting a live translation** is an `edit` batch (`corpus-import`,
-  "The modes").
+  "The modes"). Read its source record first: only a translation made for this
+  library is corrected. One published elsewhere, or shown by its translator's
+  permission, is never reworded (above).
 
 ## Workflow
 
@@ -131,7 +135,16 @@ publish it as a separate work.
    in `translation-<lang>/revision-log.md`. Drafts that read well still
    misparse hard Latin: on one commentary the revision changed 298 places
    in 19 articles, some reversing the sense. A cheap draft is fine; an
-   unrevised draft is not finished. Done when every block has been revised.
+   unrevised draft is not finished.
+
+   One reading finds about three defects in four: two readers given the same
+   497 pairs of a manual of moral theology marked 50 and 38, 28 of them the
+   same. So a third agent then reads a random sample of 100 revised pairs.
+   Where it finds more than two real defects (a changed sense, a lost clause,
+   a sentence nobody can parse), every block is read again. Parallel readers
+   each work in a folder of their own: two that shared a scratch file name
+   read the wrong text. Done when every block has been revised and the sample
+   passes.
 
 8. **Adjudication**: `transcription-qa`, QA-2. Collect every confirmed
    Latin correction for a work into one `edit` batch, never one by one,

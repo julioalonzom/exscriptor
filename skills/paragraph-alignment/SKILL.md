@@ -47,8 +47,8 @@ The mechanics live in `exscriptor.alignment` (`--help`: `screen`, `show`,
    translation (`translation`, "A scholar's published translation") the
    wording is his: check the Latin on the print, and where it stands the pair
    is `aligned`, the note naming what the print has and what he wrote (his
-   modern reference, a reading from the apparatus, a lapse). Only a slip of
-   the pen is corrected.
+   modern reference, a reading from the apparatus, a lapse). His lapse
+   stays, and goes in the list for the translator.
    Footnote numbers must correspond 1:1 in order, not just in count: a new
    numbered note in the source shifts every later number, and the
    translation is renumbered to match before staging.

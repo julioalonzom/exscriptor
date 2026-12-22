@@ -840,6 +840,10 @@ def test_a_misreading_waiver_holds_only_when_the_site_reader_read_the_form():
     assert not misreading_waived("verga", "blind read: verga", readings)
     assert reads_as("cóſtantur", "constantur") and reads_as("Reſpondet", "respondet")
     assert not reads_as("Reſpondet", "responder")
+    assert reads_as("senciencia", "sentientia") and not reads_as("sentientia", "senciencia")
+    assert not reads_as("sentencia", "sentientia")
+    assert reads_as("salse", "salsae") and reads_as("sciencie", "scientiae") and not reads_as("salsae", "salse")
+    assert not reads_as("falsae", "salsae")
 
 
 def test_an_escalated_reading_needs_its_editors_note():
@@ -2371,3 +2375,12 @@ def test_independent_reading_of_a_translation_that_reports_a_dropped_sentence_re
              defect_summary="the sentence on grace moving the will is missing")
     [finding] = pf.run(path, work_dir=wd)["gates"]["spot-check-translation"]["findings"]
     assert "grace moving the will is missing" in finding
+
+
+def test_a_page_turn_mark_left_by_the_reader_is_residue():
+    from exscriptor.preflight import RESIDUE
+    rx = RESIDUE["page-turn mark"]
+    assert rx.search("est iudicium infalli-[continuat in p. 228] bile")
+    assert rx.search("the supreme Pon-[continued on p. 231] tiff")
+    assert not rx.search("ut dictum est^[Continuat hoc argumentum Caietanus.] supra")
+    assert not rx.search("quod [continuatur] in rebus")

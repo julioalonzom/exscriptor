@@ -292,8 +292,33 @@ def test_the_aristotle_books_the_prints_cite_by_book_link_to_the_book():
     for text, target in (("ut in 1. Meteor. c. 3.", "aristotelis-meteorologica:liber.1"),
                          ("Arist. 2. Priorum, c. 5", "aristotelis-analytica-priora:liber.2"),
                          ("in 6 Topicorum", "aristotelis-topica:liber.6"),
+                         ("Arist. 2. Rhetoricorum, cap. 4", "aristotelis-rhetorica:liber.2"),
+                         ("ut dicitur in V *Metaphys.*", "aristotelis-metaphysica:liber.5"),
+                         ("as the Philosopher states (Metaph. v, text. 21)", "aristotelis-metaphysica:liber.5"),
+                         ("as stated in *Ethic.* ii, 6", "aristotle-nicomachean-ethics:book.2"),
+                         ("Augustine says (De Trin. x, 12)", "de-trinitate:liber.10"),
+                         ("Dionysius says (Div. Nom. iv)", "divine-names:caput.4"),
+                         ("Philosophus, duodecimo Metaphysicae", "aristotelis-metaphysica:liber.12"),
                          ("lib. 2. de partibus animalium", "aristotelis-de-partibus-animalium:liber.2"),
                          ("1. de Generat. animal.", "aristotelis-de-generatione-animalium:liber.1")):
         assert [t for _, t in found(text)] == [target], text
     assert found("Cicero in 1. Topicorum") == []
+    assert found("Tullius in 2. Rhetoricae") == []
+    assert found("ut dicitur in XI Metaphys.") == []  # Lambda before book K was known
+    assert found("Cf. Aristot. *Metaphys.* lib. VI, cap. XII, n. 5. - S. Th. lib. VII, lect. XII.") == []  # Didot's count
+    assert found("Cf. *Metaphys.*, lib. VI, cap. X. – S. Th. lib. VII, lect. IX") == []
+    assert found("Cf. IV Metaph., xxix, 1, 2; S. Th. V, lect. 22.") == []
+    assert found("*Metaphys.*, lib. VI, cap. XIV, XV. – S. Th. lib. VII, lect. XIV") == []
+    assert found("sit inesse^[Metaph. IV, VII; (s. Th. V. l. IX).]") == []
+    assert found("est unum^[III Metaph., text. 5; S. Th. IV, l. 2.]") == []
+    assert found("proaeresim^[Vide *Metaphys.* lib. VIII, cap. V.]") == []
+    assert found("*Arist.*, *Metaph.* l. 4, c. 12, 1019, a, 15.") == []
+    assert len(found("ut patet in V *Metaphys.*^[S. Th. lect. II. - Did. lib. IV, cap. II.]")) == 1
+    assert found("Hilary says (De Trin. x)") == []
+    assert found("as Tully says (De Invent. Rhet. ii)") == []
+    assert found("the Philosopher says (Rhet. ii, 4)") == [("Rhet. ii, 4", "aristotelis-rhetorica:liber.2")]
+    assert found("ut Philosophus in Metaph. v. g. de ente") == []
+    assert found("late disserui in disputatione 8 Metaphysicae, sect. 7") == []
+    assert found("Avicenna, 6 Metaph., c. 2") == []
+    assert found("Cicero, lib. 2. Rhetoric., cap. 53") == []
     assert found("Caiet. 1. Meteor.") == []

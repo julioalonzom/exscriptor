@@ -186,6 +186,9 @@ RESIDUE = {
     # the editor. Say it in an ^[Editor's note: …] beside the best reading, or finish the text.
     "editorial remark": re.compile(r"(?<!\^)\[(?![^\]]*Editor['’]s note)[^\[\]\n]{0,60}\b(?:print|faded|"
                                    r"unreadable|smudged|blurred|obscured|truncated|sigla)\b[^\[\]\n]{0,60}\]", re.I),
+    # a reader's page-turn mark (« iudicium infalli-[continuat in p. 228] bile »): 58 of them live in
+    # Billuart III until 2026-12-22, half of them inside a word
+    "page-turn mark": re.compile(r"(?<!\^)\[(?:continuat|continued|contin[uú]a)\b[^\[\]\n]{0,40}\](?!\()", re.I),
     # a raised letter written with an opening caret and no closing one (« II^a II^ae », « qu^a 1 »,
     # « 3^a^m »): the reader prints the caret. The print's form is « IIª IIae », « quª 1 ».
     "open superscript": re.compile(r"(?<=\w)\^[\w(][^\s^\[\]]{0,3}(?!\^)(?=[\s,.;:)\]]|$)", re.M),
@@ -1798,6 +1801,10 @@ def reads_as(word: str, form: str) -> bool:
         return True
     # the print's own spelling, as the edition's spelling map writes it (diffinirem -> definirem)
     hit = house.respell(word, _map_rows())
+    # a critical edition in medieval spelling prints ci for ti before a vowel (senciencia -> sentientia, Leonine 45),
+    # and e for ae and oe (salse -> salsae). One way only: a print's ti is never the edition's ci, nor its ae the edition's e
+    if _matches(re.sub(r"(?<!s)c(?=i[aeiou])", "t", word, flags=re.I), re.sub(r"[ao]e|[æœ]", "e", form, flags=re.I)):
+        return True
     # the edition writes the digraph oe as ae in some words (mœret -> maeret)
     return (hit is not None and _matches(hit[0], form)) or _matches(word.replace("œ", "æ").replace("Œ", "Æ"), form)
 
