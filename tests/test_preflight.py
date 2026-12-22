@@ -830,6 +830,8 @@ def test_a_misreading_waiver_holds_only_when_the_site_reader_read_the_form():
     assert not misreading_waived("verga", "blind read: verga", readings)
     assert reads_as("cóſtantur", "constantur") and reads_as("Reſpondet", "respondet")
     assert not reads_as("Reſpondet", "responder")
+    assert reads_as("senciencia", "sentientia") and not reads_as("sentientia", "senciencia")
+    assert not reads_as("sentencia", "sentientia")
 
 
 def test_an_escalated_reading_needs_its_editors_note():
