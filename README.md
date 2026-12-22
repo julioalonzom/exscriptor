@@ -266,6 +266,14 @@ ex-render          the image of page N of a work
 ex-shared          ocr | sites | crop | packets | sheets | rules — the shared-error screen
 ```
 
+Open Greek editions, as `python3 -m exscriptor.<module>`:
+
+```
+cag            extract | cut — a First1KGreek TEI of the Commentaria in Aristotelem
+               Graeca -> an editable text; its lemmata with their Bekker span
+greek_screen   a breathing past a word's opening vowels
+```
+
 Staging, as `python3 -m exscriptor.<module>` (each has `--help`):
 
 ```
