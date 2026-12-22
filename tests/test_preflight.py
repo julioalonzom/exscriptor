@@ -899,6 +899,13 @@ def test_a_translations_print_reads_note_quotes_the_latins():
     assert gate_print_reads(m("testimony^[1. Editor's note: the print reads testimonnio; read testimonio.]"))
 
 
+def test_print_reads_takes_a_greek_original_as_the_source():
+    note = "^[Editor's note: the print reads σπόδρα; read σφόδρα.]"
+    work = {"slug": "w", "original_language": "grc", "sections": [{"key": "s1", "texts": [
+        {"language": "grc", "content": "σφόδρα" + note}, {"language": "en", "content": "very"}]}]}
+    assert pf.gate_print_reads({"works": [work]}) == []
+
+
 def test_every_site_reader_run_is_reconciled_on_its_own_page(tmp_path):
     # Hurtado p3-018: a run kept in tmp/witness-lector/ was never read by the gate, and the
     # reader's spiritalis was dropped; elsewhere in the work the word would have hidden it.

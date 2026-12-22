@@ -2801,11 +2801,13 @@ def gate_print_reads(manifest, sources=(), *, store: cache.Store | None = None) 
                 for a, b in NOTE_READS.findall(text) if _plain(a) == _plain(b) and
                 re.sub(r"[\w\s]", "", a.strip()) == re.sub(r"[\w\s]", "", b.strip().removesuffix("."))]
 
-    latin = {_norm_quote_style(m) for doc in (manifest, *sources)
-             for _, t in manifest_units(doc, "la") for m in _extract_pr(t)}
+    # The originals are Latin and whatever else the batch transcribes (a Greek work's Greek).
+    originals = {"la"} | {w.get("original_language") for w in manifest.get("works") or []} - {None}
+    latin = {_norm_quote_style(m) for doc in (manifest, *sources) for code in originals
+             for _, t in manifest_units(doc, code) for m in _extract_pr(t)}
     out = []
     langs = {l for _, ls in sections_by_key(manifest).items() for l in ls}
-    for lang in langs - {"la"}:
+    for lang in langs - originals:
         for label, t in manifest_units(manifest, lang):
             out += [f"{label}: its note says the print reads {m!r}, which no Latin note says: copy the Latin note's reading"
                     for m in _extract_pr(t) if _norm_quote_style(m) not in latin]
