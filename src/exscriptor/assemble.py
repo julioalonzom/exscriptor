@@ -54,7 +54,7 @@ Pipeline, in order:
    Multiple rubric items stay separate in print order. A directly attached
    ``^[⟦R-NOTE⟧ Editor's note: ...]`` travels with its title; untagged editor
    notes keep their body anchors. Renumber footnotes 1..N across sections
-   after removing the rubric notes.
+   (of each work, when the structure names ``work``) after removing the rubric notes.
 7. **Invariants** per section: non-empty; no sentinel ``⟦...⟧``, ``<<<``,
    ``<!--`` or ``</content>``; no soft hyphen; ``seams.seam_violations`` clean.
 
@@ -952,7 +952,10 @@ def assemble(pages: list[Page], *, structure: dict | None = None, zones: tuple[s
     note_count = 0
     section_meta = {s["key"]: s for s in (structure or {}).get("sections", [])}
     emitted_keys = list(sections)
+    work = None
     for index, (key, body) in enumerate(sections.items()):
+        if (now := section_meta.get(key, {}).get("work")) != work:
+            work, note_count = now, 0  # one job, two works: each work's notes start at 1
         try:
             body = publish_rubrics(body)
         except AssemblyError as exc:
