@@ -294,6 +294,10 @@ def test_the_aristotle_books_the_prints_cite_by_book_link_to_the_book():
                          ("in 6 Topicorum", "aristotelis-topica:liber.6"),
                          ("Arist. 2. Rhetoricorum, cap. 4", "aristotelis-rhetorica:liber.2"),
                          ("ut dicitur in V *Metaphys.*", "aristotelis-metaphysica:liber.5"),
+                         ("as the Philosopher states (Metaph. v, text. 21)", "aristotelis-metaphysica:liber.5"),
+                         ("as stated in *Ethic.* ii, 6", "aristotle-nicomachean-ethics:book.2"),
+                         ("Augustine says (De Trin. x, 12)", "de-trinitate:liber.10"),
+                         ("Dionysius says (Div. Nom. iv)", "divine-names:caput.4"),
                          ("Philosophus, duodecimo Metaphysicae", "aristotelis-metaphysica:liber.12"),
                          ("lib. 2. de partibus animalium", "aristotelis-de-partibus-animalium:liber.2"),
                          ("1. de Generat. animal.", "aristotelis-de-generatione-animalium:liber.1")):
@@ -310,6 +314,10 @@ def test_the_aristotle_books_the_prints_cite_by_book_link_to_the_book():
     assert found("proaeresim^[Vide *Metaphys.* lib. VIII, cap. V.]") == []
     assert found("*Arist.*, *Metaph.* l. 4, c. 12, 1019, a, 15.") == []
     assert len(found("ut patet in V *Metaphys.*^[S. Th. lect. II. - Did. lib. IV, cap. II.]")) == 1
+    assert found("Hilary says (De Trin. x)") == []
+    assert found("as Tully says (De Invent. Rhet. ii)") == []
+    assert found("the Philosopher says (Rhet. ii, 4)") == [("Rhet. ii, 4", "aristotelis-rhetorica:liber.2")]
+    assert found("ut Philosophus in Metaph. v. g. de ente") == []
     assert found("late disserui in disputatione 8 Metaphysicae, sect. 7") == []
     assert found("Avicenna, 6 Metaph., c. 2") == []
     assert found("Cicero, lib. 2. Rhetoric., cap. 53") == []
