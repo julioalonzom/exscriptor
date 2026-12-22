@@ -465,7 +465,10 @@ def test_a_work_cited_by_its_own_chapters_on_a_book_is_not_the_book():
                  "Eusebium lib. III hist. Eccles. cap. 21. Duodecima haeresis",
                  "*Magister Histor., I. Reg. c. 6; Migne 198, 1299 C.*",
                  "*Magister Histor. (Petrus Comestor), liber Deut. c. 6; Migne 198, 1253 A.*",
-                 "S. Gregorius Magnus in praefatione libri Iob cap. 2. Angelus, inquit"):
+                 "S. Gregorius Magnus in praefatione libri Iob cap. 2. Angelus, inquit",
+                 # Bellarmine, De verbo Dei (2026-12-22): Augustine's De Genesi ad litteram
+                 "Quocirca Augustinus lib. X. De Genes. cap. 23. Consuetudo, inquit",
+                 "August. lib. XIII. de Civ. Dei, cap. 21. et lib. VIII. Gen. cap. 1. Si sic autem"):
         assert whole(text) == [], text
     assert whole("ut dicitur Iob cap. 2. et super Genes. c. 23 glossa") == [
         ("iob:caput.2", "Iob cap. 2"), ("genesis:caput.23", "Genes. c. 23")]
