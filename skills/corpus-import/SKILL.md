@@ -98,7 +98,10 @@ unless production changes in between.
 
    Done when every facsimile row has a `sha256`.
 
-5. **Preflight** the exact file (`python3 -m exscriptor.preflight`). A
+5. **Preflight** the exact file (`python3 -m exscriptor.preflight`). Any
+   batch but an edit needs its independent readings first: the scan spot-check
+   or the digital source's collation for original text (`transcription-qa`),
+   the critic's sample for every translation (`paragraph-alignment`). A
    genuinely acceptable finding is waived per finding, with its reason, in
    `<work>/preflight-waivers.json`. Done when the report says passed
    and the file is unchanged since.

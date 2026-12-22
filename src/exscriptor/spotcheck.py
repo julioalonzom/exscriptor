@@ -36,6 +36,7 @@ from __future__ import annotations
 import difflib
 import functools
 import hashlib
+import itertools
 import json
 import random
 import re
@@ -46,11 +47,13 @@ from typing import Annotated
 
 import typer
 
-from exscriptor import alignment, house
+from exscriptor import alignment, house, second_witness
 
-DEFAULT_COUNT = 12
-DEFAULT_WORDS = 18
-DEFAULT_MAX_WER = 0.02
+DEFAULT_COUNT = 24
+DEFAULT_WORDS = 42
+DEFAULT_PAIRS = 12  # translation block pairs
+MIN_SAMPLE_WORDS = 1000  # or the whole text, if shorter
+DEFAULT_MAX_WER = 0.005  # also the loosest: work.json and --max-wer only tighten it
 DEFAULT_MAX_DEFECT_RATE = 0.0
 LOCATOR_WORDS = 2
 MIN_CRITIC_NOTE_WORDS = 6
@@ -257,7 +260,7 @@ def _band_for_position(index: int, total: int) -> str:
     return "bottom"
 
 
-def _unique_start(words: list[str], start: int, length: int, print_text: str | None = None) -> int:
+def _unique_start(words: list[str], start: int, length: int, print_text: str | None = None, ok=None) -> int:
     """The start nearest ``start`` whose passage a reader can find on the leaf.
 
     ``print_text`` is the whole page as printed. The two-word locator must occur exactly once on
@@ -275,6 +278,8 @@ def _unique_start(words: list[str], start: int, length: int, print_text: str | N
     for s in sorted(range(last + 1), key=lambda s: (s == 0, abs(s - start))):  # word 0 may be a fragment
         locator = words[s:s + LOCATOR_WORDS]
         loc = fold_tokens(" ".join(locator))
+        if ok and not ok(s):
+            continue
         if len(loc) < LOCATOR_WORDS or any("-" in w for w in locator) or len(_find(everything, loc)) != 1:
             continue
         at = _find(body, loc)
@@ -308,6 +313,21 @@ def _find_optical_trap(words: list[str], length: int, rng: random.Random) -> tup
     return rng.choice(hits) if hits else None
 
 
+def _countable(words: list[str]) -> int:
+    """Words a passage can hold: all but the two that only ever locate one."""
+    return max(0, len(words) - LOCATOR_WORDS)
+
+
+def _runs(indexes: list[int]) -> list[list[int]]:
+    out: list[list[int]] = []
+    for i in indexes:
+        if out and i == out[-1][-1] + 1:
+            out[-1].append(i)
+        else:
+            out.append([i])
+    return out
+
+
 def sample(
     work_dir: Path,
     *,
@@ -319,7 +339,8 @@ def sample(
 ) -> dict:
     """Create a hash-seeded stratified blind spot-check sample for ``work_dir``.
 
-    Run again after an edit, it keeps every task whose passage still stands, with its reading, so
+    It reads at least ``MIN_SAMPLE_WORDS`` words, or the whole text if that is shorter; an
+    existing smaller sample is topped up. Run again after an edit, it keeps every task whose passage still stands, with its reading, so
     repair and sampling converge. A passage that changed is read again where it was AND replaced
     by a fresh one (a failure is not re-rolled away); pages added since get their share."""
     dest = out_dir or (work_dir / "spotcheck")
@@ -331,15 +352,12 @@ def sample(
     hashes, combined_sha = page_hashes(pdir)
     rng = random.Random(combined_sha)
 
-    min_words = LOCATOR_WORDS + max(8, words_per_sample)
-    eligible: list[tuple[Path, list[str]]] = []
-    for fname in sorted(hashes):
-        fp = pdir / fname
-        words = clean_body_words(fp.read_text(encoding="utf-8"))
-        if len(words) >= min_words:
-            eligible.append((fp, words))
-    if not eligible:
-        raise ValueError(f"no pages in {pdir} have at least {min_words} readable body words")
+    pages = [(pdir / f, clean_body_words((pdir / f).read_text(encoding="utf-8"))) for f in sorted(hashes)]
+    readable = [(fp, words) for fp, words in pages if _countable(words)]
+    if not readable:
+        raise ValueError(f"no page in {pdir} has readable body words")
+    floor = min(MIN_SAMPLE_WORDS, sum(_countable(words) for _, words in readable))
+    eligible = [e for e in readable if len(e[1]) >= LOCATOR_WORDS + 8] or readable
 
     def draw(pool: list, n: int) -> list:
         step = len(pool) / n if n else 0
@@ -387,26 +405,45 @@ def sample(
     max_traps = max(1, n_samples // 4) if n_samples else 0
     trap_slots = 0
     manifest_tasks: list[dict] = kept
-    for idx, (fp, words, wanted, kind) in enumerate(chosen, _next_id(old_tasks)):
-        tid = f"sc-{idx:03d}"
-        trap_hit = None
-        if kind == "random" and trap_slots < max_traps:
-            trap_hit = _find_optical_trap(words, words_per_sample, rng)
+    ids = itertools.count(_next_id(old_tasks))
+    taken: dict[str, set[int]] = {}  # word indexes already sampled, by page: passages never overlap
+    words_of = {fp.name: words for fp, words in readable}
+    for t in kept:
+        folded = [" ".join(fold_tokens(w)) for w in words_of.get(t["page"], [])]
+        passage = [" ".join(fold_tokens(w)) for w in t["expected"].split()]
+        for at in _find(folded, passage)[:1]:
+            taken.setdefault(t["page"], set()).update(range(at, at + len(passage)))
+
+    def add(fp: Path, words: list[str], wanted: int | None, kind: str) -> None:
+        nonlocal trap_slots
+        used = taken.setdefault(fp.name, set())
+        free = [i for i in range(LOCATOR_WORDS, len(words)) if i not in used]
+        if not free:
+            return
         trap_word = None
-        if trap_hit is not None:
-            start, trap_word = trap_hit
-            kind = "optical-trap"
-            trap_slots += 1
-        elif wanted is not None:
-            start = max(0, min(wanted, len(words) - (LOCATOR_WORDS + words_per_sample)))
+        if kind == "random" and trap_slots < max_traps:
+            if hit := _find_optical_trap(words, words_per_sample, rng):
+                wanted, trap_word = hit
+                kind = "optical-trap"
+                trap_slots += 1
+        runs = _runs(free)
+        if wanted is None:
+            run = rng.choices(runs, [len(r) for r in runs])[0]
         else:
-            start = rng.randint(0, max(0, len(words) - (LOCATOR_WORDS + words_per_sample)))
-        start = _unique_start(words, start, words_per_sample, _print_text(work_dir, fp))
-        locator, expected = _extract_passage(words, start, words_per_sample)
+            run = min(runs, key=lambda r: 0 if r[0] <= wanted + LOCATOR_WORDS <= r[-1]
+                      else min(abs(r[0] - wanted), abs(r[-1] - wanted)))
+        length = min(words_per_sample, len(run))
+        low, high = run[0] - LOCATOR_WORDS, run[-1] + 1 - length - LOCATOR_WORDS
+        start = rng.randint(low, high) if wanted is None else max(low, min(wanted, high))
+        free_set = set(free)
+        start = _unique_start(words, start, length, _print_text(work_dir, fp),
+                              ok=lambda s: free_set.issuperset(range(s + LOCATOR_WORDS, s + LOCATOR_WORDS + length)))
+        locator, expected = _extract_passage(words, start, length)
+        used.update(range(start + LOCATOR_WORDS, start + LOCATOR_WORDS + length))
         img = find_page_image(work_dir, fp.stem, images_dir)
         img_rel = str(img.relative_to(work_dir)) if img and img.is_relative_to(work_dir) else (str(img) if img else None)
         manifest_tasks.append({
-            "id": tid,
+            "id": f"sc-{next(ids):03d}",
             "page": fp.name,
             "page_sha256": hashes[fp.name],
             "image": img_rel,
@@ -418,6 +455,16 @@ def sample(
             "expected": expected,
             **({"trap_word": trap_word} if trap_word else {}),
         })
+
+    for fp, words, wanted, kind in chosen:
+        add(fp, words, wanted, kind)
+    while sum(len(t["expected"].split()) for t in manifest_tasks) < floor:
+        on_page = Counter(t["page"] for t in manifest_tasks)
+        unread = [(fp, words) for fp, words in readable if len(taken.get(fp.name, ())) < _countable(words)]
+        if not unread:
+            break
+        least = min(on_page[fp.name] for fp, _ in unread)
+        add(*rng.choice([e for e in unread if on_page[e[0].name] == least]), None, "random")
 
     blind_tasks = []
     for t in manifest_tasks:
@@ -491,14 +538,51 @@ def _strip_leading_locator(reading_tokens: list[str], locator_tokens: list[str])
     return reading_tokens
 
 
+def _settle(task: dict, exp: list[str], hyp: list[str], reader: str, reads: dict) -> tuple[list[str], list[dict]]:
+    """The reading with every difference the print has overruled taken out, and a site (the shape
+    ``exscriptor.shared crop`` takes) for each that still stands. A site is the page's words at the
+    difference with one either side. It is settled only by blind reads of the image recorded by
+    ``shared record-reads``: two readers other than this one give the page's words and none gives
+    anything else."""
+    from exscriptor import preflight as pf
+    passage = task["expected"].split()
+    words = task["locator"].split() + passage
+    ends = [len(canon(" ".join(passage[:k + 1]))) for k in range(len(passage))]
+
+    def word_at(i: int) -> int:
+        return LOCATOR_WORDS + next((k for k, end in enumerate(ends) if end > i), len(passage) - 1)
+
+    hyp, open_sites = list(hyp), []
+    for tag, i1, i2, j1, j2 in reversed(difflib.SequenceMatcher(None, exp, hyp, autojunk=False).get_opcodes()):
+        if tag == "equal" or i1 == len(exp):  # words read past the end are no error
+            continue
+        if i1 == i2:  # the reader has words the page lacks: the gap, between its two neighbours
+            lo, hi = word_at(i1) - 1, word_at(i1) + 1
+        else:
+            lo, hi = word_at(i1) - 1, word_at(i2 - 1) + 2
+        a, left, right = " ".join(words[lo:hi]), " ".join(words[:lo]), " ".join(words[hi:])
+        unit = Path(task["page"]).stem
+        sid = f"{task['id']}-{sha256_bytes(f'{unit} {left} [{a}] {right}'.encode())[:10]}"
+        got = reads.get((unit, sid, pf._plain(a))) or []
+        agrees = [pf.reads_as(w, a) or canon(w) == canon(a) for _, w in got]
+        if all(agrees) and len({r for r, _ in got if r != reader}) >= 2:
+            hyp[j1:j2] = exp[i1:i2]
+        else:
+            open_sites.append({"unit": unit, "id": sid, "a": a, "b": " ".join(hyp[j1:j2]), "kind": "misreading",
+                               "context": f"{left} […] {right}"})
+    return hyp, open_sites[::-1]
+
+
 def verify(
     work_dir: Path,
     *,
     max_wer: float = DEFAULT_MAX_WER,
     out_dir: Path | None = None,
     write_report: bool = False,
+    columns: int = 1,
 ) -> dict:
     """Verify blind spot-check integrity and empirical accuracy against current page files."""
+    max_wer = min(max_wer, DEFAULT_MAX_WER)
     dest = out_dir or (work_dir / "spotcheck")
     manifest_path = dest / "manifest.json"
     readings_path = dest / "readings.jsonl"
@@ -576,6 +660,18 @@ def verify(
             continue
         by_id[rid] = row
 
+    sampled = sum(len(t["expected"].split()) for t in manifest.get("tasks") or [])
+    if pdir.is_dir():
+        floor = min(MIN_SAMPLE_WORDS, sum(_countable(clean_body_words(f.read_text(encoding="utf-8")))
+                                          for f in pdir.glob("*.md")))
+        if sampled < floor:
+            integrity_errors.append(
+                f"sample of {sampled} words is below {floor}: run `python3 -m exscriptor.spotcheck sample "
+                f"{work_dir}` (readings are kept) and read the new tasks")
+
+    from exscriptor import preflight as pf
+    reads = pf.durable_blind_readings(work_dir, key=lambda r: (r["unit"], r["id"], pf._plain(r["edition"])))
+    sites: list[dict] = []
     seen_readings: dict[str, str] = {}
     total_words = 0
     total_errors = 0
@@ -611,6 +707,11 @@ def verify(
         loc_toks = canon(task["locator"])
         exp_toks = canon(task["expected"])
         hyp_toks = _strip_leading_locator(canon(reading), loc_toks)
+        if _levenshtein(exp_toks, hyp_toks):
+            hyp_toks, open_sites = _settle(task, exp_toks, hyp_toks, reader, reads)
+            image = str((work_dir / task["image"]).resolve()) if task.get("image") else None
+            key = Path(task["page"]).stem + ("-c1" if columns > 1 else "")
+            sites += [s | {"key": key, "page": image} for s in open_sites]
         errs = _levenshtein(exp_toks, hyp_toks)
         swaps = _optical_swaps(exp_toks, hyp_toks)
         wer = round(errs / max(len(exp_toks), 1), 5)
@@ -645,6 +746,10 @@ def verify(
         "samples": sample_reports,
     }
     if write_report:
+        path = dest / "sites.jsonl"
+        old = {s["id"]: s for s in (_load_tasks(path) if path.is_file() else [])}  # keeps `crop`'s fields
+        path.write_text("".join(json.dumps(old.get(s["id"], {}) | s, ensure_ascii=False) + "\n" for s in sites),
+                        encoding="utf-8")
         (dest / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return report
 
@@ -657,10 +762,17 @@ def findings_for_preflight(work_dir: Path, *, require: bool = False, max_wer: fl
         return [], f"not run (run `python3 -m exscriptor.spotcheck sample {work_dir}` to verify scan accuracy)"
     rep = verify(work_dir, max_wer=max_wer, write_report=False)
     out: list[str] = list(rep["integrity_errors"])
+    if not (dest / "manifest.json").is_file():
+        out = [f"no independent reading of the original text: run `python3 -m exscriptor.spotcheck sample {work_dir}`, "
+               "have a blind reader transcribe spotcheck/tasks.jsonl into readings.jsonl, then `spotcheck grade`. "
+               "(A text from a digital source declares it in its source record and is collated instead: "
+               "python3 -m exscriptor.second_witness <manifest> <second copy>)"]
+    max_wer = rep["max_wer"]
     if rep["sampled_wer"] is not None and rep["sampled_wer"] > max_wer:
         out.append(
             f"sampled blind WER {rep['sampled_wer'] * 100:.2f}% ({rep['total_errors']}/{rep['total_words']} words) "
-            f"exceeds threshold {max_wer * 100:.2f}%: fix misread pages and re-run spotcheck"
+            f"exceeds threshold {max_wer * 100:.2f}%: run `python3 -m exscriptor.spotcheck grade {work_dir}`, then fix "
+            "misread pages or settle the reader's slips on the image (spotcheck/sites.jsonl)"
         )
     for sw in rep["optical_swaps"]:
         out.append(
@@ -674,6 +786,34 @@ def findings_for_preflight(work_dir: Path, *, require: bool = False, max_wer: fl
     return out, info
 
 
+def _brought(manifest: dict, source_language: str) -> list[tuple[bool, dict]]:
+    """(is a translation, text) of every text a batch brings. Edit works bring none."""
+    out: list[tuple[bool, dict]] = []
+
+    def walk(node, original):
+        if isinstance(node, list):
+            for v in node:
+                walk(v, original)
+        elif isinstance(node, dict):
+            if isinstance(node.get("content"), str) and node.get("language") and node["content"].strip():
+                out.append((node["language"] != original and node.get("role") != "transcription", node))
+            for v in node.values():
+                walk(v, original)
+
+    for w in manifest.get("works") or []:
+        if w.get("import_mode") != "edit":
+            walk(w, w.get("original_language") or source_language)
+    return out
+
+
+def needs_scan_check(manifest: dict, source_language: str = "la") -> bool:
+    """Does the batch bring an original-language text that no second-witness collation answers for?
+    (A digital source's text answers to preflight's ``witness`` gate instead.)"""
+    supplied = second_witness.supplied_keys(manifest)
+    return any(not translated and not second_witness._from(t.get("source_key"), supplied)
+               for translated, t in _brought(manifest, source_language))
+
+
 def _translation_pairs(
     manifest: dict,
     *,
@@ -684,6 +824,7 @@ def _translation_pairs(
     """Extract all eligible (source, target) block pairs and a combined pairs_sha256."""
     raw_pairs = alignment.pairs_by_section(manifest, source_language, target, list(src_docs))
     eligible: list[dict] = []
+    short: list[dict] = []
     hash_map: dict[str, str] = {}
     for sec_key in sorted(raw_pairs):
         src_text, tgt_text = raw_pairs[sec_key]
@@ -697,8 +838,6 @@ def _translation_pairs(
             hash_map[f"{sec_key}#{idx}"] = p_sha
             s_toks = fold_tokens(s_blk)
             s_words = word_count(s_blk)
-            if s_words < 12:
-                continue
             s_set = set(s_toks)
             if s_words >= 80:
                 risk = "long-block"
@@ -710,7 +849,7 @@ def _translation_pairs(
                 risk = "scholastic-term"
             else:
                 risk = "random"
-            eligible.append({
+            (short if s_words < 12 else eligible).append({
                 "section_key": sec_key,
                 "block_index": idx,
                 "pair_sha256": p_sha,
@@ -721,7 +860,7 @@ def _translation_pairs(
                 "target": t_blk,
             })
     combined_sha = sha256_bytes(json.dumps(hash_map, sort_keys=True).encode("utf-8"))
-    return eligible, combined_sha
+    return eligible or short, combined_sha  # a text of only short blocks is still checked
 
 
 def _same_pair(task: dict, eligible: list[dict]) -> dict | None:
@@ -741,7 +880,7 @@ def sample_translation(
     target: str = "en",
     source_language: str = "la",
     sources: list[Path] = (),
-    count: int = DEFAULT_COUNT,
+    count: int = DEFAULT_PAIRS,
     out_dir: Path | None = None,
 ) -> dict:
     """Create a hash-seeded stratified semantic spot-check sample for a translated manifest.
@@ -1028,31 +1167,28 @@ def translation_findings_for_preflight(
     src_docs: list[dict],
     *,
     source_language: str = "la",
-    require: bool = False,
+    command: str = "python3 -m exscriptor.spotcheck sample-translation <manifest>",
     max_defect_rate: float = DEFAULT_MAX_DEFECT_RATE,
 ) -> tuple[list[str], dict[str, str]]:
-    """Return ``(findings, {lang: summary})`` for translated languages in a manifest."""
-    targets = sorted({
-        t["language"]
-        for w in (manifest.get("works") or [])
-        for s in (w.get("sections") or [])
-        for t in (s.get("texts") or [])
-        if t.get("language") and t["language"] != source_language and (t.get("content") or "").strip()
-    })
+    """Return ``(findings, {lang: summary})`` for every translation a manifest brings."""
+    source_language = next((w["original_language"] for w in manifest.get("works") or []
+                            if w.get("original_language")), source_language)
+    targets = sorted({t["language"] for translated, t in _brought(manifest, source_language) if translated})
     if not targets:
         return [], {}
+    if source_language != "la":
+        command += f" --source-language {source_language}"
     dest = work_dir / "spotcheck"
     findings: list[str] = []
     info: dict[str, str] = {}
     for lang in targets:
-        has_sc = (dest / f"translation-{lang}.manifest.json").is_file() or (dest / f"translation-{lang}.reviews.jsonl").is_file()
-        if not has_sc and not require:
-            info[lang] = f"not run (run `python3 -m exscriptor.spotcheck sample-translation <manifest> --target {lang}`)"
-            continue
         rep = verify_translation(
             work_dir, target=lang, manifest=manifest, src_docs=src_docs,
             source_language=source_language, max_defect_rate=max_defect_rate, write_report=False,
         )
+        if not (dest / f"translation-{lang}.manifest.json").is_file():
+            rep["integrity_errors"] = [f"translation not checked: run `{command} --target {lang}`, have an independent "
+                                       "critic review the tasks, then `spotcheck grade-translation`"]
         findings.extend(f"[{lang}] {e}" for e in rep["integrity_errors"])
         for d in rep["defects"]:
             findings.append(
@@ -1126,19 +1262,20 @@ def crops_cmd(
 @app.command("grade")
 def grade_cmd(
     work_dir: Annotated[Path, typer.Argument(help="Work directory containing spotcheck/")],
-    max_wer: Annotated[float, typer.Option(help="Maximum allowed blind WER (default: 0.02 = 2%)")] = DEFAULT_MAX_WER,
+    max_wer: Annotated[float, typer.Option(help="Maximum allowed blind WER (0.005 = 0.5%; only a lower one counts)")] = DEFAULT_MAX_WER,
+    columns: Annotated[int, typer.Option(help="Text columns of the print (for sites.jsonl, as `shared ocr`)")] = 1,
     out: Annotated[Path | None, typer.Option(help="Spotcheck directory (default: <work>/spotcheck)")] = None,
     as_json: Annotated[bool, typer.Option("--json", help="Print JSON report")] = False,
 ) -> None:
     """Grade blind readings against the sealed sample and write spotcheck/report.json."""
-    rep = verify(work_dir, max_wer=max_wer, out_dir=out, write_report=True)
+    rep = verify(work_dir, max_wer=max_wer, out_dir=out, write_report=True, columns=columns)
     if as_json:
         print(json.dumps(rep, ensure_ascii=False, indent=2))
     else:
         wer_s = f"{rep['sampled_wer'] * 100:.2f}%" if rep["sampled_wer"] is not None else "n/a"
         print(
             f"{'PASSED' if rep['passed'] else 'FAILED'}: blind WER {wer_s} "
-            f"({rep['total_errors']}/{rep['total_words']} words, max {max_wer * 100:.2f}%), "
+            f"({rep['total_errors']}/{rep['total_words']} words, max {rep['max_wer'] * 100:.2f}%), "
             f"{len(rep['optical_swaps'])} optical swap(s), {len(rep['integrity_errors'])} integrity error(s)"
         )
         for e in rep["integrity_errors"]:
@@ -1148,6 +1285,10 @@ def grade_cmd(
         for s in rep["samples"]:
             if s["errors"]:
                 print(f"  MISMATCH {s['id']} ({s['page']}): {s['errors']}/{s['words']} words ({s['wer'] * 100:.1f}%)")
+        if not rep["passed"] and any(s["errors"] for s in rep["samples"]):
+            print(f"  Where the page is wrong, fix it and run `sample` again. Where the reader is, settle the site "
+                  f"in {(out or work_dir / 'spotcheck') / 'sites.jsonl'} on the image: shared crop, "
+                  "packets --blind, two readers, record-reads; then grade again.")
     if not rep["passed"]:
         raise typer.Exit(1)
 
@@ -1158,7 +1299,7 @@ def sample_translation_cmd(
     target: Annotated[str, typer.Option(help="Target language code (e.g. en, es)")] = "en",
     source_language: Annotated[str, typer.Option(help="Source language code")] = "la",
     source: Annotated[list[Path] | None, typer.Option("--source", help="Live source snapshot (translate-only)")] = None,
-    count: Annotated[int, typer.Option(help="Number of stratified block pairs to sample")] = DEFAULT_COUNT,
+    count: Annotated[int, typer.Option(help="Number of stratified block pairs to sample")] = DEFAULT_PAIRS,
     out: Annotated[Path | None, typer.Option(help="Output directory (default: <work>/spotcheck)")] = None,
 ) -> None:
     """Create a hash-seeded semantic spot-check sample for a translation."""

@@ -3,9 +3,19 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+
+import pytest
 from typer.testing import CliRunner
 
+from exscriptor import shared
 from exscriptor import spotcheck as sc
+
+
+@pytest.fixture(autouse=True)
+def short_samples(request, monkeypatch):
+    """The mechanics are tested on samples of a few passages; the floor has its own tests."""
+    if not any(k in request.node.name for k in ("thousand", "215", "planted", "slip")):
+        monkeypatch.setattr(sc, "MIN_SAMPLE_WORDS", 0)
 
 
 def _make_work(tmp_path: Path, n_pages: int = 6) -> Path:
@@ -371,3 +381,104 @@ def test_greek_words_are_compared():
     from exscriptor.spotcheck import canon
     assert canon("ἔστω δὴ ῥητορική δύναμις") == ["εστω", "δη", "ρητορικη", "δυναμισ"]
     assert canon("ἐνθύ-\nμημα") == ["ενθυμημα"]
+
+
+def _long_work(tmp_path: Path, pages: int = 8, words: int = 200) -> Path:
+    wd = tmp_path / "long"
+    (wd / "edition").mkdir(parents=True)
+    (wd / "pages").mkdir()
+    for p in range(pages):
+        body = " ".join(f"uerbum{chr(97 + p)}{chr(97 + i // 26)}{chr(97 + i % 26)}" for i in range(words))
+        (wd / "edition" / f"pg-{p:03d}.md").write_text(body + "\n")
+        (wd / "pages" / f"pg-{p:03d}.jpg").write_bytes(f"scan-{p}".encode())
+    return wd
+
+
+def _words(manifest: dict) -> int:
+    return sum(len(t["expected"].split()) for t in manifest["tasks"])
+
+
+def test_a_plain_sample_reads_a_thousand_words_or_the_whole_text(tmp_path):
+    wd = _long_work(tmp_path)
+    assert _words(sc.sample(wd)) >= 1000
+    short = _long_work(tmp_path / "s", pages=3, words=90)
+    tasks = sc.sample(short)["tasks"]
+    assert _words({"tasks": tasks}) == 3 * 88
+    assert sorted(w for t in tasks for w in t["expected"].split()) == sorted(
+        w for f in (short / "edition").glob("*.md") for w in f.read_text().split()[2:])
+
+
+def test_a_215_word_sample_no_longer_passes_and_is_topped_up_keeping_its_readings(tmp_path, monkeypatch):
+    wd = _long_work(tmp_path)
+    monkeypatch.setattr(sc, "MIN_SAMPLE_WORDS", 0)
+    small = sc.sample(wd, count=5, words_per_sample=43)
+    monkeypatch.setattr(sc, "MIN_SAMPLE_WORDS", 1000)
+    assert _words(small) == 215
+    _write_clean_readings(wd)
+    rep = sc.verify(wd)
+    assert not rep["passed"] and any("215 words is below 1000" in e for e in rep["integrity_errors"])
+    big = sc.sample(wd)
+    assert _words(big) >= 1000 and big["tasks"][:5] == small["tasks"]
+    _write_clean_readings(wd)
+    assert sc.verify(wd)["passed"]
+
+
+def test_planted_swaps_and_dropped_words_at_one_and_a_half_percent_are_refused(tmp_path):
+    wd = _long_work(tmp_path)
+    truth = {p.name: p.read_text().split() for p in (wd / "edition").glob("*.md")}
+    for name, words in truth.items():  # one word in 66 is damaged, by turns swapped and dropped
+        damaged = list(words)
+        for k, i in enumerate(reversed(range(30, len(words), 66))):
+            damaged[i:i + 1] = [] if k % 2 else ["aliud"]
+        (wd / "edition" / name).write_text(" ".join(damaged) + "\n")
+    tasks = sc.sample(wd)["tasks"]
+
+    def printed(task):  # what the scan holds between the two ends of the sampled passage
+        words, passage = truth[task["page"]], task["expected"].split()
+        first = next(w for w in passage if w != "aliud")
+        last = next(w for w in reversed(passage) if w != "aliud")
+        return " ".join(words[words.index(first) - passage.index(first):
+                              words.index(last) + 1 + passage[::-1].index(last)])
+
+    _write_clean_readings(wd, override={t["id"]: {"reading": printed(t)} for t in tasks})
+    rep = sc.verify(wd, max_wer=0.02)
+    assert not rep["passed"] and not rep["integrity_errors"]
+    assert rep["max_wer"] == 0.005 and 0.01 < rep["sampled_wer"] < 0.02
+
+
+def test_a_readers_slip_is_settled_only_by_two_recorded_reads_of_the_image(tmp_path):
+    wd = _long_work(tmp_path)
+    tasks = sc.sample(wd)["tasks"]
+    slips = {}
+    for i, task in enumerate(tasks[:6]):  # six misreadings by the reader: over 0.5% of ~1000 words
+        words = task["expected"].split()
+        if i % 2:
+            del words[7]
+        else:
+            words[7] = "lapsus"
+        slips[task["id"]] = {"reading": " ".join(words)}
+    _write_clean_readings(wd, override=slips)
+    assert CliRunner().invoke(sc.app, ["grade", str(wd)]).exit_code == 1
+    sites = [json.loads(l) for l in (wd / "spotcheck" / "sites.jsonl").read_text().splitlines()]
+    assert len(sites) == 6 and all(s["a"] not in s["context"] and "[…]" in s["context"] for s in sites)
+
+    (wd / "crop.png").write_bytes(b"crop")
+    for s in sites:
+        s["crop"] = str(wd / "crop.png")
+    (wd / "sites.jsonl").write_text("".join(json.dumps(s) + "\n" for s in sites))
+    (wd / "prompt.txt").write_text("blind")
+
+    def record(reader, word_of):
+        (wd / "answers.tsv").write_text("".join(f"{s['id']}\t{word_of(s)}\t{word_of(s)}\n" for s in sites))
+        r = CliRunner().invoke(shared.app, ["record-reads", str(wd), "--sites", str(wd / "sites.jsonl"),
+                                           "--answers", str(wd / "answers.tsv"), "--reader", reader,
+                                           "--prompt", str(wd / "prompt.txt")])
+        assert r.exit_code == 0, r.output
+
+    record("second", lambda s: s["a"])
+    assert not sc.verify(wd)["passed"]  # one reader is not two
+    record("third", lambda s: s["a"])
+    rep = sc.verify(wd)
+    assert rep["passed"] and rep["total_errors"] == 0
+    record("fourth", lambda s: s["b"] or "nihil")  # a read that disagrees reopens it
+    assert not sc.verify(wd)["passed"]

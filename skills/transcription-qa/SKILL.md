@@ -312,23 +312,37 @@ Done when every row is closed and every changed block is re-translated.
 
 Deterministic screens cannot catch fluent optical errors that remain valid
 Latin (such as `fit`/`sit` or `fine`/`sine` in old prints, or a dropped
-column). Before staging a newly transcribed work, run a hash-seeded random
-blind spot-check against the raw page images:
+column). Only an independent reading does, so preflight refuses a batch other
+than an edit that brings original-language text without one: the blind
+spot-check against the raw page images or, for a text from a digital source,
+its settled `second_witness` collation (not both). The bar is 0.5% wrong words
+on at least 1,000 sampled words, or the whole text if shorter; `work.json`
+`spot_check.max_wer` may only tighten it. The finding cannot be waived.
 
 ```bash
-python3 -m exscriptor.spotcheck sample <work> --count 12
+python3 -m exscriptor.spotcheck sample <work>
 # Give ONLY <work>/spotcheck/tasks.jsonl and the page images to a fresh blind
 # vision reader (never show it diplomatic/ or edition/); it writes readings to
 # <work>/spotcheck/readings.jsonl ({id, image_sha256, reading, reader}).
-python3 -m exscriptor.spotcheck grade <work>
+python3 -m exscriptor.spotcheck grade <work> [--columns 2]
 ```
+
+A difference is the page's error or the reader's. Look at the image through a
+new reader, never by saying which: `grade` writes each difference still open to
+`<work>/spotcheck/sites.jsonl`. Run `shared ocr`, `shared crop` and
+`shared packets <work>/spotcheck/sites.jsonl --blind` on it
+(`references/hard-sites.md`), have two readers other than the spot-check's
+answer, and `shared record-reads <work>` each under its own name. A site is
+settled, and no longer counted, when both give the page's words and no recorded
+read of it gives anything else. Otherwise fix the page.
 
 For a reader that loses its place on a full leaf,
 `python3 -m exscriptor.spotcheck crops <work> [--columns 1]` cuts each task's
 column into two images; name the task ids whose passage was not there to get
 every column.
 
-After a repair, run `sample` again: it keeps every reading whose passage still
+`sample` also tops up an older, smaller sample, keeping its readings. After a
+repair, run `sample` again: it keeps every reading whose passage still
 stands, and lists new tasks only for changed passages (each read again, plus a
 fresh one) and added pages. Read the tasks that have no reading and add those
 lines to `readings.jsonl`. Deleting the sample to draw a new one is not a fix.

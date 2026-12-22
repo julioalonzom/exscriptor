@@ -46,6 +46,8 @@ publish it as a separate work.
   goes in a list for the translator, never into the text.
 - Where the translator breaks a paragraph inside a Latin sentence, break the
   Latin there and waive the two `seams` findings with that reason.
+- Preflight refuses a translation until an independent critic has passed its
+  sample (`paragraph-alignment`, "Semantic translation spot-check").
 - `paragraph-alignment` and preflight then run as for any translation. A
   reference the translator added (« text 18 », a year) is waived as his.
 
