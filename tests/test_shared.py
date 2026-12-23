@@ -290,6 +290,8 @@ def test_a_crop_that_misses_the_site_is_no_read_and_a_broken_word_is_one(tmp_pat
     assert pf.line_gives("objectorum congrua, et de- cente volibilitate", "decente")
     assert pf.line_gives("tialis, et simpliciter antecedentis", "substantialis")
     assert pf.line_gives("quo lammodo non servare", "quo lammodo")
+    for bar in "|/":
+        assert pf.line_gives(f"παραγγέλλει (ἡ Σαπφώ) στεφα- {bar} νοῦσθαι τοὺς θύοντας", "Σαπφώ) στεφανοῦσθαι τοὺς")
     assert not pf.line_gives("quæst. 5 et ibi Palacios circa finem.", "Palac.")
 
 

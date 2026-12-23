@@ -484,6 +484,24 @@ def test_a_readers_slip_is_settled_only_by_two_recorded_reads_of_the_image(tmp_p
     assert not sc.verify(wd)["passed"]
 
 
+def test_a_sites_neighbours_place_it_and_are_not_what_is_judged():
+    from exscriptor import preflight as pf
+    task = {"id": "sc-001", "page": "pg-001.md", "locator": "alpha beta", "expected": "gamma delta epsilon zeta"}
+    exp, hyp = sc.canon(task["expected"]), sc.canon("gamma lapsus epsilon zeta")
+    site = sc._settle(task, exp, hyp, "first", {})[1][0]
+    assert site["a"] == "gamma delta epsilon"
+
+    def settled(*answers):
+        key = ("pg-001", site["id"], pf._plain(site["a"]))
+        return not sc._settle(task, exp, hyp, "first", {key: [(f"r{i}", w) for i, w in enumerate(answers)]})[1]
+
+    assert settled("gamma delta", "beta gamma delta epsilon") and settled("delta epsilon zeta", "gamma delta epsilon")
+    assert not settled("gamma delta", "gamma dolta epsilon")  # another word at the site
+    assert not settled("gamma delta", "gamma epsilon")        # the word left out
+    assert not settled("gamma delta", "delta")                # nothing to say where it stood
+    assert not settled("gamma delta")
+
+
 def test_a_translation_sample_holds_with_and_without_line_milestones(tmp_path):
     """The commands read the manifest with its Bekker marks, preflight checks it without them: one sample
     must answer for both (the Politics' was « stale » the moment it was drawn, 2026-12-23)."""

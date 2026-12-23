@@ -1626,7 +1626,9 @@ def not_found(word: str) -> bool:
 def line_gives(line: str, word: str) -> bool:
     """Does the printed line a reader copied hold the word they gave? A word the line breaks
     (« sese praesen- », or « de- cente » within it) and a reading of two words count too; a
-    line without the word is another spot on the page, and its read settles nothing."""
+    line without the word is another spot on the page, and its read settles nothing. Words that
+    run over are copied as both lines with « | » or « / » between them."""
+    line = re.sub(r"\s+[|/]\s+", " ", line)
     toks = re.sub(r"(?<=\w)-\s+(?=\w)", "", line).split()
     n = max(len(word.split()), 1)
     if any(reads_as(" ".join(toks[i:i + n]), word) for i in range(len(toks))):

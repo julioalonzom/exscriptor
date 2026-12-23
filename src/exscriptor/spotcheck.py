@@ -543,7 +543,8 @@ def _settle(task: dict, exp: list[str], hyp: list[str], reader: str, reads: dict
     ``exscriptor.shared crop`` takes) for each that still stands. A site is the page's words at the
     difference with one either side. It is settled only by blind reads of the image recorded by
     ``shared record-reads``: two readers other than this one give the page's words and none gives
-    anything else."""
+    anything else. The words either side only place the site: an answer that takes in one more or
+    leaves one out still gives the word asked for, as long as it stands beside a neighbour."""
     from exscriptor import preflight as pf
     passage = task["expected"].split()
     words = task["locator"].split() + passage
@@ -551,6 +552,11 @@ def _settle(task: dict, exp: list[str], hyp: list[str], reader: str, reads: dict
 
     def word_at(i: int) -> int:
         return LOCATOR_WORDS + next((k for k, end in enumerate(ends) if end > i), len(passage) - 1)
+
+    def gives(answer: str, lo: int, hi: int) -> bool:
+        spans = [words[lo:hi]] + ([words[lo:hi - 1], words[lo + 1:hi]] if hi - lo > 2 else [])
+        got = canon(answer)
+        return any(got[k:k + len(s)] == s for s in map(canon, map(" ".join, spans)) if s for k in range(len(got)))
 
     hyp, open_sites = list(hyp), []
     for tag, i1, i2, j1, j2 in reversed(difflib.SequenceMatcher(None, exp, hyp, autojunk=False).get_opcodes()):
@@ -564,7 +570,7 @@ def _settle(task: dict, exp: list[str], hyp: list[str], reader: str, reads: dict
         unit = Path(task["page"]).stem
         sid = f"{task['id']}-{sha256_bytes(f'{unit} {left} [{a}] {right}'.encode())[:10]}"
         got = reads.get((unit, sid, pf._plain(a))) or []
-        agrees = [pf.reads_as(w, a) or canon(w) == canon(a) for _, w in got]
+        agrees = [pf.reads_as(w, a) or gives(w, lo, hi) for _, w in got]
         if all(agrees) and len({r for r, _ in got if r != reader}) >= 2:
             hyp[j1:j2] = exp[i1:i2]
         else:
