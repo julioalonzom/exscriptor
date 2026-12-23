@@ -531,3 +531,17 @@ def test_a_half_translated_long_block_is_flagged_against_the_batchs_own_ratio():
     en[10] = en[10][:len(la[10]) * 6 // 10]
     flags = al.screen({"q1": ("\n\n".join(la), "\n\n".join(en))}, seed=1)["q1"]["flags"]
     assert [f["index"] for f in flags if "ratio" in f["kinds"]] == [11]
+
+
+def test_a_numeral_exchanged_for_another_is_a_gap_wherever_it_stands():
+    """Palmieri, De gratia (batch 1570): some thirty wrong numbers in a published English, most not after an abbreviation."""
+    for la, en, gap in (
+        ("Et canone 11. haec habet", "And canon 2 has this", ([], [])),  # two is too small to tell from a list
+        ("damnavit anno CCCCXVII haeresim civilis", "in the year 407 condemned the civil heresy", ([417], [407])),
+        ("(cf. propp. Quesnelli 44–58.)", "(cf. propp. Quesnelli 41–58.)", ([44], [41])),
+        ("XXXVI, 24. 33. 39. 40.", "36:24, 33, 39, 10.", ([40], [10])),
+        ("Sic Isaiae 69. Tota die", "Thus Isaiah 65: All the day", ([69], [65])),
+    ):
+        assert al.citation_gaps(la, en) == gap, la
+    # words that look like numerals, a century in words
+    assert al.citation_gaps("illi vi civili seculo XVI docent", "they teach by civil force in the sixteenth century") == ([], [])

@@ -21,7 +21,11 @@ refuses a manifest whose text changed after the reading.
   Roman and Arabic compared as numbers. The flag carries ``lost`` and
   ``added``. Measured on 22,817 published pairs (2026-12-05): 725 flagged (3.2%),
   among them dropped notes, « Sess. 14 » translated « sess. XI », and Latin
-  misreadings the translator silently corrected (« Matth. II » for 11);
+  misreadings the translator silently corrected (« Matth. II » for 11).
+  A numeral that is not after an abbreviation (« canone 11 », « anno 417 ») counts when it is exchanged
+  for another. Measured on 81,020 published pairs (2026-12-23): 150 exchanges, 72 of them unseen until
+  then; of 26 read, 14 were a wrong number in one of the two languages, 7 the pages of another edition,
+  5 another difference of the texts;
 
 and writes a report with each section's source and target sha256. A section
 whose block counts differ is an error that no disposition can clear.
@@ -107,10 +111,31 @@ def numerals(text: str) -> Counter:
     return Counter(_value(n) for n in _ANY.findall(_plain(text)))
 
 
+# A numeral wherever it stands, and nothing else: « illi », « civil » and « vi » are words. Roman capitals, or
+# minuscules after an abbreviation's period, closed by a mark or a space.
+_ALONE = re.compile(r"(?<!\w)(\d+|[IVXLCDM]{2,}|[VX](?=[.,:;)\]])|(?<=\. )[ivxlc]+(?=[.,:;)\] ]))%s" % _SQQ)
+
+
+def standing(text: str) -> set[int]:
+    """Every numeral of the text above four, cited or not (« canone 11 », « anno 417 », « 33. 39. 40. »); the small
+    ones number lists and arguments, which a translation may word (« secundo », « fourth »)."""
+    from exscriptor.scripture import roman_value  # scripture imports this module
+    return {v for m in _ALONE.finditer(_plain(text))
+            if m[1].isdigit() or roman_value(m[1]) or re.fullmatch(r"[CDM]+[IVXLCDM]*", m[1])
+            if (v := _value(m[1])) > 4}
+
+
 def citation_gaps(source: str, target: str) -> tuple[list[int], list[int]]:
-    """Numerals cited in the source and absent from the target, and the reverse."""
+    """Numerals cited in the source and absent from the target, and the reverse; and any numeral exchanged for
+    another: one the target has nowhere, where the target has one that the source has nowhere."""
     lost, added = cited(source) - numerals(target), cited(target) - numerals(source)
+    a, b = standing(source), standing(target)
+    if a - b and b - a:
+        lost |= Counter(a - b)
+        added |= Counter(b - a)
     return sorted(lost.elements()), sorted(added.elements())
+
+
 VERDICTS = {"aligned", "outlier-ok", "mismatch"}  # « mismatch » records a defect: check fails on it
 
 
