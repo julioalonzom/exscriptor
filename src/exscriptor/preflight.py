@@ -247,7 +247,7 @@ NOTE_NUMBER = re.compile(r"\^\[\s*(\d{1,4})\.\s")
 # The one note allowed in one language only (schola-translate, "Footnotes"):
 # parity counts the print's apparatus, not the editor's. Editor's notes are
 # translated (house style), so a translation's note counts as one too.
-EDITORIAL = re.compile(r"\^\[(?:Editor(?:'|’)s note|Editorial note|Nota del editor|Nota editorial|"
+EDITORIAL = re.compile(r"\^\[(?:\d{1,4}\.\s*)?(?:Editor(?:'|’)s note|Editorial note|Nota del editor|Nota editorial|"
                        r"Translator(?:'|’)s note|Nota del traductor)")
 
 

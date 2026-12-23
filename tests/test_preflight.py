@@ -1821,6 +1821,8 @@ def test_measured_false_alarms_are_exempt():
     assert pf.parity({"grc": "α.\n\nβ.", "en": "A."}) == []
     assert pf.parity({"la": "Unum.", "en": "One.\n\nTwo."}) == []
     assert pf.parity({"la": "Verba.", "en": "Words.^[Translator's note: a gloss.]"}) == []
+    # assemble numbers a section's notes, the editor's among them (Billuart II, 2026-12-23)
+    assert pf.parity({"la": "Verba.^[4. Editor's note: the print reads verbo; read verba.]", "en": "Words."}) == []
     # « in XXX Moral. »: a book number, not a placeholder
     assert not re.search(pf.XXX_PLACEHOLDER, "Gregorius in XXX *Moral.* docet.")
     # an Editor's note quotes the misread on purpose
