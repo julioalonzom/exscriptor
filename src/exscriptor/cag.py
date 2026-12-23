@@ -91,8 +91,8 @@ def extract(xml: str, relabel: dict[int, int] | None = None) -> Extract:
             if ref and el.get("type") == "marginal" and len("".join(el.itertext())) < 24:
                 flat.append(("ref", "".join(ref.groups())))
         elif tag == "pb":
-            n = int(el.get("n"))
-            flat.append(("page", str(relabel.get(n, n))))
+            if (n := el.get("n") or "").isdigit():                       # a preface's « xxii » is not a page of the text
+                flat.append(("page", str(relabel.get(int(n), int(n)))))
         elif tag == "div" and el.get("n") == "indices" or tag == "head":
             pass
         else:

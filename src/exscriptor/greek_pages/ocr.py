@@ -1,4 +1,4 @@
-"""ocr.py FIRST LAST: the body of each page image (pages/pg-NNN.jpg), without the running head and the apparatus,
+"""ocr.py FIRST LAST [crop]: the body of each page image (pages/pg-NNN.jpg), without the running head and the apparatus,
 as tmp/body/NNN.png, and Tesseract's Greek reading of it, word by word with its boxes, as tmp/ocr/NNN.tsv."""
 import json, os, subprocess, sys
 from multiprocessing import Pool
@@ -43,5 +43,5 @@ def one(p):
 
 if __name__ == '__main__':
     os.makedirs('tmp/body', exist_ok=True); os.makedirs('tmp/ocr', exist_ok=True)
-    with Pool(5) as pool:
+    with Pool(int(os.environ.get('JOBS', 5))) as pool:                                 # JOBS=2 on a machine others are using
         for r in pool.imap(body if 'crop' in sys.argv else one, range(int(sys.argv[1]), int(sys.argv[2]) + 1)): print(*r, flush=True)
