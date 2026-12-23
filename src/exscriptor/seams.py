@@ -352,7 +352,7 @@ _PARTED = (
     (_BOOK_END, _LOCUS_START),
     # « …quæ D. / Thomas refert »
     # (any capitalized word would not do: « …prius ipso D. » ends a proof on its letter, Barbieri's « Seraph. D. » a sentence)
-    (re.compile(r"(?:^|[\s(])[DBS]\.$"), re.compile(r"^(?:Th(?:om?)?\.|Thom|August|Aug\.|Hieron|Ambros|Gregor|Bernard|Bonavent)")),
+    (re.compile(r"(?:^|[\s(])(?:[DBS]|St)\.$"), re.compile(r"^(?:Th(?:om?)?\.|Thom|August|Aug\.|Hieron|Ambros|Gregor|Bernard|Bonavent)")),
     # « …nam habetur expresse 1. / Joan. 3 », « Aristoteles in 1. / Poster. »
     (re.compile(r"(?:^|[\s(;,])[1-4]\.$"),
      re.compile(r"^[*_]*(?:(?:[IJ]o(?:an)?|Cor|Tim|Petr?|Thess|Reg|Mach|Paral|Phys|Eth(?:ic)?|Metaph(?:ys)?|Sent|Poster)\."

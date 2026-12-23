@@ -19,6 +19,7 @@ def test_cut_at_an_abbreviation_or_inside_a_list_item():
     assert kinds("Propositum Rom. IX, 11; Eph.\n\nI. 11; 2. Tim. I.") == ["PAIR-SEAM"]
     assert kinds("**121.** Neque\n\n**121.** Neque obest.") == ["PAIR-SEAM"]
     assert kinds("Et consequenter si D.\n\nThomas per numerum loquitur.") == ["PAIR-SEAM"]
+    assert kinds("They made answer against St.\n\nThomas on this point.") == ["PAIR-SEAM"]
     assert kinds("Nam habetur expresse 1.\n\nJoan. 3. Hoc est mandatum.") == ["PAIR-SEAM"]
     assert kinds("Compositius ipso F et simplicius ipso D.\n\nEt hoc de secundo.") == []
     assert kinds("Ut dicit Seraph. D.\n\nDices: in tali casu.") == []
