@@ -1,8 +1,10 @@
 """ocr.py FIRST LAST [crop]: the body of each page image (pages/pg-NNN.jpg), without the running head and the apparatus,
-as tmp/body/NNN.png, and Tesseract's Greek reading of it, word by word with its boxes, as tmp/ocr/NNN.tsv."""
+as tmp/body/NNN.png, and Tesseract's Greek reading of it, word by word with its boxes, as tmp/ocr/NNN.tsv.
+
+Tesseract reads a copy of the body at SCALE: archive.org's full-size scans are larger than its model reads best (Dexippus, 71 pages: 0.82 of the
+letters agree with the open text at 3/4, 0.73 at full size). The boxes are written in the body's own pixels."""
 import json, os, subprocess, sys
 from multiprocessing import Pool
-import numpy as np
 from PIL import Image
 
 
@@ -10,8 +12,11 @@ _C = json.loads(open('crop.json').read()) if os.path.exists('crop.json') else {}
 CUT = {int(k): v for k, v in _C.get('cut', {}).items()}      # page: the row where the text ends, its rule being too faint to find
 UP = set(_C.get('up', []))                                   # pages where the running head's foot was taken for the first line's
 
+SCALE = _C.get('scale', .75)
+
 
 def body(p):
+    import numpy as np
     im = Image.open(f'pages/pg-{p:03d}.jpg').convert('L'); a = np.asarray(im)[:, 60:-60]; H, W = a.shape
     bg = np.median(a, axis=1, keepdims=True); ink = (a < bg - 40)
     band = ink[:, int(W * .30):int(W * .5)].sum(1)                                      # a narrow band: a slanted scan still shows its line gaps
@@ -34,10 +39,21 @@ def body(p):
     return p, y, cut
 
 
+def unscale(tsv, k):
+    """Tesseract's table read on a copy k times the size, its boxes in the pixels of the original"""
+    head, *rows = tsv.split('\n')
+    rows = [r.split('\t') for r in rows]
+    return '\n'.join([head] + ['\t'.join(r[:6] + [str(round(int(v) / k)) for v in r[6:10]] + r[10:]) for r in rows])
+
+
 def one(p):
-    r = body(p)
-    subprocess.run(['tesseract', f'tmp/body/{p:03d}.png', f'tmp/ocr/{p:03d}', '-l', 'grc_best', '--psm', '6', 'tsv'],
+    r = body(p); im = Image.open(f'tmp/body/{p:03d}.png'); small = f'tmp/ocr/{p:03d}.png'
+    im.resize((round(im.width * SCALE), round(im.height * SCALE)), Image.LANCZOS).save(small)
+    subprocess.run(['tesseract', small, f'tmp/ocr/{p:03d}', '-l', 'grc_best', '--psm', '6', 'tsv'],
                    stderr=subprocess.DEVNULL, env=dict(os.environ, OMP_THREAD_LIMIT='1'))
+    os.remove(small)
+    with open(f'tmp/ocr/{p:03d}.tsv') as f: tsv = f.read()
+    with open(f'tmp/ocr/{p:03d}.tsv', 'w') as f: f.write(unscale(tsv, SCALE))
     return r
 
 

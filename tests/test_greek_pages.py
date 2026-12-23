@@ -1,7 +1,7 @@
 """greek_pages: the steps that write text/grc.txt, on a two-page text."""
 import json, subprocess, sys
 from exscriptor.greek_pages.forms import law, norm
-from exscriptor.greek_pages import witness, zoom
+from exscriptor.greek_pages import ocr, witness, zoom
 
 TEXT = '{{1}}\n\n== 16a1\nΠρῶτον δεῖ θέσθαι\nτί ὄνομα\n\nκαὶ τί ῥῆμα\n{{2}}\nἔπειτα τί ἐστιν\n'
 HEAD = 'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n'
@@ -58,3 +58,10 @@ def test_accents():
     assert norm('Τὸ') == 'τό' and norm('ἄνθρωπόν') == 'ἄνθρωπον'
     assert law('καί τοῦτο') == [('καί', 'acute inside the clause')] and law('καὶ τοῦτο') == []
     assert [w for _, w in law('ανθρωπος')] == ['breathing', 'no accent']
+
+
+def test_boxes_read_on_a_smaller_copy_come_back_in_the_page_s_pixels():
+    head = 'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext'
+    row = '5\t1\t1\t1\t1\t1\t75\t30\t150\t45\t96.1\tκαὶ'
+    out = ocr.unscale(f'{head}\n{row}\n', .75)
+    assert out == f'{head}\n' + row.replace('75\t30\t150\t45', '100\t40\t200\t60') + '\n'
