@@ -340,3 +340,44 @@ def test_the_index_reads_each_work_once_and_never_whole(monkeypatch):
     monkeypatch.setattr(snapshot, "get", lambda api, path: asked.append(path) or outline)
     assert C.build("https://x") == {"w": {"key": "summa", "loci": ["pars.I"]}}
     assert asked == ["/api/works/w/outline"]
+
+
+def test_a_proposition_of_the_liber_de_causis_is_renumbered_from_the_schools_thirty_two():
+    def at(n):
+        return f"liber-de-causis:propositio.{n}"
+
+    for text, expected in (
+        ("ut dicitur in lib. de causis, propositione prima; ergo", [("lib. de causis, propositione prima", at(1))]),
+        ("sicut dicitur in libro de Causis (Prop. I. – S. Th. lect. I.) quod", [("Prop. I", at(1))]),
+        ("(De Causis, propos. VIII. – S. Th. lect. VIII.)", [("De Causis, propos. VIII", at(7))]),
+        ("Lib. de Causis, propos. 15: Omnis sciens", [("Lib. de Causis, propos. 15", at(14))]),
+        ("per primam propositionem libri de Causis, ideo", [("primam propositionem libri de Causis", at(1))]),
+        ("habetur in 9 propositione De causis.", [("9 propositione De causis", at(8))]),
+        ("in the first proposition of the book of Causes, the primary", [("first proposition of the book of Causes", at(1))]),
+        ("auctor De causis in commento 18 prop., est motus", [("De causis in commento 18 prop.", at(17))]),
+        ("ut probatur in libro de Causis (Prop. IV, x, xvii.) .", [("Prop. IV", at(4)), ("x", at(9)), ("xvii", at(16))]),
+        ("(Cf. lib. de Causis, prop. 4, 5 et 32)", [("lib. de Causis, prop. 4", at(4)), ("5", at(4)), ("32", at(31))]),
+        ("et propositionem XVIII libri de Causis; subintellecta", [("propositionem XVIII libri de Causis", at(17))]),
+        ("adducit propositionem 3 ex lib. de Causis, qua", [("propositionem 3 ex lib. de Causis", at(3))]),
+        ("in commento none propositionis libri De causis", [("none propositionis libri De causis", at(8))]),
+        ("the commentary on proposition nine of the Book of Causes", [("proposition nine of the Book of Causes", at(8))]),
+        ("stated in De Causis (Leonine edition: Prop. I. – S. Th. lect. I.)", [("Prop. I", at(1))]),
+        # Bardenhewer's own numbers, as the Leonine editors cite him
+        ("in libro de Causis (Sect. 7 (Freib. 1882); s. Th. l. 8.) dicitur", [("Sect. 7", at(7))]),
+        ("(Liber de Causis, § 2, 8 (Freib. 1882); S. Th. I, 2, 9.)", [("Liber de Causis, § 2", at(2)), ("8", at(8))]),
+    ):
+        assert found(text) == expected, text
+    for text in (
+        "dicitur in libro de Causis quod intelligentia",  # no proposition named
+        "Albert., sup. lib. de Causis, propos. 8; Avicen.",  # Albert's commentary
+        "Gilles revient sur cette comparaison In auctorem de causis prop. 2, fol. 8",
+        "D. Thomas in lib. de causis, lect. 9",  # his lectures, not the book
+        "assignat Aristoteles in libro de Causis Motus Animalium (cap. XI)",
+        "disp. 4 de causis gratiae, a. 2",
+        "Auctor libri De causis § 1 et 18",  # whose sections: not said
+        "lib. de Causis, prop. 33",
+        "in lib. de causis, propositione decima nona",  # 19: a compound is not read
+        "Liber de causis, prop. 5, BARDENHEWER p. 168",  # whose count: not said
+        "Propositio 3. De causis efficientibus",
+    ):
+        assert found(text) == [], text

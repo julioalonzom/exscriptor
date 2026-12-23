@@ -6768,5 +6768,41 @@
 "caput.14",
 "caput.15"
 ]
+},
+"liber-de-causis": {
+"key": "liber-de-causis",
+"loci": [
+"propositio.1",
+"propositio.2",
+"propositio.3",
+"propositio.4",
+"propositio.5",
+"propositio.6",
+"propositio.7",
+"propositio.8",
+"propositio.9",
+"propositio.10",
+"propositio.11",
+"propositio.12",
+"propositio.13",
+"propositio.14",
+"propositio.15",
+"propositio.16",
+"propositio.17",
+"propositio.18",
+"propositio.19",
+"propositio.20",
+"propositio.21",
+"propositio.22",
+"propositio.23",
+"propositio.24",
+"propositio.25",
+"propositio.26",
+"propositio.27",
+"propositio.28",
+"propositio.29",
+"propositio.30",
+"propositio.31"
+]
 }
 }

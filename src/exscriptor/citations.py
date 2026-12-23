@@ -357,6 +357,79 @@ def _patterns(title: Title) -> tuple[re.Pattern[str], ...]:
                        rf"(?:(?:[,.]?\s*{_CAP}\s*|[.,]\s?)(?P<c>{_N})[º°ª]?(?![\w]))?"))
 
 
+# The Liber de causis is cited by proposition, and the schools count 32 where the edition we hold (Bardenhewer's)
+# counts 31: their 4 and 5 are both his § 4, and from their 6th on theirs is his plus one. « Sect. 7 (Freib. 1882) »
+# and « § 2, 8 (Freib. 1882) » are his own numbers. A proposition is linked only where the print says it is one.
+CAUSIS = "liber-de-causis"
+_ORDINAL = "(?:" + "|".join(f"{stem}(?:um|us|am|ae|a|o|e)" for stem in _ORDINALS) + ")"
+_ENGLISH = "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth".split()
+_CARDINAL = "one two three four five six seven eight nine ten eleven twelve".split()
+# « decima nona » is 19, not 10: a compound is left plain
+_PN = rf"(?:{_ORDINAL}(?!\s+{_ORDINAL}\b)|{'|'.join(_ENGLISH + _CARDINAL)}|{_AFTER})"
+_PROP = r"[Pp]ropos(?:it(?:io\w*|\.)|\.)?(?![a-z])|[Pp]rop(?![a-z])\.?"
+# « De causis motuum animalium » is Aristotle's, « De causis gratiae » a disputation
+_BOOK = (r"(?:[Dd]e\s+[Cc]ausis|[Bb]ook\s+(?:of|[Oo]n)\s+[Cc]auses(?:\s+De\s+[Cc]ausis)?)(?![\w])"
+         r"(?!\s+(?:[Mm]ot|[Ee]ffic|[Gg]rati|[Ff]inal|[Mm]ateri|[Ff]ormal|[Ss]ecund|[Ee]xemplar|[Uu]nivers|[Nn]atural))")
+_LIBER = r"(?:(?:[Ll]ib(?:ro|ri|rum|er|\.)?|[Tt]he)\s+)?"
+_MARK = rf"(?:\*{{0,2}}[\s,.;]*(?P<paren>\(\s*)?(?:Leonine\s+edition:\s*)?(?:(?:Cf\.|cf\.|[Ii]n|in\s+commento)\s+)?)"
+_CAUSIS_AFTER = (
+    re.compile(rf"(?P<t>{_LIBER}{_BOOK}){_MARK}(?P<m>(?:{_PROP})\s*)(?P<n>{_PN})[º°ª]?(?![\w])"),
+    re.compile(rf"(?P<t>{_LIBER}{_BOOK}){_MARK}(?P<m>)(?P<n>{_PN})[.º°]?\s*(?:{_PROP})"),
+    re.compile(rf"(?P<t>{_LIBER}{_BOOK}){_MARK}(?P<m>(?:Sect\.|§)\s*)(?P<n>{_N})"
+               rf"(?=(?:\s*,\s*{_N})*\s*\(Freib)"),
+)
+_CAUSIS_BEFORE = re.compile(rf"(?<![\w])(?P<n>{_PN})[.º°]?\s*(?:{_PROP})(?:\s+(?:of|in))?(?:\s+the)?\s+"
+                            rf"(?P<t>(?:(?:[Ll]ib(?:ri|\.)?|[Bb]ook\s+(?:of|on))\s+)?(?:{_BOOK}|[Cc]auses(?![\w])))")
+_CAUSIS_BETWEEN = re.compile(rf"(?<![\w])(?P<m>(?:{_PROP})\s*)(?P<n>{_PN})[º°ª]?(?:\s+(?:of|ex|in|libri))(?:\s+the)?\s+"
+                             rf"(?P<t>(?:(?:[Ll]ib(?:ri|ro|\.)?|[Bb]ook\s+(?:of|on))\s+)?(?:{_BOOK}|[Cc]auses(?![\w])))")
+_MORE = re.compile(rf"\s*(?:[.,]\s*(?:et|and)?|et|and)\s*(?P<n>{_AFTER})(?![\w])(?!\s*[.,]?\s*(?:p\.|q\.|d\.|[Dd]ist|fol))")
+# a commentary on the book (Thomas's, Albert's, Giles's) numbers its own lectures and is not the book
+_ON_CAUSIS = re.compile(r"(?:\b[Ss]up(?:er|\.)|\b[Ii]n\s+auctorem|[Cc]omm?ent(?:ar\w*|\.)\s+(?:in|super))"
+                        r"[\s.]*(?:[Ll]ib\w*\.?\s*)?$")
+
+
+def _proposition(numeral: str, direct: bool) -> int | None:
+    word = numeral.lower()
+    if word in _ENGLISH:
+        n = _ENGLISH.index(word) + 1
+    elif word in _CARDINAL:
+        n = _CARDINAL.index(word) + 1
+    elif stem := next((s for s in _ORDINALS if re.fullmatch(rf"{s}(?:um|us|am|ae|a|o|e)", word)), None):
+        n = _ORDINALS.index(stem) + 1
+    else:
+        n = scripture.to_number(numeral)
+    if n is None or not 1 <= n <= (31 if direct else 32):
+        return None
+    return n if direct or n <= 4 else n - 1
+
+
+def _causis(text: str, loci) -> list[Candidate]:
+    if not re.search(r"[Cc]aus(?:is|es)", text):
+        return []
+    out = []
+    for pattern in (*_CAUSIS_AFTER, _CAUSIS_BEFORE, _CAUSIS_BETWEEN):
+        for match in pattern.finditer(text):
+            if _ON_CAUSIS.search(text, max(0, match.start("t") - 30), match.start("t")):
+                continue
+            direct = bool(re.match(rf"(?:\s*,\s*{_N})*\s*\(Freib", text[match.end("n"):]))
+            # a modern scholar who names the editor may be counting either way
+            if not direct and re.search(r"(?i)bardenhewer", text[match.end():match.end() + 60]):
+                continue
+            start = match.start()
+            if match.groupdict().get("paren"):  # « de Causis (Prop. XVII » would leave a parenthesis open
+                start = match.start("m") if match["m"] else match.start("n")
+            spans = [(start, match.end(), match["n"])]
+            end = match.end("n")
+            while pattern in _CAUSIS_AFTER and (more := _MORE.match(text, end)):
+                spans.append((more.start("n"), more.end("n"), more["n"]))
+                end = more.end()
+            for first, last, numeral in spans:
+                number = _proposition(numeral, direct)
+                if number and (target := _target(CAUSIS, (number,), loci)):
+                    out.append(Candidate(first, last, text[first:last], target))
+    return out
+
+
 def _titled(title: Title, matches: list[re.Match[str]], text: str, context: str, loci) -> list[Candidate]:
     author = re.compile(title.author)
     out = []
@@ -410,11 +483,13 @@ def find(text: str, loci=None, others=()) -> list[Candidate]:
     summa = list(_SUMMA_RE.finditer(text)) if _ASKS.search(text) else []
     titled = [(title, [m for pattern in patterns for m in pattern.finditer(text)])
               for title, (probe, *patterns) in ((t, _patterns(t)) for t in TITLES) if probe.search(text)]
+    causis = _causis(text, loci)
     context = list(text)
     for start, end in [*others, *(m.span() for m in summa), *(m.span() for _, ms in titled for m in ms)]:
         context[start:end] = " " * (end - start)
     context = "".join(context)
     found = _summa(summa, text, context, loci) + [c for title, ms in titled for c in _titled(title, ms, text, context, loci)]
+    found += causis
     return scripture._drop_overlaps(scripture.kept(found, text))
 
 
@@ -430,7 +505,7 @@ def _numbers(locus: str) -> tuple[int, ...] | None:
         if label == "pars":
             continue
         number = scripture.to_number(value)
-        if number is None or label.startswith(("pro", "prae", "epil")):
+        if number is None or label.startswith(("prol", "proo", "proe", "prae", "epil")):
             return None
         out.append(number)
     return tuple(out)
@@ -450,7 +525,7 @@ def index(path: Path = INDEX) -> dict[str, tuple[str, dict[tuple[int, ...], str]
 
 
 def slugs() -> list[str]:
-    return [*SUMMA.values(), *(slug for title in TITLES for slug in title.slugs)]
+    return [*SUMMA.values(), *(slug for title in TITLES for slug in title.slugs), CAUSIS]
 
 
 def build(api: str | None = None) -> dict[str, dict]:
