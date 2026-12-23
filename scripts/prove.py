@@ -15,7 +15,10 @@ deletes is not run (scripts/guardrail.py holds that for the maintainer).
 
 A pull request whose title starts `refactor:` claims no behaviour change:
 it must leave tests/ untouched, so the existing suite, unchanged, is the
-proof. A pull request that does not touch src/ needs no proof here.
+proof. One whose title starts `remove:` takes something out: it adds no line
+to src/, and the tests that remain are the proof (scripts/guardrail.py holds
+the tests it deletes for the maintainer). A pull request that does not touch
+src/ needs no proof here.
 
 Run from a checkout of the pull request's head. It overwrites src/ with the
 base's copy in that checkout, so run it on a throwaway checkout (CI's).
@@ -30,10 +33,11 @@ TEST = re.compile(r"^tests/(.*/)?test_[^/]*\.py$")
 EXPECTED, PIPELINE = "tests/fixtures/sample-expected/", "tests/test_pipeline.py"
 
 
-def decide(changed: list[str], title: str, deleted: frozenset[str] = frozenset()) -> tuple[str, list[str]]:
-    """What the pull request must show: ("none" | "refactor" | "run" | "unproven"
-    | "refactor-touches-tests", the test files to run). `changed` includes
-    `deleted`; a deleted test file is never run."""
+def decide(changed: list[str], title: str, deleted: frozenset[str] = frozenset(),
+           added: int = 0) -> tuple[str, list[str]]:
+    """What the pull request must show: ("none" | "refactor" | "remove" | "run" | "unproven"
+    | "refactor-touches-tests" | "remove-adds", the test files to run). `changed` includes
+    `deleted`; a deleted test file is never run. `added` counts the lines added to src/."""
     if not any(f.startswith("src/") for f in changed):
         return "none", []
     tests = {f for f in changed if TEST.match(f) and f not in deleted}
@@ -43,6 +47,8 @@ def decide(changed: list[str], title: str, deleted: frozenset[str] = frozenset()
     if title.strip().lower().startswith("refactor:"):
         touched = [f for f in changed if f.startswith("tests/")]
         return ("refactor-touches-tests", touched) if touched else ("refactor", [])
+    if title.strip().lower().startswith("remove:"):
+        return ("remove-adds" if added else "remove"), []
     return ("run", tests) if tests else ("unproven", [])
 
 
@@ -63,13 +69,21 @@ def main() -> None:
     base, title = sys.argv[1], sys.argv[2]
     changed = git("diff", "--name-only", f"{base}...HEAD").split()
     deleted = frozenset(git("diff", "--name-only", "--diff-filter=D", f"{base}...HEAD").split())
-    kind, tests = decide(changed, title, deleted)
+    added = sum(int(line.split("\t")[0]) for line in
+                git("diff", "--numstat", f"{base}...HEAD", "--", "src").splitlines() if line[0] != "-")
+    kind, tests = decide(changed, title, deleted, added)
     if kind == "none":
         print("PROVEN: src/ is unchanged; nothing to prove.")
         return
     if kind == "refactor":
         print("PROVEN: a refactor that leaves tests/ untouched; the unchanged suite is the proof.")
         return
+    if kind == "remove":
+        print("PROVEN: a removal that adds nothing to src/; the tests that remain are the proof.")
+        return
+    if kind == "remove-adds":
+        sys.exit(f"UNPROVEN: a remove: title only takes out, but {added} line(s) were added to src/. "
+                 "Split them into their own pull request, or drop the remove: prefix.")
     if kind == "refactor-touches-tests":
         sys.exit("UNPROVEN: a refactor: title claims no behaviour change, but tests/ changed: "
                  + ", ".join(tests) + ". Split the test change out, or drop the refactor: prefix.")

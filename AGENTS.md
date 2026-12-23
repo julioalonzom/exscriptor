@@ -15,6 +15,9 @@ merges on its checks, not on anyone's reading.
   why, with auto-merge armed as you open it:
   `gh pr merge <PR> --auto --merge`. A red check is yours: its output says
   what it wants; push the fix to the same branch.
+- **Taking out is a change too.** What no job has run in weeks and nothing
+  imports goes, with its tests: a pull request titled `remove: …` that adds
+  nothing to `src/` passes `proof`. Say in it how you know it is unused.
 - **`guardrail` red is the maintainer's call.** Tell them in your
   conversation what the change does to the guardrail and why. Add
   `maintainer-approved` on their yes for that head, and only then.

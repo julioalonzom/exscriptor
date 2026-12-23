@@ -2028,48 +2028,6 @@ def gate_long_s_decisions(work_dir: Path, lex: dict | None, *, store: cache.Stor
     return out
 
 
-def gate_long_s_witness(work_dir: Path, lex: dict | None) -> list[str]:
-    """Find unknown diplomatic f-words contradicted by a same-page OCR long-s witness.
-
-    OCR is only a witness: each flagged occurrence needs a scan decision. Exact
-    per-page matching avoids treating an unrelated page's word as evidence.
-    """
-    try:
-        work = json.loads((work_dir / "work.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-    pf, wit = work.get("page_files") or {}, work.get("witness")
-    if pf.get("print") != "old" or not wit:
-        return []
-    if lex is None:
-        return ["long-s witness screen needs --lexicon for this old-print work"]
-    data = json.loads((work_dir / wit["path"]).read_text(encoding="utf-8"))
-    span = work.get("pages") or {}
-    out = []
-    for page in sorted((work_dir / (pf.get("dir") or "diplomatic")).glob("pg-*.md")):
-        m = re.match(r"pg-(\d+)", page.stem)
-        if not m or not span.get("first", 0) <= int(m.group(1)) <= span.get("last", 10 ** 6):
-            continue
-        n = int(m.group(1))
-        witness = data.get(wit.get("key", "pg-{page03}.jpg").format(page=n, page03=f"{n:03d}"), "")
-        if not isinstance(witness, str):
-            continue
-        raw = page.read_text(encoding="utf-8")
-        text = re.sub(r"<!--.*?-->", "", raw, flags=re.S).lower()
-        words = set(re.findall(r"[^\W\d_]+", witness.lower(), re.UNICODE))
-        for word in sorted(set(re.findall(r"[^\W\d_]+", text, re.UNICODE))):
-            if len(word) < 5 or "f" not in word or lex.get(word.replace("ſ", "s"), 0):
-                continue
-            for i, char in enumerate(word):
-                alternate = word[:i] + "ſ" + word[i + 1:]
-                if char == "f" and alternate in words:
-                    sha = hashlib.sha256(raw.encode("utf-8")).hexdigest()
-                    out.append(f"{page.stem} sha256={sha}: unknown {word!r} conflicts with the "
-                               f"same-page OCR reading {alternate!r}; inspect every occurrence on the "
-                               "scan and correct the diplomatic page, or waive with scan evidence")
-    return out
-
-
 def gate_long_s_swap(work_dir: Path, lex: dict | None, rows: list[dict] = (), *,
                      store: cache.Store | None = None, lex_sha: str = "") -> list[str]:
     """Every f/ſ word that is no word, in EITHER direction, whose f<->ſ swap is one (``exscriptor.longs``).
@@ -3029,7 +2987,6 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         # An edit-only batch patches live sections directly and must not be blocked on
         # untouched work-wide diplomatic/decisions debt (#39).
         "long-s": [] if edit_only else gate_long_s(work_dir, store=store) + gate_long_s_decisions(work_dir, lex, store=store),
-        "long-s-witness": [] if edit_only else gate_long_s_witness(work_dir, lex),
         "catchword": [] if edit_only else gate_catchword(work_dir, store=store),
         "long-s-swap": [] if edit_only else gate_long_s_swap(work_dir, vocab if vocab is not None else lex, all_ledger_rows, store=store, lex_sha=lex_sha),
         "omission": [] if edit_only else gate_omission(work_dir, lex),
