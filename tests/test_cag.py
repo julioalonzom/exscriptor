@@ -26,6 +26,11 @@ def test_a_wrong_page_number_can_be_relabelled():
     assert "{{4}}" in cag.extract(XML, {2: 4}).lines
 
 
+def test_a_roman_page_of_a_preface_is_passed_over():
+    got = cag.extract(XML.replace('<pb n="1"/>', '<pb n="xxii"/><p>SIGLA</p><pb n="1"/>'))
+    assert got.lines == cag.extract(XML).lines
+
+
 TEXT = """{{1}}
 Προοίμιον ἀποφαν-
 τικόν.
