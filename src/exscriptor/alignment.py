@@ -24,7 +24,8 @@ refuses a manifest whose text changed after the reading.
   misreadings the translator silently corrected (« Matth. II » for 11).
   A numeral that is not after an abbreviation (« canone 11 », « anno 417 ») counts when it is exchanged
   for another. Measured on 81,020 published pairs (2026-12-23): 150 exchanges, 72 of them unseen until
-  then; of 26 read, all but the pages of another edition were a wrong number in one of the two languages;
+  then; of 26 read, 14 were a wrong number in one of the two languages, 7 the pages of another edition,
+  5 another difference of the texts;
 
 and writes a report with each section's source and target sha256. A section
 whose block counts differ is an error that no disposition can clear.
