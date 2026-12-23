@@ -357,6 +357,8 @@ _PARTED = (
     (re.compile(r"(?:^|[\s(;,])[1-4]\.$"),
      re.compile(r"^[*_]*(?:(?:[IJ]o(?:an)?|Cor|Tim|Petr?|Thess|Reg|Mach|Paral|Phys|Eth(?:ic)?|Metaph(?:ys)?|Sent|Poster)\."
                 r"|(?:John|Kings|Peter)\b)")),
+    # the same for Aristotle's longer works: « Philosophus 6. / Metaphys. »
+    (re.compile(r"(?:^|[\s(;,])(?:[5-9]|1[0-4])\.$"), re.compile(r"^[*_]*(?:Phys|Eth(?:ic)?|Metaph(?:ys)?)\.")),
 )
 
 
