@@ -362,6 +362,13 @@ def test_a_proposition_of_the_liber_de_causis_is_renumbered_from_the_schools_thi
         ("in commento none propositionis libri De causis", [("none propositionis libri De causis", at(8))]),
         ("the commentary on proposition nine of the Book of Causes", [("proposition nine of the Book of Causes", at(8))]),
         ("stated in De Causis (Leonine edition: Prop. I. – S. Th. lect. I.)", [("Prop. I", at(1))]),
+        ("dicitur in libro de Causis^[Prop. VIII. – S. Th. lect. VIII.], quod", [("Prop. VIII", at(7))]),
+        ("sumptum ex lib. de Caus., proposit. 16, ubi", [("lib. de Caus., proposit. 16", at(15))]),
+        ("adduces proposition 3 from the book *De causis*, in which", [("proposition 3 from the book *De causis", at(3))]),
+        ("Et adducit propos. 18 lib. de Causis, ubi", [("propos. 18 lib. de Causis", at(17))]),
+        ("the ninth proposition of The Book of Causes it is", [("ninth proposition of The Book of Causes", at(8))]),
+        ("the author of *De causis* says in the commentary on prop. 18, is",
+         [("De causis* says in the commentary on prop. 18", at(17))]),
         # Bardenhewer's own numbers, as the Leonine editors cite him
         ("in libro de Causis (Sect. 7 (Freib. 1882); s. Th. l. 8.) dicitur", [("Sect. 7", at(7))]),
         ("(Liber de Causis, § 2, 8 (Freib. 1882); S. Th. I, 2, 9.)", [("Liber de Causis, § 2", at(2)), ("8", at(8))]),
@@ -372,6 +379,8 @@ def test_a_proposition_of_the_liber_de_causis_is_renumbered_from_the_schools_thi
         "Albert., sup. lib. de Causis, propos. 8; Avicen.",  # Albert's commentary
         "Gilles revient sur cette comparaison In auctorem de causis prop. 2, fol. 8",
         "D. Thomas in lib. de causis, lect. 9",  # his lectures, not the book
+        "quam docet Albertus Magnus, comment. lib. de Causis, propos. 8, et",
+        "which Albert the Great teaches, commentary on the book *De causis*, prop. 8, and",
         "assignat Aristoteles in libro de Causis Motus Animalium (cap. XI)",
         "disp. 4 de causis gratiae, a. 2",
         "Auctor libri De causis § 1 et 18",  # whose sections: not said
