@@ -2196,6 +2196,20 @@ def test_continuity_finds_a_dropped_chapter_and_passes_column_turns():
     assert any("632b13 to 633b9" in f for f in pf.gate_continuity(m))
 
 
+def test_a_run_reads_the_milestones_the_other_gates_do_not_see(tmp_path, monkeypatch):
+    # the gate was handed the text already stripped of its milestones, and passed everything (Physics, 2026-12-23)
+    gap, name = _bekker(["226b22", "226b23", "227a7", "227a8"]), "preflight-continuity.json"
+    edit = {"schema_version": 1, "batch_slug": "x", "works": [{"slug": "x", "import_mode": "edit", "operations": [
+        {"op": "put_text", "section_id": 12, "language": "la", "content": gap, "expected_text_id": 5}]}]}
+    (tmp_path / "manifests").mkdir()
+    path = tmp_path / "manifests" / name
+    path.write_text(json.dumps(edit))
+    gate = lambda: pf.run(path, work_dir=tmp_path, offline=False)["gates"]["continuity"]
+    assert any("226b23 to 227a7" in f for f in gate()["findings"])
+    monkeypatch.setattr(pf, "live_before", lambda m, api=None: {(12, "la"): gap})
+    assert gate()["passed"] and gate()["preexisting"]  # the live text's own gap is no new defect
+
+
 def test_continuity_allows_a_treatise_first_and_last_page():
     # Prior Analytics opens below its title in both columns (24a10, 24b10);
     # Peri hermeneias ends at 24b9, so its column a ends at 24a9
