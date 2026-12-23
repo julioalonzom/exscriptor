@@ -24,6 +24,15 @@ def test_join_kinds():
     assert asm.join_kind("Finis est.", "Sed contra.") == "para"
     assert asm.join_kind("cum praecisione", "**QUAESTIO II.**") == "para"
     assert asm.join_kind("ut dicitur^[3. Arist.]", "Sed contra.") == "space"
+    # a page turn inside a citation or a saint's name (live in eight works, 2026-12-23)
+    for tail, head in (("propositum Rom. IX.11; Eph.", "I. 11; 2. Tim. I. 9;"), ("(e. g. 1. Io.", "V. 7; Ps. CIX. 3.)"),
+                       ("nam habetur expresse 1.", "Joan. 3. *Hoc est mandatum"), ("ut docet Aristoteles in 1.", "Poster.^[1. c. 4.] et"),
+                       ("ac proinde, si D.", "Thomas per numerum abstractum")):
+        assert asm.join_kind(tail, head) == "space", tail
+    # and where the full stop does end the paragraph
+    for tail, head in (("Constit. de Fide cap. 2.", "*Corollarium 1.* Pro omni"), ("falsa. — l. c.", "3. Præterea, ad divinam"),
+                       ("ut patet in processu librorum *Ethicorum*.", "III. In responsione ad primum"), ("Ita Eph.", "IV. In eodem articulo")):
+        assert asm.join_kind(tail, head) == "para", tail
 
 
 def test_page_marginal_asterisk_reference_is_not_inline_italics(tmp_path):
