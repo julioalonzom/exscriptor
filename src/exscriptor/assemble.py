@@ -266,6 +266,9 @@ def join_kind(prev: str, nxt: str) -> str:
     # A saint initial belongs to the name continued on the next page.
     if re.search(r"\bS\.$", stripped):
         return "space"
+    # The full stop is an abbreviation's, not the paragraph's.
+    if seams.parts_citation(stripped, head):
+        return "space"
     # expand writes the print's 'etc.' as 'et cetera': the paragraph ends where 'etc.' ended.
     if not TERMINAL.search(stripped) and not stripped.endswith(":") and not seams._ETC_END.search(stripped):
         return "space"

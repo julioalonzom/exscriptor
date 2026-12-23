@@ -348,6 +348,16 @@ _BLOCKQUOTE = re.compile(r"^\s*>")
 # A citation cut at the book's abbreviation: « …ad Eph. || I, 11 » (live in eight works, 2026-12-19).
 _BOOK_END = re.compile(r"\b(?:Eph|Rom|Io|Ioan|Matth|Psal|Tim|Dan|Cor|Luc|Marc|Act|Heb|Gal|Phil)\.$")
 _LOCUS_START = re.compile(r"^(?:[IVXL]+[.,]\s*\d|\d+\s*[,:|]\s*\d|[IVXL]+\|)")
+_PARTED = (
+    (_BOOK_END, _LOCUS_START),
+    # « …quæ D. / Thomas refert »
+    # (any capitalized word would not do: « …prius ipso D. » ends a proof on its letter, Barbieri's « Seraph. D. » a sentence)
+    (re.compile(r"(?:^|[\s(])(?:[DBS]|St)\.$"), re.compile(r"^(?:Th(?:om?)?\.|Thom|August|Aug\.|Hieron|Ambros|Gregor|Bernard|Bonavent)")),
+    # « …nam habetur expresse 1. / Joan. 3 », « Aristoteles in 1. / Poster. »
+    (re.compile(r"(?:^|[\s(;,])[1-4]\.$"),
+     re.compile(r"^[*_]*(?:(?:[IJ]o(?:an)?|Cor|Tim|Petr?|Thess|Reg|Mach|Paral|Phys|Eth(?:ic)?|Metaph(?:ys)?|Sent|Poster)\."
+                r"|(?:John|Kings|Peter)\b)")),
+)
 
 
 # A reference-number milestone (« {{89b23}} », Bekker's or Stephanus's) is markup, not a word: its letter is
@@ -359,13 +369,23 @@ _MILESTONE = re.compile(r"\{\{[^{}\n]*\}\}")
 _OPEN_LINK = re.compile(r"(?<!\^)\[\[(?:(?!\]\]).)*$", re.S)
 
 
+def parts_citation(prev: str, nxt: str) -> bool:
+    """True when the break between these two blocks falls inside a citation or a saint's name: the
+    full stop before it is the abbreviation's (« Eph. / I. 11 », « 1. / Joan. 3 », « si D. / Thomas »).
+    ``assemble.join_kind`` joins there; ``seam_violations`` flags what an older assembly left."""
+    prev = _strip_trailing_note(prev).strip() or prev
+    if _OPEN_LINK.search(prev):
+        return True
+    prev, nxt = _link_display(prev), _link_display(nxt)
+    return any(end.search(prev) and start.match(nxt) for end, start in _PARTED)
+
+
 def _cut_mid_citation(text: str):
-    """A link or a book-and-locus citation that runs over a paragraph break."""
+    """A link, a citation or a saint's name that runs over a paragraph break."""
     blocks = [x.strip() for x in _MILESTONE.sub("", text).split("\n\n")
               if x.strip() and not x.strip().startswith("^[")]
     for i, (b, nxt) in enumerate(zip(blocks, blocks[1:])):
-        if _OPEN_LINK.search(b) or (
-                _BOOK_END.search(_link_display(b)) and _LOCUS_START.match(_link_display(nxt))):
+        if not _heading(b) and parts_citation(b, nxt):
             yield i, "PAIR-SEAM", f"{b[-40:]} || {nxt[:40]}"
 
 
