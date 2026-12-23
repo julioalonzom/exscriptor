@@ -718,40 +718,26 @@ def long_s_report(texts: list[str], lexicon: Counter, pages: list[str] | None = 
     expand_text, an identity decision included) is no longer a doubt."""
     if not any("ſ" in t for t in texts):
         return []
-    decs_by_page: dict[str, list[tuple[str, str, str]]] = defaultdict(list)
-    global_decs: list[tuple[str, str, str]] = []
+    decided: dict[str, set[tuple[str, str]]] = defaultdict(set)
     for d in decisions:
-        key = (d.page, d.token, d.occurrence)
-        if d.page == "*":
-            global_decs.append(key)
-        else:
-            decs_by_page[d.page].append(key)
-    global_dec_sha = cache.hash_obj(sorted(global_decs)) if global_decs else "0"
-    toks: Counter = Counter()
-    live_keys: set[str] = set()
-    for page, text in zip(pages or [""] * len(texts), texts):
-        page_decs = decs_by_page.get(page, [])
-        if store is not None and store.enabled:
-            dsha = f"{global_dec_sha}:{cache.hash_obj(sorted(page_decs))}" if page_decs else global_dec_sha
-            ck = f"{page}:{cache.hash_str(text)}:{dsha}"
-            live_keys.add(ck)
-            cached = store.get("long_s_page", ck)
-            if cached is not None:
-                toks.update(cached)
-                continue
-        dec = set(global_decs) | set(page_decs)
+        decided[d.page].add((d.token, d.occurrence))
+    everywhere = {(tok, occ) for tok, occ in decided["*"] if occ == "*"}
+
+    def doubts(_page, text, page_decs):
+        dec = everywhere | set(map(tuple, page_decs))
         per: Counter = Counter()
         seen: Counter = Counter()
         for t in TOKEN.findall(COMMENT.sub(" ", unicodedata.normalize("NFC", text))):
             seen[t] += 1
             # long s has no capital: only a lower-case f can be a misread (Forte is an F)
-            if "f" in t and not {(page, t, str(seen[t])), (page, t, "*"), ("*", t, "*")} & dec:
+            if "f" in t and not {(t, str(seen[t])), (t, "*")} & dec:
                 per[t.lower()] += 1
+        return dict(per)
+    toks: Counter = Counter()
+    for per in cache.memo(store, "long_s_page", (
+            (page, text, sorted(decided[page])) for page, text in zip(pages or [""] * len(texts), texts)),
+            doubts, config=sorted(everywhere)):
         toks.update(per)
-        if store is not None and store.enabled:
-            store.set("long_s_page", ck, dict(per))
-    if store is not None and store.enabled:
-        store.prune("long_s_page", live_keys)
     out = []
     for tok, n in toks.items():
         idx = [i for i, c in enumerate(tok) if c == "f"]
@@ -960,7 +946,7 @@ def main(
             "prefer_deps": pdeps,
         })
     store.prune("pass1", live_pass1)
-    spelling, pair_report = house.work_rows_cached(map_path, [r.text for r in results], store)
+    spelling, pair_report = house.work_rows(map_path, [r.text for r in results], store)
     punct_path = punctuation or (record.parent / "punctuation.tsv")
     try:
         punct = house.read_punctuation(punct_path) if punct_path.exists() else []

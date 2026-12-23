@@ -392,25 +392,9 @@ def _residue_unit(key: str, lang: str, content: str, greek: bool) -> list[str]:
 
 
 def gate_residue(manifest, *, store: cache.Store | None = None) -> list[str]:
-    out = []
-    live: set[str] = set()
-    for key, langs in sections_by_key(manifest).items():
-        greek = any(l.startswith(("grc", "el")) for l in langs)
-        for lang, content in langs.items():
-            if store is not None and store.enabled:
-                ck = f"{key}:{lang}:{int(greek)}:{cache.hash_str(content)}"
-                live.add(ck)
-                hit = store.get("residue", ck)
-                if hit is not None:
-                    out.extend(hit)
-                    continue
-                res = _residue_unit(key, lang, content, greek)
-                store.set("residue", ck, res)
-                out.extend(res)
-            else:
-                out.extend(_residue_unit(key, lang, content, greek))
-    if store is not None and store.enabled:
-        store.prune("residue", live)
+    out = cache.findings(store, "residue", (
+        (key, lang, content, any(l.startswith(("grc", "el")) for l in langs))
+        for key, langs in sections_by_key(manifest).items() for lang, content in langs.items()), _residue_unit)
     if isinstance(manifest, dict):
         for field in ("title", "summary"):
             v = manifest.get(field)
@@ -560,27 +544,10 @@ def gate_text_screen(manifest, *, store: cache.Store | None = None) -> list[str]
     note_mark, page_marker, code_block, duplicate_paragraph and numeral_case
     before staging, so online /validate never surprises an agent late.
     """
-    out = []
-    live: set[str] = set()
-    for key, langs in sections_by_key(manifest).items():
-        for lang, content in langs.items():
-            if store is not None and store.enabled:
-                ck = f"{key}:{lang}:{cache.hash_str(content)}"
-                live.add(ck)
-                hit = store.get("text_screen", ck)
-                if hit is not None:
-                    out.extend(hit)
-                    continue
-                res = [f"{key} [{lang}]: {f.count} × {f.code} near {f.examples[0]!r}"
-                       for f in text_screen.screen_text(content, lang)]
-                store.set("text_screen", ck, res)
-                out.extend(res)
-            else:
-                for f in text_screen.screen_text(content, lang):
-                    out.append(f"{key} [{lang}]: {f.count} × {f.code} near {f.examples[0]!r}")
-    if store is not None and store.enabled:
-        store.prune("text_screen", live)
-    return out
+    return cache.findings(store, "text_screen", (
+        (key, lang, content) for key, langs in sections_by_key(manifest).items() for lang, content in langs.items()),
+        lambda key, lang, content: [f"{key} [{lang}]: {f.count} × {f.code} near {f.examples[0]!r}"
+                                    for f in text_screen.screen_text(content, lang)])
 
 
 def gate_metadata(manifest) -> list[str]:
@@ -605,81 +572,34 @@ def gate_metadata(manifest) -> list[str]:
 
 def gate_orthography(manifest, allow: set[str], language: str = "la", *,
                      store: cache.Store | None = None) -> list[str]:
-    out = []
-    allow_sha = cache.hash_obj(sorted(allow)) if (store is not None and store.enabled) else ""
-    live: set[str] = set()
-    for label, text in manifest_units(manifest, language):
-        if store is not None and store.enabled:
-            ck = f"{label}:{allow_sha}:{cache.hash_str(text)}"
-            live.add(ck)
-            hit = store.get("orthography", ck)
-            if hit is not None:
-                out.extend(hit)
-                continue
-            bad = failing(screen_text(text, allow))
-            res = [f"{label}: {cat}: {', '.join(f'{t}×{n}' for t, n in counter.most_common(5))}"
-                   for cat, counter in sorted(bad.items())]
-            store.set("orthography", ck, res)
-            out.extend(res)
-        else:
-            bad = failing(screen_text(text, allow))
-            for cat, counter in sorted(bad.items()):
-                ex = ", ".join(f"{t}×{n}" for t, n in counter.most_common(5))
-                out.append(f"{label}: {cat}: {ex}")
-    if store is not None and store.enabled:
-        store.prune("orthography", live)
-    return out
+    return cache.findings(store, "orthography", manifest_units(manifest, language), lambda label, text: [
+        f"{label}: {cat}: {', '.join(f'{t}×{n}' for t, n in counter.most_common(5))}"
+        for cat, counter in sorted(failing(screen_text(text, allow)).items())], config=sorted(allow))
 
 
 def gate_breathing(manifest, *, store: cache.Store | None = None) -> list[str]:
     """Damaged Greek: a breathing past a word's opening vowels, and the marks a converted digital
     text carries (``greek_screen``)."""
-    out = []
-    live: set[str] = set()
     units = [(key, lang, alignment.link_display(text)) for key, langs in sections_by_key(manifest).items()
              for lang, text in sorted(langs.items()) if lang.startswith("grc") and text]
     counts = Counter(w for _, _, text in units for w in greek_screen.words(text))
-    for key, lang, text in units:
-        ck = ""
-        if store is not None and store.enabled:
-            # a fragment is judged by how often it stands in the batch
-            ck = f"{key}:{lang}:{cache.hash_str(text)}:{cache.hash_obj(sorted(w for w in set(greek_screen.words(text)) if counts[w] == 1))}"
-            live.add(ck)
-            hit = store.get("breathing", ck)
-            if hit is not None:
-                out.extend(hit)
-                continue
+
+    def screen(key, lang, text, _once):
         res = [f"{key} ({lang}): {n} × {w}: a breathing past the word's opening vowels (words run "
                "together, or a displaced mark): fix it on the print; waive a genuine form"
                for w, n in greek_screen.screen_text(text).most_common()]
-        res += [f"{key} ({lang}): {what}: « {excerpt} »: fix it on the print; waive what the print has"
-                for what, excerpt in greek_screen.damage(text, counts)]
-        if ck:
-            store.set("breathing", ck, res)
-        out.extend(res)
-    if store is not None and store.enabled:
-        store.prune("breathing", live)
-    return out
+        return res + [f"{key} ({lang}): {what}: « {excerpt} »: fix it on the print; waive what the print has"
+                      for what, excerpt in greek_screen.damage(text, counts)]
+    # a fragment is judged by how often it stands in the batch
+    return cache.findings(store, "breathing", (
+        (*u, sorted(w for w in set(greek_screen.words(u[2])) if counts[w] == 1)) for u in units), screen)
 
 
 def gate_spelling(manifest, rows, allow: set[str], language: str = "la", *,
                   store: cache.Store | None = None) -> list[str]:
     """Forms the corpus spelling map changes, or a space before a stop,
     left in the text (the work's edition was built without the map)."""
-    out = []
-    cfg_sha = (
-        cache.hash_obj([[(r.form, r.edition, r.whole, r.exact_case, r.ending) for r in (rows or ())], sorted(allow)])
-        if (store is not None and store.enabled) else ""
-    )
-    live: set[str] = set()
-    for label, text in manifest_units(manifest, language):
-        if store is not None and store.enabled:
-            ck = f"{label}:{cfg_sha}:{cache.hash_str(text)}"
-            live.add(ck)
-            hit = store.get("spelling", ck)
-            if hit is not None:
-                out.extend(hit)
-                continue
+    def screen(label, text):
         res: list[str] = []
         hits = house.screen(text, rows, allow) if rows else Counter()
         if hits:
@@ -692,12 +612,9 @@ def gate_spelling(manifest, rows, allow: set[str], language: str = "la", *,
         if spaced:
             res.append(f"{label}: {spaced} space(s) before a stop (CC [2.10]). Re-run `expand run` "
                        "(or `python3 -m exscriptor.house apply`) and rebuild")
-        if store is not None and store.enabled:
-            store.set("spelling", ck, res)
-        out.extend(res)
-    if store is not None and store.enabled:
-        store.prune("spelling", live)
-    return out
+        return res
+    return cache.findings(store, "spelling", manifest_units(manifest, language), screen, config=[
+        [(r.form, r.edition, r.whole, r.exact_case, r.ending) for r in rows or ()], sorted(allow)])
 
 
 def gate_quotes(manifest, *, store: cache.Store | None = None) -> list[str]:
@@ -738,38 +655,18 @@ def gate_seams(manifest, sources: list[dict] = (), *, store: cache.Store | None 
     parents = _parent_keys(manifest)
     for doc in sources:
         parents |= _parent_keys(doc)
-    out = []
-    live: set[str] = set()
-
-    def _run_one(key: str, lang: str, content: str, has_ch: bool) -> list[str]:
-        if store is not None and store.enabled:
-            ck = f"{key}:{lang}:{int(has_ch)}:{cache.hash_str(content)}"
-            live.add(ck)
-            hit = store.get("seams", ck)
-            if hit is not None:
-                return hit
-            res = _seam_findings(key, lang, content, has_children=has_ch)
-            store.set("seams", ck, res)
-            return res
-        return _seam_findings(key, lang, content, has_children=has_ch)
-
-    for key, langs in secs.items():
-        has_ch = key in parents
-        for lang, content in langs.items():
-            out += _run_one(key, lang, content, has_ch)
+    units = [(key, lang, content, key in parents) for key, langs in secs.items() for lang, content in langs.items()]
     seen = {(k, l) for k, langs in secs.items() for l in langs}
     for doc in sources:
         for key, langs in sections_by_key(doc).items():
             for lang, content in langs.items() if key in secs else ():
                 if (key, lang) not in seen:
                     seen.add((key, lang))
-                    out += _run_one(key, f"{lang}, source", content, key in parents)
-    if store is not None and store.enabled:
-        store.prune("seams", live)
-    return out
+                    units.append((key, f"{lang}, source", content, key in parents))
+    return cache.findings(store, "seams", units, _seam_findings)
 
 
-def _seam_findings(key: str, lang: str, content: str, *, has_children: bool = False) -> list[str]:
+def _seam_findings(key: str, lang: str, content: str, has_children: bool = False) -> list[str]:
     return (
         [f"{key} [{lang}] block {idx + 1}: {kind}: {snip[:90]!r}"
          for idx, kind, snip in seams.seam_violations(content, has_children=has_children,
@@ -821,25 +718,8 @@ def gate_parity(manifest, sources: list[dict] = (), *, store: cache.Store | None
             if key in secs:
                 for lang, content in langs.items():
                     secs[key].setdefault(lang, content)
-    if store is None or not store.enabled:
-        return [f"{key}: {d}" for key, langs in secs.items()
-                if len(langs) > 1 for d in parity(langs)]
-    out: list[str] = []
-    live: set[str] = set()
-    for key, langs in secs.items():
-        if len(langs) <= 1:
-            continue
-        ck = f"{key}:{cache.hash_obj([[l, cache.hash_str(c)] for l, c in sorted(langs.items())])}"
-        live.add(ck)
-        hit = store.get("parity", ck)
-        if hit is not None:
-            out.extend(hit)
-            continue
-        res = [f"{key}: {d}" for d in parity(langs)]
-        store.set("parity", ck, res)
-        out.extend(res)
-    store.prune("parity", live)
-    return out
+    return cache.findings(store, "parity", ((key, langs) for key, langs in secs.items() if len(langs) > 1),
+                          lambda key, langs: [f"{key}: {d}" for d in parity(langs)])
 
 
 # Reference milestones in sequence: Bekker's line (« {{632b14}} ») and Stephanus's section
@@ -913,45 +793,24 @@ def gate_link_targets(manifest, *, store: cache.Store | None = None) -> list[str
     (« [[Psalm. 8|psalmi:81:6]] », « Pope [[John XI|ioannes:caput.11]] »). A printer's wrong numeral is
     corrected in the words, with its editor's note (house style rule 4), never linked past them. A right link
     the finder alone does not make takes a waiver saying why."""
-    cached = store is not None and store.enabled
-    bible, out, live = scripture.index(), [], set()
-    for key, langs in sections_by_key(manifest).items():
-        for lang, text in langs.items():
-            if "[[" not in text:
-                continue
-            ck = cache.hash_str(text)
-            hit = store.get("link_targets", ck) if cached else None
-            if hit is None:
-                hit = [f"{key} [{lang}]: link {display!r} -> {target}, where the words read "
-                       f"{('as ' + finder) if finder else 'as no citation'}"
-                       for display, target, finder in scripture.contradicted(text, bible)]
-                if cached:
-                    store.set("link_targets", ck, hit)
-            live.add(ck)
-            out.extend(hit)
-    if cached:
-        store.prune("link_targets", live)
-    return out
+    bible = scripture.index()
+    return cache.findings(store, "link_targets", (
+        (key, lang, text) for key, langs in sections_by_key(manifest).items() for lang, text in langs.items()
+        if "[[" in text),
+        lambda key, lang, text: [f"{key} [{lang}]: link {display!r} -> {target}, where the words read "
+                                 f"{('as ' + finder) if finder else 'as no citation'}"
+                                 for display, target, finder in scripture.contradicted(text, bible)])
 
 
 def gate_links(manifest, sources: list[dict] = (), *, store: cache.Store | None = None) -> tuple[list[str], list[str]]:
     """A citation ``scripture.link_manifest`` would link and the text leaves plain, of Scripture
     and of the library's other works; live texts in ``sources`` are fixed, as ``parity`` reads them."""
-    cached = store is not None and store.enabled
-    out, live = [], set()
-    for key, (records, fixed) in scripture.sections(manifest, sources).items():
-        langs = {lang: r["content"] for lang, r in records.items()} | fixed
-        ck = f"{key}:{cache.hash_obj([[l, cache.hash_str(c), l in fixed] for l, c in sorted(langs.items())])}"
-        hit = store.get("scripture", ck) if cached else None
-        if hit is None:
-            hit = [f"{key} [{lang}]: unlinked {c.display!r} -> {c.target}"
-                   for lang, (_, added) in scripture.pending(langs, frozenset(fixed)).items() for c in added]
-            if cached:
-                store.set("scripture", ck, hit)
-        live.add(ck)
-        out.extend(hit)
-    if cached:
-        store.prune("scripture", live)
+    out = cache.findings(store, "scripture", (
+        (key, {lang: r["content"] for lang, r in records.items()} | fixed, sorted(fixed))
+        for key, (records, fixed) in scripture.sections(manifest, sources).items()),
+        lambda key, langs, fixed: [f"{key} [{lang}]: unlinked {c.display!r} -> {c.target}"
+                                   for lang, (_, added) in scripture.pending(langs, frozenset(fixed)).items()
+                                   for c in added])
     bible = scripture.index()
     verses = [f for f in out if f.rsplit(" -> ", 1)[1].split(":")[0] in bible]
     return verses, [f for f in out if f not in verses]
@@ -1113,18 +972,16 @@ def duplicate_pages(work_dir: Path, *, min_words: int = 40, threshold: float = 0
     if page_dir is None:
         return []
     files = sorted(page_dir.glob("*.md"))
-    dir_ck = ""
-    if store is not None and store.enabled:
-        file_shas = [(f.name, cache.hash_bytes(f.read_bytes())) for f in files]
-        dir_ck = cache.hash_obj([page_dir.name, min_words, threshold, file_shas])
-        hit = store.get("dup_pages", dir_ck)
-        if hit is not None:
-            return hit
+    texts = [(f.name, f.read_text(encoding="utf-8")) for f in files]
+    return cache.findings(store, "dup_pages", [(page_dir.name, texts, min_words, threshold)], _duplicate_pages)
+
+
+def _duplicate_pages(where: str, texts: list[tuple[str, str]], min_words: int, threshold: float) -> list[str]:
     shingle_size = 5
     pages_data: list[tuple[str, int, set[tuple[str, ...]]]] = []
     index: dict[tuple[str, ...], list[int]] = defaultdict(list)
-    for f in files:
-        raw = re.sub(r"<!--.*?-->", " ", f.read_text(encoding="utf-8"), flags=re.S)
+    for name, text in texts:
+        raw = re.sub(r"<!--.*?-->", " ", text, flags=re.S)
         words = re.findall(r"[^\W\d_]+", raw.lower())
         if len(words) < min_words:
             continue
@@ -1132,7 +989,7 @@ def duplicate_pages(work_dir: Path, *, min_words: int = 40, threshold: float = 0
         if not shingles:
             continue
         idx = len(pages_data)
-        pages_data.append((f.name, len(words), shingles))
+        pages_data.append((name, len(words), shingles))
         for sh in shingles:
             index[sh].append(idx)
 
@@ -1154,13 +1011,10 @@ def duplicate_pages(work_dir: Path, *, min_words: int = 40, threshold: float = 0
         ratio = len(sh_i & sh_j) / denom if denom else 0.0
         if ratio >= threshold:
             out.append(
-                f"{page_dir.name}/{name_j} duplicates {page_dir.name}/{name_i} "
+                f"{where}/{name_j} duplicates {where}/{name_i} "
                 f"({ratio:.0%} overlap across {min(words_i, words_j)} words): "
                 "one page file copied another instead of reading its own scan"
             )
-    if store is not None and store.enabled:
-        store.set("dup_pages", dir_ck, out)
-        store.prune("dup_pages", {dir_ck})
     return out
 
 
@@ -1171,42 +1025,21 @@ PRINTED_REPEAT = re.compile(r"^\s*(?:\*Parallela:|\*\*Sed contra est\*\*.{0,200}
 
 
 def gate_duplicates(manifest, *, store: cache.Store | None = None) -> list[str]:
+    def entries(content):
+        # quoted as a reader sees it, so the finding reads the same before and after its
+        # citations are linked, and a link batch's ratchet knows it for the live text's own
+        return [[i, cache.hash_str(" ".join(w)), alignment.link_display(block)[:80]]
+                for i, block in enumerate(alignment.blocks(content), 1)
+                if len(w := words(block)) >= DUPLICATE_MIN_WORDS and not PRINTED_REPEAT.match(block)]
+    texts = list(ledger.manifest_texts(manifest))
     seen: dict[tuple[str, str], str] = {}
     out = []
-    live: set[str] = set()
-    for key, lang, content in ledger.manifest_texts(manifest):
-        if store is not None and store.enabled:
-            ck = cache.hash_str(content)
-            live.add(ck)
-            entries = store.get("dup_display", ck)
-            if entries is None:
-                entries = []
-                for i, block in enumerate(alignment.blocks(content)):
-                    w = words(block)
-                    if len(w) < DUPLICATE_MIN_WORDS or PRINTED_REPEAT.match(block):
-                        continue
-                    # quoted as a reader sees it, so the finding reads the same before and after its
-                    # citations are linked, and a link batch's ratchet knows it for the live text's own
-                    entries.append([i, cache.hash_str(" ".join(w)), alignment.link_display(block)[:80]])
-                store.set("dup_display", ck, entries)
-            for i, whash, preview in entries:
-                k = (lang, whash)
-                if k in seen:
-                    out.append(f"{key} [{lang}] block {i + 1} repeats {seen[k]}: {preview!r}")
-                else:
-                    seen[k] = f"{key} block {i + 1}"
-        else:
-            for i, block in enumerate(alignment.blocks(content)):
-                w = words(block)
-                if len(w) < DUPLICATE_MIN_WORDS or PRINTED_REPEAT.match(block):
-                    continue
-                k = (lang, " ".join(w))
-                if k in seen:
-                    out.append(f"{key} [{lang}] block {i + 1} repeats {seen[k]}: {alignment.link_display(block)[:80]!r}")
-                else:
-                    seen[k] = f"{key} block {i + 1}"
-    if store is not None and store.enabled:
-        store.prune("dup_display", live)
+    for (key, lang, _), found in zip(texts, cache.memo(store, "dup_display", ((c,) for _, _, c in texts), entries)):
+        for i, block_hash, preview in found:
+            if (lang, block_hash) in seen:
+                out.append(f"{key} [{lang}] block {i} repeats {seen[lang, block_hash]}: {preview!r}")
+            else:
+                seen[lang, block_hash] = f"{key} block {i}"
     return out
 
 
@@ -1624,42 +1457,18 @@ def gate_guillemets(manifest, *, store: cache.Store | None = None) -> list[str]:
     marks the diplomatic contract drops (§5); one kept reads as a quote that
     never closes, and breaks the English conversion (Billot 1906, 19 sites)."""
     from exscriptor.house import english_quotes
-    out = []
-    live: set[str] = set()
-    for w in manifest.get("works") or []:
-        for s in w.get("sections") or []:
-            skey = s.get("section_key")
-            for t in s.get("texts") or []:
-                content = t.get("content") or ""
-                lang = t.get("language")
-                if "«" not in content and "»" not in content:
-                    continue
-                if store is not None and store.enabled:
-                    ck = f"{skey}:{lang}:{cache.hash_str(content)}"
-                    live.add(ck)
-                    hit = store.get("guillemets", ck)
-                    if hit is not None:
-                        out.extend(hit)
-                        continue
-                    res: list[str] = []
-                    try:
-                        english_quotes(content)
-                    except ValueError as e:
-                        res.append(f"{skey} [{lang}]: {str(e).split(':')[0]}: drop "
-                                   "line-start repetition marks in the page files (diplomatic §5), close a lost mark, "
-                                   "or waive a print-omitted closer in preflight-waivers.json with scan evidence")
-                    store.set("guillemets", ck, res)
-                    out.extend(res)
-                else:
-                    try:
-                        english_quotes(content)
-                    except ValueError as e:
-                        out.append(f"{skey} [{lang}]: {str(e).split(':')[0]}: drop "
-                                   "line-start repetition marks in the page files (diplomatic §5), close a lost mark, "
-                                   "or waive a print-omitted closer in preflight-waivers.json with scan evidence")
-    if store is not None and store.enabled:
-        store.prune("guillemets", live)
-    return out
+    def screen(key, lang, content):
+        try:
+            english_quotes(content)
+        except ValueError as e:
+            return [f"{key} [{lang}]: {str(e).split(':')[0]}: drop "
+                    "line-start repetition marks in the page files (diplomatic §5), close a lost mark, "
+                    "or waive a print-omitted closer in preflight-waivers.json with scan evidence"]
+        return []
+    return cache.findings(store, "guillemets", (
+        (s.get("section_key"), t.get("language"), t["content"]) for w in manifest.get("works") or []
+        for s in w.get("sections") or [] for t in s.get("texts") or [] if re.search("[«»]", t.get("content") or "")),
+        screen)
 
 
 def _plain_title(text: str) -> str:
@@ -2097,25 +1906,12 @@ def gate_catchword(work_dir: Path, *, store: cache.Store | None = None) -> list[
     pages = sorted(d.glob("pg-*.md"))
     if not pages:
         return []
-    raws = [(p, p.read_text(encoding="utf-8")) for p in pages]
-    shas = [cache.hash_str(s) for _, s in raws] if (store is not None and store.enabled) else []
-    out = []
-    live: set[str] = set()
-    for idx in range(len(raws) - 1):
-        p, s = raws[idx]
-        q, qs = raws[idx + 1]
-        if store is not None and store.enabled:
-            ck = f"{p.stem}:{q.stem}:{shas[idx]}:{shas[idx + 1]}"
-            live.add(ck)
-            hit = store.get("catchword", ck)
-            if hit is not None:
-                out.extend(hit)
-                continue
+    def seam(p, s, q, qs):
         res: list[str] = []
         m = CATCHWORD_NOTE.search(s)
         # pages that follow each other, whatever their catchword note says (or does not say)
-        if int(q.stem.split("-")[-1]) == int(p.stem.split("-")[-1]) + 1 and (double := page_gate.seam_double(s, qs)):
-            res.append(f"{p.stem}: {double}")
+        if int(q.split("-")[-1]) == int(p.split("-")[-1]) + 1 and (double := page_gate.seam_double(s, qs)):
+            res.append(f"{p}: {double}")
         elif m and m.group(1).strip().lower() != "none":
             catch = _fold_word(m.group(1))
             body = re.sub(r"<!--.*?-->", "", s, flags=re.S).split()
@@ -2123,14 +1919,11 @@ def gate_catchword(work_dir: Path, *, store: cache.Store | None = None) -> list[
             if catch and body and nxt:
                 last, first = _fold_word(body[-1]), _fold_word(nxt[0])
                 if last == catch and first.startswith(catch) and (body[-1].rstrip("*").endswith("-") or first == catch):
-                    res.append(f"{p.stem}: ends with its own catchword {body[-1]!r}, and {q.stem} begins {nxt[0]!r}: "
+                    res.append(f"{p}: ends with its own catchword {body[-1]!r}, and {q} begins {nxt[0]!r}: "
                                "the catchword is printed at the foot, not text. Drop it from the page's last line")
-        if store is not None and store.enabled:
-            store.set("catchword", ck, res)
-        out.extend(res)
-    if store is not None and store.enabled:
-        store.prune("catchword", live)
-    return out
+        return res
+    raws = [(p.stem, p.read_text(encoding="utf-8")) for p in pages]
+    return cache.findings(store, "catchword", ((*a, *b) for a, b in zip(raws, raws[1:])), seam)
 
 
 def gate_long_s(work_dir: Path, *, store: cache.Store | None = None) -> list[str]:
@@ -2146,27 +1939,14 @@ def gate_long_s(work_dir: Path, *, store: cache.Store | None = None) -> list[str
         return []
     span = work.get("pages") or {}
     first, last = span.get("first", 0), span.get("last", 10 ** 6)
-    counts = {}
-    live: set[str] = set()
-    for f in sorted((work_dir / (pf.get("dir") or "diplomatic")).glob("pg-*.md")):
-        m = re.match(r"pg-(\d+)", f.stem)
-        if not m or not first <= int(m.group(1)) <= last:
-            continue
-        raw = f.read_text(encoding="utf-8")
-        if store is not None and store.enabled:
-            ck = f"{f.stem}:{cache.hash_str(raw)}"
-            live.add(ck)
-            hit = store.get("long_s_counts", ck)
-            if hit is not None:
-                counts[f.stem] = (hit[0], hit[1])
-                continue
+    raws = {f.stem: f.read_text(encoding="utf-8")
+            for f in sorted((work_dir / (pf.get("dir") or "diplomatic")).glob("pg-*.md"))
+            if (m := re.match(r"pg-(\d+)", f.stem)) and first <= int(m.group(1)) <= last}
+
+    def count(raw):
         text = re.sub(r"<!--.*?-->", "", raw, flags=re.S)
-        pair = (text.count("ſ"), len(MEDIAL_S.findall(text)))
-        counts[f.stem] = pair
-        if store is not None and store.enabled:
-            store.set("long_s_counts", ck, list(pair))
-    if store is not None and store.enabled:
-        store.prune("long_s_counts", live)
+        return [text.count("ſ"), len(MEDIAL_S.findall(text))]
+    counts = dict(zip(raws, cache.memo(store, "long_s_counts", ((raw,) for raw in raws.values()), count)))
     if not any(ls for ls, _ in counts.values()):
         return []  # the print has no long s
     return [f"{page}: {ls} long s against {ms} medial s: the print sets ſ, so this reading was not made "
@@ -2318,46 +2098,33 @@ def gate_long_s_swap(work_dir: Path, lex: dict | None, rows: list[dict] = (), *,
             u = r.get("pg") or r.get("unit")
             if u:
                 kept_by_page[u].add(unicodedata.normalize("NFC", str(r.get("quoted", ""))))
-    folded: Counter | None = None
     span = work.get("pages") or {}
-    out = []
-    live: set[str] = set()
-    use_store = store is not None and store.enabled and bool(lex_sha)
-    for page in sorted((work_dir / (pf.get("dir") or "diplomatic")).glob("pg-*.md")):
-        m = re.match(r"pg-(\d+)", page.stem)
-        if not m or not span.get("first", 0) <= int(m.group(1)) <= span.get("last", 10 ** 6):
-            continue
-        raw = page.read_text(encoding="utf-8")
-        kept_here = kept_by_page.get(page.stem, set())
-        if use_store:
-            ksha = cache.hash_obj(sorted(kept_here)) if kept_here else "0"
-            ck = f"{page.stem}:{lex_sha}:{ksha}:{cache.hash_str(raw)}"
-            live.add(ck)
-            hit = store.get("long_s_swap", ck)
-            if hit is not None:
-                out.extend(hit)
-                continue
-        if folded is None:
-            folded = Counter()
-            for form, n in lex.items():
-                folded[longs.fold(form)] += n
-        seen = set()
+
+    @functools.lru_cache(maxsize=None)  # built only when some page has to be read
+    def folded():
+        out: Counter = Counter()
+        for form, n in lex.items():
+            out[longs.fold(form)] += n
+        return out
+
+    def screen(page, raw, kept):
+        seen = set(kept)
         res: list[str] = []
         for tok in longs.page_tokens(raw):
-            hit_c = longs.classify(tok, folded)
-            if not hit_c or hit_c[0] != "oov" or tok in seen or tok in kept_here:
+            hit = longs.classify(tok, folded())
+            if not hit or hit[0] != "oov" or tok in seen:
                 continue
             seen.add(tok)
-            res.append(f"{page.stem}: {tok!r} is no word; {hit_c[1]!r} is ({hit_c[3]} in the corpus): an f/long-s "
+            res.append(f"{page}: {tok!r} is no word; {hit[1]!r} is ({hit[3]} in the corpus): an f/long-s "
                        "misreading in either direction. Fix the page if the sentence wants the swap; keep a "
                        "genuine form with a ledger row (pg, quoted, verdict retained, evidence); only where both "
                        "readings fit does it need the scan")
-        if use_store:
-            store.set("long_s_swap", ck, res)
-        out.extend(res)
-    if use_store:
-        store.prune("long_s_swap", live)
-    return out
+        return res
+    return cache.findings(store if lex_sha else None, "long_s_swap", (
+        (page.stem, page.read_text(encoding="utf-8"), sorted(kept_by_page.get(page.stem, ())))
+        for page in sorted((work_dir / (pf.get("dir") or "diplomatic")).glob("pg-*.md"))
+        if (m := re.match(r"pg-(\d+)", page.stem))
+        and span.get("first", 0) <= int(m.group(1)) <= span.get("last", 10 ** 6)), screen, config=lex_sha)
 
 
 def gate_unknown(manifest, vocab, judged: tuple, own: dict, *,
@@ -2373,21 +2140,9 @@ def gate_unknown(manifest, vocab, judged: tuple, own: dict, *,
     accepted, rejected, known = judged
     texts = [t for label, t in manifest_units(manifest, "la") if label.startswith("text:")]
     acc_eff = accepted - set(rejected)
-    if store is not None and store.enabled and lex_sha:
-        found_set: set[str] = set()
-        live: set[str] = set()
-        for t in texts:
-            ck = f"{lex_sha}:{known_sha}:{cache.hash_str(t)}"
-            live.add(ck)
-            hit = store.get("unknown_sec", ck)
-            if hit is None:
-                hit = sorted(lexicon.unknown([t], vocab, acc_eff, known).keys())
-                store.set("unknown_sec", ck, hit)
-            found_set.update(hit)
-        store.prune("unknown_sec", live)
-        forms = sorted(found_set)
-    else:
-        forms = sorted(lexicon.unknown(texts, vocab, acc_eff, known))
+    forms = sorted(set(cache.findings(
+        store if lex_sha else None, "unknown_sec", ((t,) for t in texts),
+        lambda t: sorted(lexicon.unknown([t], vocab, acc_eff, known)), config=[lex_sha, known_sha])))
     out = []
     for form in forms:
         v = own.get(form)
@@ -2606,24 +2361,33 @@ def gate_facsimile_start(manifest, ocr: dict[str, str] | None, language: str = "
     by: dict[str, list] = defaultdict(list)
     for r in rows:
         by[r.get("section_path")].append(r)
-    page_cache: dict[Path, tuple[str, str]] = {}
 
-    def _read_page(p: Path | None) -> tuple[str | None, str]:
-        if p is None or not p.exists():
-            return None, "none"
-        hit = page_cache.get(p)
-        if hit is None:
-            txt = facsimile.leaf_text(p.parent.parent, p)
-            hit = page_cache[p] = (txt, cache.hash_str(txt))
-        return hit
+    @functools.lru_cache(maxsize=None)
+    def read_page(leaf: str | None) -> str | None:
+        p = pages / (IMAGE_EXT.sub("", leaf) + ".md") if pages and leaf else None
+        return facsimile.leaf_text(p.parent.parent, p) if p is not None and p.exists() else None
 
-    out = []
-    live: set[str] = set()
+    def screen(path, title, content, first, nxt, t_first, t_nxt, _cols_first, _cols_nxt):
+        if t_first is not None:
+            if facsimile.opens_on(content, t_first):
+                return []
+            if t_nxt is not None and facsimile.opens_on(content, t_nxt):
+                return [f"{path}: filed a leaf early: its opening is on {nxt}, not {first}. "
+                        f"Run python3 -m exscriptor.facsimile <manifest> --fix, rebuild the manifest"]
+        lines = [title] + [ln for ln in strip_notes(alignment.link_display(content)).splitlines()
+                           if not ln.startswith("#")]
+        probe = [w for w in (norm(x) for ln in lines for x in ln.split()) if len(w) >= 5][:START_WORDS]
+        s0, s1 = score(probe, first), score(probe, nxt)
+        if s0 < START_MIN or s1 > s0 + START_GAP:
+            better = f", {nxt} {s1:.0f}" if nxt else ""
+            return [f"{path}: opening not found on its first leaf {first} ({s0:.0f}{better})"]
+        return []
+
+    units = []
     for path, rs in by.items():
-        path_str = str(path or "")
-        leaf = path_str.split("/")[-1]
-        if path_str in by_path_texts:
-            content, title = by_path_texts[path_str], by_path_titles.get(path_str, "")
+        leaf = str(path or "").split("/")[-1]
+        if str(path or "") in by_path_texts:
+            content, title = by_path_texts[str(path or "")], by_path_titles.get(str(path or ""), "")
         elif slug_counts.get(leaf) == 1:
             content, title = slug_texts[leaf], slug_titles.get(leaf, "")
         else:
@@ -2633,51 +2397,9 @@ def gate_facsimile_start(manifest, ocr: dict[str, str] | None, language: str = "
         rs.sort(key=lambda r: r.get("sequence") or 0)
         first = rs[0]["filename"]
         nxt = next((r["filename"] for r in rs[1:] if r["filename"] != first), None)
-        p_first = pages / (IMAGE_EXT.sub("", first) + ".md") if pages and first else None
-        p_nxt = pages / (IMAGE_EXT.sub("", nxt) + ".md") if pages and nxt else None
-        t_first, sha_first = _read_page(p_first)
-        t_nxt, sha_nxt = _read_page(p_nxt)
-        ck = ""
-        if store is not None and store.enabled:
-            f_stem = IMAGE_EXT.sub("", first or "")
-            n_stem = IMAGE_EXT.sub("", nxt or "")
-            ck = cache.hash_obj([
-                path_str, title, cache.hash_str(content), first, nxt,
-                sha_first, sha_nxt,
-                cache.hash_obj(sorted(cols.get(f_stem, ()))),
-                cache.hash_obj(sorted(cols.get(n_stem, ()))),
-            ])
-            live.add(ck)
-            hit = store.get("facsimile_start", ck)
-            if hit is not None:
-                out.extend(hit)
-                continue
-        res: list[str] = []
-        if t_first is not None:
-            if facsimile.opens_on(content, t_first):
-                if store is not None and store.enabled:
-                    store.set("facsimile_start", ck, res)
-                continue
-            if t_nxt is not None and facsimile.opens_on(content, t_nxt):
-                res.append(f"{path}: filed a leaf early: its opening is on {nxt}, not {first}. "
-                           f"Run python3 -m exscriptor.facsimile <manifest> --fix, rebuild the manifest")
-                if store is not None and store.enabled:
-                    store.set("facsimile_start", ck, res)
-                out.extend(res)
-                continue
-        lines = [title] + [ln for ln in strip_notes(alignment.link_display(content)).splitlines()
-                           if not ln.startswith("#")]
-        probe = [w for w in (norm(x) for ln in lines for x in ln.split()) if len(w) >= 5][:START_WORDS]
-        s0, s1 = score(probe, first), score(probe, nxt)
-        if s0 < START_MIN or s1 > s0 + START_GAP:
-            better = f", {nxt} {s1:.0f}" if nxt else ""
-            res.append(f"{path}: opening not found on its first leaf {first} ({s0:.0f}{better})")
-        if store is not None and store.enabled:
-            store.set("facsimile_start", ck, res)
-        out.extend(res)
-    if store is not None and store.enabled:
-        store.prune("facsimile_start", live)
-    return out
+        units.append((path, title, content, first, nxt, read_page(first), read_page(nxt),
+                      *(sorted(cols.get(IMAGE_EXT.sub("", x or ""), ())) for x in (first, nxt))))
+    return cache.findings(store, "facsimile_start", units, screen)
 
 
 def _titles(node):
@@ -2839,62 +2561,23 @@ def gate_translation_avoid(manifest, avoid: list[tuple[str, str]], *,
     inconveniens* is prose a reviser can skip; this list is checked."""
     if not avoid:
         return []
-    out = []
-    avoid_sha = cache.hash_obj(avoid) if (store is not None and store.enabled) else ""
-    live: set[str] = set()
-    for sec in _sections(manifest):
-        skey = sec.get("section_key")
-        for t in sec.get("texts") or []:
-            if t.get("role") != "translation":
-                continue
-            content = t["content"]
-            lang = t["language"]
-            if store is not None and store.enabled:
-                ck = f"{skey}:{lang}:{avoid_sha}:{cache.hash_str(content)}"
-                live.add(ck)
-                hit = store.get("translation_avoid", ck)
-                if hit is not None:
-                    out.extend(hit)
-                    continue
-            res: list[str] = []
-            for i, block in enumerate(content.split("\n\n")):
-                low = block.lower()
-                for phrase, reason in avoid:
-                    if phrase.lower() in low:
-                        res.append(f"{skey} {lang} block {i}: « {phrase} » ({reason})")
-            if store is not None and store.enabled:
-                store.set("translation_avoid", ck, res)
-            out.extend(res)
-    if store is not None and store.enabled:
-        store.prune("translation_avoid", live)
-    return out
+    return cache.findings(store, "translation_avoid", (
+        (s.get("section_key"), t["language"], t["content"]) for s in _sections(manifest)
+        for t in s.get("texts") or [] if t.get("role") == "translation"),
+        lambda key, lang, content: [f"{key} {lang} block {i}: « {phrase} » ({reason})"
+                                    for i, block in enumerate(content.split("\n\n"))
+                                    for phrase, reason in avoid if phrase.lower() in block.lower()], config=avoid)
 
 
 def gate_gloss(manifest, source_language: str = "la", *, store: cache.Store | None = None) -> list[str]:
     """Bracketed Latin glosses the house style removes, per translation text.
     ``exscriptor.gloss.trim`` removes them and leaves the English as it is."""
-    out = []
-    live: set[str] = set()
-    for key, t in text_records(manifest):
-        lang = t.get("language")
-        content = t.get("content")
-        if lang in (None, source_language) or not isinstance(content, str):
-            continue
-        if store is not None and store.enabled:
-            ck = f"{key}:{lang}:{cache.hash_str(content)}"
-            live.add(ck)
-            hit = store.get("gloss", ck)
-            if hit is not None:
-                out.extend(hit)
-                continue
+    def screen(key, lang, content):
         found = Counter((why, "[" + g.split("[", 1)[1]) for why, g in gloss.needless(content))
-        res = [f"{key} {lang}: {n} × {why} gloss {g}" for (why, g), n in sorted(found.items())]
-        if store is not None and store.enabled:
-            store.set("gloss", ck, res)
-        out.extend(res)
-    if store is not None and store.enabled:
-        store.prune("gloss", live)
-    return out
+        return [f"{key} {lang}: {n} × {why} gloss {g}" for (why, g), n in sorted(found.items())]
+    return cache.findings(store, "gloss", (
+        (key, t["language"], t["content"]) for key, t in text_records(manifest)
+        if t.get("language") not in (None, source_language) and isinstance(t.get("content"), str)), screen)
 
 
 LATIN_FUNCTION_WORDS = frozenset("et est quod ut sed enim autem vel sicut quia ergo etiam igitur quae qui sunt esse eius "
@@ -2958,31 +2641,14 @@ def gate_translation(manifest, source_language: str = "la", *, store: cache.Stor
     prompt prefix, a paragraph number that differs from the source's, a numeral the source does
     not have, a block cut off where its source's sentence ends. Pairs are compared only when the
     block counts agree (parity answers when they do not)."""
-    out = []
     langs = {t.get("language") for _, t in text_records(manifest)} - {source_language, None}
     # A work's original is not a translation of its Latin (Dionysius: Greek original, Latin version).
     # ponytail: manifest-wide; a batch mixing a Greek-original and a Latin-original work would skip both.
     langs -= {w.get("original_language") for w in manifest.get("works") or []}
-    live: set[str] = set()
-    for lang in sorted(langs):
-        for key, (src, tgt) in alignment.pairs_by_section(manifest, source_language, lang).items():
-            if not src:
-                continue
-            if store is not None and store.enabled:
-                ck = f"{key}:{lang}:{cache.hash_str(src)}:{cache.hash_str(tgt)}"
-                live.add(ck)
-                hit = store.get("translation", ck)
-                if hit is not None:
-                    out.extend(hit)
-                    continue
-                res = _translation_unit(key, lang, src, tgt)
-                store.set("translation", ck, res)
-                out.extend(res)
-            else:
-                out.extend(_translation_unit(key, lang, src, tgt))
-    if store is not None and store.enabled:
-        store.prune("translation", live)
-    return out
+    return cache.findings(store, "translation", (
+        (key, lang, src, tgt) for lang in sorted(langs)
+        for key, (src, tgt) in alignment.pairs_by_section(manifest, source_language, lang).items() if src),
+        _translation_unit)
 
 
 def gate_build(manifest_path: Path, work_dir: Path) -> list[str]:
@@ -3226,7 +2892,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
     la_units = list(manifest_units(manifest, "la"))
     la_texts = [t for label, t in la_units if label.startswith("text:")]
     map_path = house.default_map()
-    spelling = house.work_rows_cached(map_path, [t for _, t in la_units], store)[0]
+    spelling = house.work_rows(map_path, [t for _, t in la_units], store)[0]
     misreadings, lex, vocab = [], None, None
     lex_sha = ""
     lex_sha256 = ""
@@ -3271,22 +2937,12 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
     own_verdicts = lexicon.read_verdicts([vpath]) if vpath.exists() else {}
     if lexicon_path and vocab is not None:
         # A documented print error is evidence, not text awaiting correction.
-        if store.enabled and lex_sha:
-            found: Counter = Counter()
-            live_oov: set[str] = set()
-            for t in la_texts:
-                ck = f"{lex_sha}:{cache.hash_str(t)}"
-                live_oov.add(ck)
-                hit = store.get("oov_sec", ck)
-                if hit is None:
-                    screened_one = re.sub(r"(?i)(editor's note:\s*the print reads\s+)[^;\]]+(?=;\s*read\b|\])", r"\1", t)
-                    hit = dict(lexicon.oov([screened_one], vocab))
-                    store.set("oov_sec", ck, hit)
-                found.update(hit)
-            store.prune("oov_sec", live_oov)
-        else:
-            screened = [re.sub(r"(?i)(editor's note:\s*the print reads\s+)[^;\]]+(?=;\s*read\b|\])", r"\1", t) for t in la_texts]
-            found = lexicon.oov(screened, vocab)
+        def oov(text):
+            return dict(lexicon.oov([re.sub(r"(?i)(editor's note:\s*the print reads\s+)[^;\]]+(?=;\s*read\b|\])",
+                                            r"\1", text)], vocab))
+        found: Counter = Counter()
+        for part in cache.memo(store, "oov_sec", ((t,) for t in la_texts), oov, config=lex_sha):
+            found.update(part)
         oov_info = {"forms": len(found), "tokens": sum(found.values()), "top": found.most_common(40),
                     "lexicon": str(lexicon_path), "lexicon_sha256": lex_sha256}
         misreadings = [f"{w}: once in the batch, one letter from {near!r} ({lex[near]} in the corpus): a likely "
@@ -3335,19 +2991,10 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
             ocr_forms.update(_plain(t) for v in leaf_ocr_data.values() for t in re.sub(r"-\s*\n\s*", "", v).split())
         return _plain(form) in ocr_forms
 
-    if store.enabled:
-        ledger_ck = cache.hash_obj([
-            cache.hash_bytes(raw),
-            [[str(Path(p)), cache.hash_bytes(Path(p).read_bytes())] for p in ledgers if Path(p).exists()],
-            [[k, cache.hash_str(v)] for k, v in sorted(dip_pages.items())],
-        ])
-        ledger_findings = store.get("ledger_gate", ledger_ck)
-        if ledger_findings is None:
-            ledger_findings = gate_ledger(manifest, ledgers, dip_pages)
-            store.set("ledger_gate", ledger_ck, ledger_findings)
-            store.prune("ledger_gate", {ledger_ck})
-    else:
-        ledger_findings = gate_ledger(manifest, ledgers, dip_pages)
+    ledger_findings = cache.findings(
+        store, "ledger_gate", [(cache.hash_bytes(raw), dip_pages, [
+            [str(p), Path(p).read_text(encoding="utf-8")] for p in ledgers if Path(p).exists()])],
+        lambda *_: gate_ledger(manifest, ledgers, dip_pages))
     findings = {
         "residue": gate_residue(manifest, store=store),
         "text-screen": gate_text_screen(manifest, store=store),

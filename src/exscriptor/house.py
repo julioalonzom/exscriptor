@@ -55,6 +55,8 @@ from pathlib import Path
 import typer
 from typing_extensions import Annotated
 
+from exscriptor import cache
+
 MAP_NAME = "spelling-map.tsv"
 WORD = re.compile(r"[^\W\d_]+")
 # a spaced ellipsis (. . .) is not a stop
@@ -163,52 +165,15 @@ def pair_rows_from_counts(pairs: list[Pair], counts: list[list[int]]) -> tuple[l
     return rows, report
 
 
-def pair_rows(pairs: list[Pair], texts: list[str]) -> tuple[list[Row], list[str]]:
-    """Change rows that bring each pair to the majority spelling of ``texts``
-    (one work), and a line per pair found saying what was chosen."""
-    from exscriptor.orthography_screen import _strip
-    if not pairs:
-        return [], []
-    word_counts: Counter = Counter()
-    for t in texts:
-        word_counts.update(w.lower() for w in WORD.findall(_strip(t)))
-    counts = [[0, 0] for _ in pairs]
-    for low, cnt in word_counts.items():
-        for idx, p in enumerate(pairs):
-            i = p.side(low)
-            if i is not None:
-                counts[idx][i] += cnt
-    return pair_rows_from_counts(pairs, counts)
-
-
-def work_rows(path: Path, texts: list[str]) -> tuple[list[Row], list[str]]:
+def work_rows(path: Path, texts: list[str], store=None) -> tuple[list[Row], list[str]]:
     """The map's rows plus the pair rows ``texts`` (one work) decide."""
-    extra, report = pair_rows(read_pairs(path), texts)
-    return _sorted(read_map(path) + extra), report
-
-
-def work_rows_cached(path: Path, texts: list[str], store) -> tuple[list[Row], list[str]]:
-    """Exact cached equivalent of ``work_rows`` using per-text additive pair counts."""
-    if store is None or not store.enabled:
-        return work_rows(path, texts)
-    from exscriptor import cache
     pairs = read_pairs(path)
-    if not pairs:
-        return read_map(path), []
-    p_hash = map_hash(path)
     total = [[0, 0] for _ in pairs]
-    live: set[str] = set()
-    for t in texts:
-        ck = f"{p_hash}:{cache.hash_str(t)}"
-        live.add(ck)
-        per = store.get("pair_counts", ck)
-        if per is None:
-            per = pair_counts_for_text(pairs, t)
-            store.set("pair_counts", ck, per)
+    for per in cache.memo(store, "pair_counts", ((t,) for t in texts),
+                          lambda t: pair_counts_for_text(pairs, t), config=map_hash(path)) if pairs else ():
         for idx, (a, b) in enumerate(per):
             total[idx][0] += a
             total[idx][1] += b
-    store.prune("pair_counts", live)
     extra, report = pair_rows_from_counts(pairs, total)
     return _sorted(read_map(path) + extra), report
 

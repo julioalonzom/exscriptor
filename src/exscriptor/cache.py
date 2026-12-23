@@ -12,8 +12,10 @@ Safety invariants:
   * Keys hash the exact content and configuration inputs for that unit.
   * Writes are atomic (temp file + ``os.replace``) and silent on read-only or
     missing parents; corrupt cache files are discarded and rebuilt cleanly.
-  * Callers prune unseen keys per bucket so cache files stay bounded to active
+  * Unseen keys are pruned per bucket so cache files stay bounded to active
     sections/pages.
+
+A per-unit computation goes through ``memo`` (``findings`` for a gate).
 """
 from __future__ import annotations
 
@@ -118,3 +120,29 @@ class Store:
             self.dirty = False
         except OSError:
             pass
+
+
+def memo(store: Store | None, bucket: str, units, compute, config: Any = None) -> list:
+    """``[compute(*u) for u in units]``, each result kept under the hash of its own arguments.
+
+    The arguments are the key, so a caller cannot leave out one the result depends on;
+    ``config`` is what every unit also depends on (an allow list, a lexicon's hash).
+    Arguments and results are JSON. Keys no unit used are pruned."""
+    if store is None or not store.enabled:
+        return [compute(*u) for u in units]
+    cfg, out, live = hash_obj(config), [], set()
+    for u in units:
+        key = hash_obj([cfg, *u])
+        live.add(key)
+        hit = store.get(bucket, key)
+        if hit is None:
+            hit = compute(*u)
+            store.set(bucket, key, hit)
+        out.append(hit)
+    store.prune(bucket, live)
+    return out
+
+
+def findings(store: Store | None, bucket: str, units, compute, config: Any = None) -> list[str]:
+    """``memo`` for a gate: every unit's findings, in one list."""
+    return [f for found in memo(store, bucket, units, compute, config) for f in found]
