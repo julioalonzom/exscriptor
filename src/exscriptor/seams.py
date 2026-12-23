@@ -347,7 +347,7 @@ _GREEK_END = re.compile(r"[;;··][\s'\"”’»)\]*_]*$")
 _BLOCKQUOTE = re.compile(r"^\s*>")
 # A citation cut at the book's abbreviation: « …ad Eph. || I, 11 » (live in eight works, 2026-12-19).
 _BOOK_END = re.compile(r"\b(?:Eph|Rom|Io|Ioan|Matth|Psal|Tim|Dan|Cor|Luc|Marc|Act|Heb|Gal|Phil)\.$")
-_LOCUS_START = re.compile(r"^(?:[IVXL]+[.,]\s*\d|\d+\s*[,:|]\s*\d|[IVXL]+\|)")
+_LOCUS_START = re.compile(r"^(?:[IVXL]+[.,]\s*\d|\d+\s*[,:|]\s*\d|[IVXL]+(?:\||\^\[))")
 _PARTED = (
     (_BOOK_END, _LOCUS_START),
     # « …quæ D. / Thomas refert »

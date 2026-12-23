@@ -26,6 +26,7 @@ def test_join_kinds():
     assert asm.join_kind("ut dicitur^[3. Arist.]", "Sed contra.") == "space"
     # a page turn inside a citation or a saint's name (live in eight works, 2026-12-23)
     for tail, head in (("propositum Rom. IX.11; Eph.", "I. 11; 2. Tim. I. 9;"), ("(e. g. 1. Io.", "V. 7; Ps. CIX. 3.)"),
+                       ("pervertit existimationem prudentiae*. Unde Dan.", "XIII^[⟦M⟧ Vers. 56.] dicitur:"),
                        ("nam habetur expresse 1.", "Joan. 3. *Hoc est mandatum"), ("ut docet Aristoteles in 1.", "Poster.^[1. c. 4.] et"),
                        ("ac proinde, si D.", "Thomas per numerum abstractum")):
         assert asm.join_kind(tail, head) == "space", tail
