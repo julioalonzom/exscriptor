@@ -117,6 +117,11 @@ TITLES = (
     Title(("aristotelis-metaphysica",), r"Metaph(?:ysi(?:corum|cae|cæ|ca|c\.)|ys\.|\.)(?!\*{0,2},?\s*(?:lib|l)\.\s*[IVXL\d])|Metaphysics",
           _ARISTOTLE, chapters=False, rivals=_THOMAS_TOO + r"|Algaz", unsettled=(11,),
           stop=_COMMENT + r"|n\.\s*\d|[IVXLCivxlc]+[.,]\s*(?:n\.\s*)?[\d–-]|[^\[\]]{0,60}?[Ss]\.\s*Th\.|α|ed\."),
+    # The prints count its books as the manuscripts do, and so does our edition. « VII *Polit.*^[Cf. lib. V, cap. II » is a
+    # wrong number its own editor corrects: not settled. Hooker's « Ecc. Pol. » hangs from « Ecc. »
+    Title(("aristotelis-politica",), r"[Pp]olit(?:icorum|icor\.|icae|icæ|ica|ic\.|\.)|Pol\.|Politics",
+          _ARISTOTLE, chapters=False, rivals=_THOMAS_TOO,
+          stop=_COMMENT + r"|\)?\^\[(?:Leonine edition:\s*)?\*?Cf\.\s*\*?[Ll]ib\."),
     # Cicero's De inventione and the ad Herennium are « Rhetorica » too
     Title(("aristotelis-rhetorica",), r"Rh?eth?or(?:icorum|icae|ica|ic\.|\.)|Rhet\.|Rhetoric",
           _ARISTOTLE, chapters=False, named=True, stop=_COMMENT + r"|ad\s+(?:C\.\s*)?(?:Heren|Alex)|Cicer|M\.\s*T",
