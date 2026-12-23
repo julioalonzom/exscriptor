@@ -368,24 +368,25 @@ _CARDINAL = "one two three four five six seven eight nine ten eleven twelve".spl
 _PN = rf"(?:{_ORDINAL}(?!\s+{_ORDINAL}\b)|{'|'.join(_ENGLISH + _CARDINAL)}|{_AFTER})"
 _PROP = r"[Pp]ropos(?:it(?:io\w*|\.)|\.)?(?![a-z])|[Pp]rop(?![a-z])\.?"
 # « De causis motuum animalium » is Aristotle's, « De causis gratiae » a disputation
-_BOOK = (r"(?:[Dd]e\s+[Cc]ausis|[Bb]ook\s+(?:of|[Oo]n)\s+[Cc]auses(?:\s+De\s+[Cc]ausis)?)(?![\w])"
+_BOOK = (r"(?:[Dd]e\s+[Cc]aus(?:is|\.)|[Bb]ook\s+(?:of|[Oo]n)\s+[Cc]auses(?:\s+De\s+[Cc]ausis)?)(?![\w])"
          r"(?!\s+(?:[Mm]ot|[Ee]ffic|[Gg]rati|[Ff]inal|[Mm]ateri|[Ff]ormal|[Ss]ecund|[Ee]xemplar|[Uu]nivers|[Nn]atural))")
 _LIBER = r"(?:(?:[Ll]ib(?:ro|ri|rum|er|\.)?|[Tt]he)\s+)?"
-_MARK = rf"(?:\*{{0,2}}[\s,.;]*(?P<paren>\(\s*)?(?:Leonine\s+edition:\s*)?(?:(?:Cf\.|cf\.|[Ii]n|in\s+commento)\s+)?)"
+_MARK = rf"(?:\*{{0,2}}[\s,.;]*(?P<paren>\(\s*|\^\[\s*)?(?:(?:says,?\s+)?in\s+the\s+commentary\s+on\s+)?(?:Leonine\s+edition:\s*)?(?:(?:Cf\.|cf\.|[Ii]n|in\s+commento)\s+)?)"
 _CAUSIS_AFTER = (
     re.compile(rf"(?P<t>{_LIBER}{_BOOK}){_MARK}(?P<m>(?:{_PROP})\s*)(?P<n>{_PN})[º°ª]?(?![\w])"),
     re.compile(rf"(?P<t>{_LIBER}{_BOOK}){_MARK}(?P<m>)(?P<n>{_PN})[.º°]?\s*(?:{_PROP})"),
     re.compile(rf"(?P<t>{_LIBER}{_BOOK}){_MARK}(?P<m>(?:Sect\.|§)\s*)(?P<n>{_N})"
                rf"(?=(?:\s*,\s*{_N})*\s*\(Freib)"),
 )
-_CAUSIS_BEFORE = re.compile(rf"(?<![\w])(?P<n>{_PN})[.º°]?\s*(?:{_PROP})(?:\s+(?:of|in))?(?:\s+the)?\s+"
-                            rf"(?P<t>(?:(?:[Ll]ib(?:ri|\.)?|[Bb]ook\s+(?:of|on))\s+)?(?:{_BOOK}|[Cc]auses(?![\w])))")
-_CAUSIS_BETWEEN = re.compile(rf"(?<![\w])(?P<m>(?:{_PROP})\s*)(?P<n>{_PN})[º°ª]?(?:\s+(?:of|ex|in|libri))(?:\s+the)?\s+"
-                             rf"(?P<t>(?:(?:[Ll]ib(?:ri|ro|\.)?|[Bb]ook\s+(?:of|on))\s+)?(?:{_BOOK}|[Cc]auses(?![\w])))")
+_CAUSIS_BEFORE = re.compile(rf"(?<![\w])(?P<n>{_PN})[.º°]?\s*(?:{_PROP})(?:\s+(?:of|in|from))?(?:\s+[Tt]he)?\s+"
+                            rf"(?P<t>(?:(?:[Ll]ib(?:ri|\.)?|[Bb]ook(?:\s+(?:of|on))?)\s+\*{{0,2}})?(?:{_BOOK}|[Cc]auses(?![\w])))")
+_CAUSIS_BETWEEN = re.compile(rf"(?<![\w])(?P<m>(?:{_PROP})\s*)(?P<n>{_PN})[º°ª]?(?:\s+(?:of|ex|in|from)(?:\s+[Tt]he)?(?=\s)|(?=\s+[Ll]ib))\s+"
+                             rf"(?P<t>(?:(?:[Ll]ib(?:ri|ro|\.)?|[Bb]ook(?:\s+(?:of|on))?)\s+\*{{0,2}})?(?:{_BOOK}|[Cc]auses(?![\w])))")
 _MORE = re.compile(rf"\s*(?:[.,]\s*(?:et|and)?|et|and)\s*(?P<n>{_AFTER})(?![\w])(?!\s*[.,]?\s*(?:p\.|q\.|d\.|[Dd]ist|fol))")
 # a commentary on the book (Thomas's, Albert's, Giles's) numbers its own lectures and is not the book
-_ON_CAUSIS = re.compile(r"(?:\b[Ss]up(?:er|\.)|\b[Ii]n\s+auctorem|[Cc]omm?ent(?:ar\w*|\.)\s+(?:in|super))"
-                        r"[\s.]*(?:[Ll]ib\w*\.?\s*)?$")
+# « comment. lib. de Causis » and "commentary on the book" are Albert's; « in commento libri » is the book's own
+_ON_CAUSIS = re.compile(r"(?:\b[Ss]up(?:er|\.)|\b[Ii]n\s+auctorem|\b[Cc]omment\.|[Cc]omm?ent(?:ar\w*|\.)\s+(?:in|super|on))"
+                        r"[\s.,*]*(?:(?:[Tt]he\s+)?(?:[Ll]ib\w*\.?|[Bb]ook)[\s*]*)?$")
 
 
 def _proposition(numeral: str, direct: bool) -> int | None:
@@ -404,7 +405,7 @@ def _proposition(numeral: str, direct: bool) -> int | None:
 
 
 def _causis(text: str, loci) -> list[Candidate]:
-    if not re.search(r"[Cc]aus(?:is|es)", text):
+    if not re.search(r"[Cc]aus(?:is|es|\.)", text):
         return []
     out = []
     for pattern in (*_CAUSIS_AFTER, _CAUSIS_BEFORE, _CAUSIS_BETWEEN):
