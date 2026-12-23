@@ -3091,10 +3091,8 @@ def live_leaves(slug: str, api: str | None = None) -> set[str]:
     import urllib.parse
     from exscriptor import snapshot
     api = api or snapshot.credential("SCHOLA_API_URL", required=False) or snapshot.API
-    outline = snapshot.get(api, f"/api/works/{urllib.parse.quote(slug)}/outline")
     return {str(r.get("image_path") or "").rsplit("/", 1)[-1]
-            for n in snapshot.nodes(outline.get("sections") or [])
-            for r in snapshot.get(api, f"/api/sections/{n['id']}/scans") or []}
+            for r in snapshot.get(api, f"/api/works/{urllib.parse.quote(slug)}/scans")}
 
 
 def refreshed_coverage(manifest: dict, blank: set[str], leaves=live_leaves) -> list[str]:

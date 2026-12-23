@@ -2416,3 +2416,13 @@ def test_a_page_turn_mark_left_by_the_reader_is_residue():
     assert rx.search("the supreme Pon-[continued on p. 231] tiff")
     assert not rx.search("ut dictum est^[Continuat hoc argumentum Caietanus.] supra")
     assert not rx.search("quod [continuatur] in rebus")
+
+
+def test_a_live_works_page_list_is_one_request(monkeypatch):
+    from exscriptor import snapshot
+    asked = []
+    monkeypatch.setattr(snapshot, "credential", lambda *a, **k: None)
+    monkeypatch.setattr(snapshot, "get", lambda api, path: asked.append(path) or [
+        {"section_id": 1, "image_path": "w/pg-001.jpg"}, {"section_id": 2, "image_path": "w/pg-002.jpg"}])
+    assert pf.live_leaves("w") == {"pg-001.jpg", "pg-002.jpg"}
+    assert asked == ["/api/works/w/scans"]
