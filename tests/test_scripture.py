@@ -646,3 +646,9 @@ def test_the_paragraph_of_an_exposition_is_not_a_psalm_verse():
     for text in ("Aug. Enarrationes in Psalmos, Psalmus XVIII, n. 7", "in Ps. 118. litt. 2. n. 6; Ps. 129. n. 7"):
         assert all(c.verse is None for c in C.find(text, C.index())), text
     assert [c.target for c in C.find("dicit Ps. 50, n. 3", C.index())] == ["psalmi:50:3"]
+
+
+def test_an_old_prints_math_and_timoth():
+    """« Math. 25. Discedite a me » (Billuart, Liège 1754): Matthew with one t, Timothy cut after his h."""
+    assert [c.target for c in C.find("Math. 25. *Discedite*; 2. Timoth. 4. *Cursum*; cf. Math. Ann. 12", C.index())] == [
+        "matthaeus:caput.25", "epistula-ii-ad-timotheum:caput.4"]
