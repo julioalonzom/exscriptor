@@ -460,11 +460,11 @@ def build(api: str | None = None) -> dict[str, dict]:
     out = {}
     for slug in slugs():
         try:
-            key = snapshot.get(api, f"/api/works/{slug}").get("canonical_key")
             outline = snapshot.get(api, f"/api/works/{slug}/outline")
         except SystemExit as error:
             print(f"{slug}: {error}", file=sys.stderr)
             continue
+        key = outline.get("canonical_key")
         loci = [s["canonical_locus"] for s in snapshot.nodes(outline.get("sections") or []) if s.get("canonical_locus")]
         if key and loci:
             out[slug] = {"key": key, "loci": loci}
