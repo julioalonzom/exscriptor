@@ -111,9 +111,9 @@ def numerals(text: str) -> Counter:
     return Counter(_value(n) for n in _ANY.findall(_plain(text)))
 
 
-# A numeral wherever it stands, and nothing else: « illi », « civil » and « vi » are words. Roman capitals, or
-# minuscules after an abbreviation's period, closed by a mark or a space.
-_ALONE = re.compile(r"(?<!\w)(\d+|[IVXLCDM]{2,}|[VX](?=[.,:;)\]])|(?<=\. )[ivxlc]+(?=[.,:;)\] ]))%s" % _SQQ)
+# A numeral wherever it stands, and nothing else: « illi », « CIVILI » and « vi » are words, « c. » and « l. » are
+# caput and liber. Roman capitals, or minuscules after an abbreviation's period, closed by a mark or a space.
+_ALONE = re.compile(r"(?<!\w)(\d+|[IVXLCDM]{2,}|[VX](?=[.,:;)\]])|(?<=\. )(?![cl]\b)[ivxlc]+(?=[.,:;)\] ]))%s" % _SQQ)
 
 
 def standing(text: str) -> set[int]:
@@ -121,7 +121,7 @@ def standing(text: str) -> set[int]:
     ones number lists and arguments, which a translation may word (« secundo », « fourth »)."""
     from exscriptor.scripture import roman_value  # scripture imports this module
     return {v for m in _ALONE.finditer(_plain(text))
-            if m[1].isdigit() or roman_value(m[1]) or re.fullmatch(r"[CDM]+[IVXLCDM]*", m[1])
+            if m[1].isdigit() or roman_value(m[1]) or re.fullmatch(r"[CDM]+L?X*(?:I[XV]|V?I*)", m[1])
             if (v := _value(m[1])) > 4}
 
 

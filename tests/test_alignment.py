@@ -545,3 +545,8 @@ def test_a_numeral_exchanged_for_another_is_a_gap_wherever_it_stands():
         assert al.citation_gaps(la, en) == gap, la
     # words that look like numerals, a century in words
     assert al.citation_gaps("illi vi civili seculo XVI docent", "they teach by civil force in the sixteenth century") == ([], [])
+
+
+def test_caput_and_liber_are_not_numerals():
+    # « c. » and « l. » after a period had read as 100 and 50, and a heading's CIVILI as a number.
+    assert al.standing("Aug. c. 3. et l. 2. DE IURE CIVILI, CIVIL. MDCCCCII. 33. n. xxiv.") == {1902, 33, 24}
