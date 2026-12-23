@@ -660,3 +660,20 @@ def test_the_number_of_a_list_is_not_the_verse_of_the_citation_before_it():
     for text in ("Ex Virgine, Isa. 7. 3º. Adventum", "of a virgin, Isa. 7. 3° His coming", "of a virgin, Isa. 7. 13° His coming"):
         assert [c.target.count(":caput.") for c in C.find(text, index())] == [1], text
     assert C.find("Isa. 7. 3 His coming", index())[0].target == "isaias:7:3"
+
+
+def test_a_numeral_printed_as_an_ordinal_and_a_book_in_the_genitive():
+    """Palmieri, De gratia actuali (1885), and Frassen print « 1a. Ioan. », « 1ae Cor. », « Isaiae 43 »: the numeral
+    was read as absent, so 1 John was linked to the Gospel."""
+    for text, target in (
+        ("Cf. 1a. Ioan. II, 20. Vos", "epistula-i-ioannis:2:20"),
+        ("Cf. 1ª Ioan. I, 8. si", "epistula-i-ioannis:1:8"),
+        ("verbis 1ae Ioannis V, 3. Haec", "epistula-i-ioannis:5:3"),
+        ("collato 1ae. Cor. XII, 27. persuadet", "epistula-i-ad-corinthios:12:27"),
+        ("Cf. 2a. Cor. III, 5. non", "epistula-ii-ad-corinthios:3:5"),
+        ("dicitur Isaiae 43. ego", "isaias:caput.43"),
+        ("legimus Ezechielis 34. pastor", "ezechiel:caput.34"),
+        ("s. Hilarium in Psalmum CXVIII. atque", "psalmi:caput.118"),
+    ):
+        assert [c.target for c in C.find(text, C.load())] == [target], text
+    assert not C.find("s. Thomas 1a 2ae q. CXI. a. 2", C.load())

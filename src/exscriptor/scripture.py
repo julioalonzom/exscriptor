@@ -106,18 +106,18 @@ BOOKS: tuple[Book, ...] = (
     Book("iudith", 0, ("jdt", "iudith", "judith")),
     Book("esther", 0, ("est", "esther"), needs_verse=True),
     Book("iob", 0, ("job", "iob")),
-    Book("psalmi", 0, ("ps", "psalm", "psal", "psalmi", "psalmus", "psalms", "psalmorum")),
+    Book("psalmi", 0, ("ps", "psalm", "psal", "psalmi", "psalmus", "psalmum", "psalmo", "psalms", "psalmorum")),
     Book("proverbia", 0, ("prov", "proverb", "proverbia", "proverbiorum", "proverbs", "pr")),
     Book("ecclesiastes", 0, ("eccl", "eccle", "eccles", "ecclesiastes", "ecclesiastae", "qohelet")),
     Book("canticum-canticorum", 0, ("cant", "cantic", "canticum", "canticles", "canticorum", "song")),
     Book("sapientia", 0, ("sap", "sapient", "sapientia", "sapientiae", "wisdom")),
     Book("ecclesiasticus", 0, ("eccli", "ecclus", "ecclesiasticus", "sirach", "sir",
                               "eccl", "eccle", "eccles")),
-    Book("isaias", 0, ("is", "isa", "isai", "isaias", "isaiah", "esaias", "esa")),
-    Book("ieremias", 0, ("jer", "ier", "jerem", "ierem", "jeremias", "ieremias", "jeremiah")),
+    Book("isaias", 0, ("is", "isa", "isai", "isaias", "isaiae", "isaiah", "esaias", "esa")),
+    Book("ieremias", 0, ("jer", "ier", "jerem", "ierem", "jeremias", "ieremias", "ieremiae", "jeremiah")),
     Book("lamentationes", 0, ("lam", "lament", "lamentationes", "lamentations")),
     Book("baruch", 0, ("bar", "baruch"), needs_verse=True),
-    Book("ezechiel", 0, ("ez", "ezech", "ezechiel", "ezekiel")),
+    Book("ezechiel", 0, ("ez", "ezech", "ezechiel", "ezechielis", "ezekiel")),
     Book("daniel", 0, ("dan", "daniel", "danielis")),
     Book("osee", 0, ("os", "osee", "hosea"), needs_verse=True),
     Book("ioel", 0, ("joel", "ioel")),
@@ -191,8 +191,8 @@ _ORDINAL_WORDS = {"prima": 1, "secunda": 2, "tertia": 3, "quarta": 4}
 
 BOOK_RE = re.compile(
     r"(?<![\w])"
-    # The numeral of a numbered book: "I Cor.", "1. Cor.", "Prima ad Cor."
-    r"(?:(?P<ord>[1-4]|[IVX]{1,3}|Prima|Secunda|Tertia|Quarta)(?:\.\s*|\s+))?"  # « 1.Io. » too: set tight
+    # The numeral of a numbered book: "I Cor.", "1. Cor.", "1a. Cor.", "1ae Ioannis", "Prima ad Cor."
+    r"(?:(?P<ord>[1-4](?:ae|[aª])?|[IVX]{1,3}|Prima|Secunda|Tertia|Quarta)(?:\.\s*|\s+))?"  # « 1.Io. » too: set tight
     r"(?:(?P<prep>[Aa]d|[Ii]n|[Ee]x)\s+)?"  # "ad Rom." / "in Ps." / "ex Ps."
     # The book's own token, then a separator: a dot ("Rom. 5", "Rom.5") or
     # whitespace ("Rom 5"). Without one there is no citation — "Isai." is not
@@ -278,7 +278,7 @@ def _ordinal_value(text: str | None) -> int:
     lowered = text.lower()
     if lowered in _ORDINAL_WORDS:
         return _ORDINAL_WORDS[lowered]
-    value = to_number(text)
+    value = to_number(re.sub(r"(?<=\d)(?:ae|[aª])$", "", text))
     return value if value in (1, 2, 3, 4) else 0
 
 
