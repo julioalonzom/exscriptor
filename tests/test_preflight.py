@@ -144,7 +144,6 @@ def test_edit_batch_is_not_blocked_by_work_wide_long_s_debt(tmp_path):
     mp.write_text(json.dumps(edit_manifest))
     rep = pf.run(mp, work_dir=wd)
     assert rep["gates"]["long-s"]["passed"]
-    assert rep["gates"]["long-s-witness"]["passed"]
     assert rep["gates"]["long-s-swap"]["passed"]
     assert rep["gates"]["omission"]["passed"]
     assert rep["passed"]
@@ -1046,17 +1045,16 @@ def test_structure_refuses_a_table_of_contents_section():
     assert any('navigation' in x.lower() for x in pf.gate_structure({'works': [{'sections': [sec]}]}))
 
 
-def test_old_print_witness_flags_unrecognized_f_long_s_disagreement(tmp_path):
+def test_old_print_flags_an_f_that_is_a_long_s(tmp_path):
     from collections import Counter
     (tmp_path / 'diplomatic').mkdir()
     (tmp_path / 'diplomatic/pg-009.md').write_text('non violentius ac periculofius\n')
-    (tmp_path / 'witness.json').write_text(json.dumps({'pg-009.jpg': 'non violentius ac periculoſius'}))
     (tmp_path / 'work.json').write_text(json.dumps({'pages': {'first': 9, 'last': 9},
-        'page_files': {'print': 'old', 'dir': 'diplomatic'}, 'witness': {'path': 'witness.json'}}))
-    findings = pf.gate_long_s_witness(tmp_path, Counter({'periculosius': 10}))
+        'page_files': {'print': 'old', 'dir': 'diplomatic'}}))
+    findings = pf.gate_long_s_swap(tmp_path, Counter({'periculosius': 10}))
     assert len(findings) == 1 and 'pg-009' in findings[0] and 'periculofius' in findings[0]
     (tmp_path / 'diplomatic/pg-009.md').write_text('non violentius ac periculoſius\n')
-    assert pf.gate_long_s_witness(tmp_path, Counter({'periculosius': 10})) == []
+    assert pf.gate_long_s_swap(tmp_path, Counter({'periculosius': 10})) == []
 
 
 def test_long_s_context_decisions_cannot_use_global_wildcards(tmp_path):

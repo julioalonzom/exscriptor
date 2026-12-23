@@ -34,6 +34,12 @@ def test_a_refactor_must_leave_tests_alone():
         "refactor-touches-tests", ["tests/test_a.py"])
 
 
+def test_a_removal_adds_nothing_to_src():
+    changed = ["src/exscriptor/gate.py", "tests/test_gate.py"]
+    assert prove.decide(changed, "remove: the gate", frozenset(changed)) == ("remove", [])
+    assert prove.decide(changed, "remove: the gate", frozenset(), added=1) == ("remove-adds", [])
+
+
 def test_only_a_failing_or_uncollectable_test_proves():
     assert prove.verdict(1) and prove.verdict(2)
     assert not any(prove.verdict(code) for code in (0, 3, 4, 5))

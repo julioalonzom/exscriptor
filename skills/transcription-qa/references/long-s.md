@@ -36,10 +36,7 @@ python3 -m exscriptor.ledger add <work>/ledger.jsonl --unit pg-123 --quoted diſ
 ```
 
 A contextual f/ſ question is decided per page and occurrence: a decision for
-one word establishes no other occurrence. Where a usable OCR witness is declared,
-`long-s-witness` flags further rare disagreements; settle them on the scan.
-With no OCR, or one that merges f and ſ, this screen is incomplete: review
-the scans independently and record that limitation.
+one word establishes no other occurrence.
 
 **A reader that writes long s as s** (some fine-tuned page readers) hands
 the corrector one image decision per s, about 200 a page. The corrector's
