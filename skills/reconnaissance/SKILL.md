@@ -89,6 +89,16 @@ end), is research material, not body text, and is never dispatched to the
 reader. Distinguish a genuine text merely titled "index" from a list of
 locators by inspecting its entries and their page references.
 
+**Look for the edition's own list of corrections** (errata, corrigenda,
+addenda), at both ends of the volume, and in a later volume of the same
+edition. Read it on the page image. What the editor corrects outright goes
+into the text, one row each in `<work>/corrigenda.tsv` (`place`, `text`,
+`the page has`, `authority`); what the editor only suggests or conjectures is
+left out. Four commentaries went live before anyone looked: in one, the
+questioner and the answerer stood exchanged for a page and a half. An
+index of the passages the author quotes is read here too: it settles most of
+the links.
+
 Record every excluded zone and the reason. Where a leaf mixes excluded and
 included material (a page that ends one work and begins another), document
 the exact treatment that keeps all the included words, rather than dropping
