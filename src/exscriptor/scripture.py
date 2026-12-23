@@ -203,7 +203,8 @@ BOOK_RE = re.compile(
     # "cap."/"caput" may drop the dot; a bare "c" is only "caput" with one,
     # or "Ps. cxv" would read as "Ps. c. xv" (and Psalm 118 as Psalm 18).
     r"(?:(?:c\.\s*|(?:cap|caput|capitulum)\.?\s*))?"
-    r"(?P<chap>" + _NUM + r")(?![\w])"
+    r"(?P<chap>" + _NUM + r")(?![\w°])"
+    # « Isa. 7. 3° His coming »: a number with its ° (or º, a letter) counts the list, it is no verse.
     # A verse: after ",", ":" or "."; the print usually labels it "v.",
     # "vers." or "nu." ("Act. II. v. 24" is verse 24, never verse 5).
     r"(?:"
@@ -213,8 +214,8 @@ BOOK_RE = re.compile(
     # between them: « Deut. XXXII 40 », « I Cor. II 10 ». Only a number that
     # the Vulgate has as a verse in that chapter is read as one.
     r"|\s+)"
-    r"(?P<verse>" + _NUM + r")(?![\w])"
-    r"(?:\s*[-–]\s*(?P<verse2>" + _NUM + r")(?![\w]))?"
+    r"(?P<verse>" + _NUM + r")(?![\w°])"
+    r"(?:\s*[-–]\s*(?P<verse2>" + _NUM + r")(?![\w°]))?"
     r")?"
 )
 
