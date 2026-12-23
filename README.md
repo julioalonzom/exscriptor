@@ -272,6 +272,9 @@ Open Greek editions, as `python3 -m exscriptor.<module>`:
 cag            extract | cut — a First1KGreek TEI of the Commentaria in Aristotelem
                Graeca -> an editable text; its lemmata with their Bekker span
 greek_screen   a breathing past a word's opening vowels
+greek_pages.*  the open text corrected against the page images: OCR witness, a reader
+               measured by planted errors, whole-text screens (the package docstring has
+               the order)
 ```
 
 Staging, as `python3 -m exscriptor.<module>` (each has `--help`):
