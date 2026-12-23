@@ -3062,7 +3062,7 @@ RATCHET = ("residue", "orthography", "breathing", "spelling", "quotes", "seams",
 
 def live_before(manifest: dict, api: str | None = None) -> dict[tuple[int, str], str]:
     """{(section_id, language): content} of each live text a put_text replaces or a delete_section
-    removes, while it is still current."""
+    removes, while it is still current, with its reference milestones."""
     import urllib.parse
     from exscriptor import snapshot
     api = api or snapshot.credential("SCHOLA_API_URL", required=False) or snapshot.API
@@ -3078,11 +3078,11 @@ def live_before(manifest: dict, api: str | None = None) -> dict[tuple[int, str],
         for o in ops:
             t = (current.get(o["section_id"]) or {}).get(o["language"]) or {}
             if t.get("id") == o["expected_text_id"]:
-                out[(o["section_id"], o["language"])] = alignment.MILESTONE.sub("", t["content"])
+                out[(o["section_id"], o["language"])] = t["content"]
         for o in gone:
             for lang, t in (current.get(o["section_id"]) or {}).items():
                 if t.get("id") in (o.get("expected_text_ids") or []):
-                    out[(o["section_id"], lang)] = alignment.MILESTONE.sub("", t["content"])
+                    out[(o["section_id"], lang)] = t["content"]
     return out
 
 
@@ -3361,7 +3361,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         "quotes": gate_quotes(manifest, store=store),
         "seams": gate_seams(manifest, src_docs, store=store),
         "parity": gate_parity(manifest, src_docs, store=store),
-        "continuity": gate_continuity(manifest),
+        "continuity": gate_continuity(sent),  # the milestones are what it reads
         "scripture": (links := gate_links(manifest, src_docs, store=store))[0],
         "library": links[1],
         "link-targets": gate_link_targets(manifest, store=store),
@@ -3416,7 +3416,8 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
     if not offline and any(o.get("op") in ("put_text", "delete_section")
                            for w in works_list or [] for o in w.get("operations") or []):
         try:
-            before = live_before(manifest)
+            standing = live_before(manifest)
+            before = {k: alignment.MILESTONE.sub("", t) for k, t in standing.items()}
         except SystemExit as e:  # the platform unreadable: the whole section answers
             ratchet_info = {"skipped": str(e)}
     findings["witness"] = second_witness.check(
@@ -3424,7 +3425,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         {f"{section}:{lang}": content for (section, lang), content in before.items()})
     if before:
         bm = before_manifest(manifest, before)
-        prior = {"residue": gate_residue(bm), "text-screen": gate_text_screen(bm),
+        prior = {"continuity": gate_continuity(before_manifest(sent, standing)), "residue": gate_residue(bm), "text-screen": gate_text_screen(bm),
                  "orthography": gate_orthography(bm, allow),
                  "breathing": gate_breathing(bm),
                  "spelling": gate_spelling(bm, spelling, allow), "quotes": gate_quotes(bm),
