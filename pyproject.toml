@@ -22,7 +22,6 @@ classifiers = [
 
 [project.optional-dependencies]
 vision = ["pyobjc-framework-Vision", "pyobjc-framework-Quartz", "pillow"]
-greek = ["pillow", "numpy"]
 test = ["pytest>=8,<10", "pillow"]
 
 [project.scripts]

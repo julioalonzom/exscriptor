@@ -13,7 +13,7 @@ images `pages/pg-NNN.jpg`, in this order, each as `python3 -m exscriptor.greek_p
     witness PAGE ... the text against Tesseract's, word by word
     screens          the whole text: brackets, stars, accents, breathings, unknown words
 
-merge and spaced mark refuse to run once the reading has begun: they would undo it. Needs `pip install 'exscriptor[greek]'`.
+merge and spaced mark refuse to run once the reading has begun: they would undo it. Needs pillow and numpy.
 """
 import os
 
