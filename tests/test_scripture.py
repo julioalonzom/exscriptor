@@ -652,3 +652,11 @@ def test_an_old_prints_math_and_timoth():
     """« Math. 25. Discedite a me » (Billuart, Liège 1754): Matthew with one t, Timothy cut after his h."""
     assert [c.target for c in C.find("Math. 25. *Discedite*; 2. Timoth. 4. *Cursum*; cf. Math. Ann. 12", C.index())] == [
         "matthaeus:caput.25", "epistula-ii-ad-timotheum:caput.4"]
+
+
+def test_the_number_of_a_list_is_not_the_verse_of_the_citation_before_it():
+    """Billuart III, 1754: « Ex Virgine, Isa. 7. 3º. Adventum », whose English set « Isa. 7. 3° His coming » and was
+    linked to verse 3, with the ° left outside. The Latin sign is a letter to the regex; the English one is not."""
+    for text in ("Ex Virgine, Isa. 7. 3º. Adventum", "of a virgin, Isa. 7. 3° His coming", "of a virgin, Isa. 7. 13° His coming"):
+        assert [c.target.count(":caput.") for c in C.find(text, index())] == [1], text
+    assert C.find("Isa. 7. 3 His coming", index())[0].target == "isaias:7:3"
