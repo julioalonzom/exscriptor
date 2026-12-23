@@ -585,6 +585,23 @@ class Contradicted(unittest.TestCase):
         found = C.contradicted(text, index())
         self.assertEqual([(d, t) for d, t, _ in found], [("John VI", "ioannes:caput.6")])
 
+    def test_a_footnotes_verse_stands_when_the_text_above_its_anchor_names_book_and_chapter(self):
+        """Ferrariensis, De convenientia (Sestili 1901): the notes print the verse alone."""
+        text = "Dominus, Matth. autem cap. XI[^9] ait.\n\n[^9]:\t[[v. 27|matthaeus:11:27]]."
+        self.assertEqual(C.contradicted(text, index()), [])
+        for wrong in ("matthaeus:12:27", "psalmi:11:27", "matthaeus:11:28"):
+            found = C.contradicted(text.replace("matthaeus:11:27", wrong), index())
+            self.assertEqual([t for _, t, _ in found], [wrong])
+        elsewhere = "Matth. cap. XI dicit.\n\nAliud.[^9]\n\n[^9]:\t[[v. 27|matthaeus:11:27]]."  # another paragraph's chapter
+        self.assertEqual(len(C.contradicted(elsewhere, index())), 1)
+        label = "Matth. cap. XI[^9] ait.\n\n[^9]:\t[[v. 27|matthaeus:5:27]]."  # « v. » is a label, not chapter 5
+        self.assertEqual(len(C.contradicted(label, index())), 1)
+
+    def test_a_form_the_finder_has_no_pattern_for_stands_when_it_names_its_place(self):
+        for text in ("in [[*Galatians* 5.22|epistula-ad-galatas:5:22]].1", "[[Ioann., XXI, 25|ioannes:21:25]]"):
+            self.assertEqual(C.contradicted(text, index()), [])
+            self.assertEqual(len(C.contradicted(text.replace(":2", ":1"), index())), 1)
+
     def test_a_library_link_is_not_read(self):
         self.assertEqual(C.contradicted("ut [[Infra, art. 4|summa-theologiae:pars.III/quaestio.25/articulus.4]]", index()), [])
 

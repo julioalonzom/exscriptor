@@ -730,9 +730,40 @@ def contradicted(text: str, chapter_verses: dict[str, dict[int, int]]) -> list[t
         if target.split(":")[0] not in chapter_verses:
             continue
         here = [c for c in found if c.start < to and c.end > at]
-        if target not in [c.target for c in here]:
+        if target not in [c.target for c in here] and (here or not _stands(display, target, _above_note(shown, at))):
             out.append((display, target, here[0].target if here else ""))
     return out
+
+
+def _above_note(text: str, at: int) -> str:
+    """The body's last words before the anchor of the footnote whose definition ``at`` stands in, in its paragraph:
+    « Matth. autem cap. XI[^9] », the note being « [^9]: v. 27. » Empty outside a definition."""
+    note = re.match(r"\[\^([^\]]+)\]:", text[text.rfind("\n", 0, at) + 1:])
+    anchor = re.search(re.escape(f"[^{note[1]}]") + "(?!:)", text) if note else None
+    return text[max(0, anchor.start() - 300):anchor.start()].split("\n\n")[-1] if anchor else ""
+
+
+def _stands(display: str, target: str, above: str) -> bool:
+    """Whether a form the finder has no pattern for names its target all the same: the verse stands in the link's own
+    words, the chapter and the book there or above the note (« v. 27 » under « Matth. cap. XI », « *Galatians* 5.22 »,
+    « Ioann., XXI, 25 »). A form the finder reads and refuses is refused here too. Which letter of a numbered book is
+    meant (« ad Corinthios ») is not checked."""
+    key, _, place = target.partition(":")
+    numbers = re.fullmatch(r"(\d+):(\d+)(?:-\d+:(\d+))?", place)
+    read = [m for m in BOOK_RE.finditer(display) if m["book"].lower() in _TOKENS]
+    if not numbers or read:
+        return False
+
+    def numerals(words: str) -> set[int | None]:
+        words = re.sub(r"\b(?:vv?|cc?|ll?|n)\.", " ", words)  # « v. », « c. », « l. » are labels here
+        return {to_number(n) for n in re.findall(rf"(?<!\w){_NUM}(?!\w)", words)}
+
+    names = {token.replace("j", "i") for book in BOOKS if book.key == key for token in book.tokens + book.extra}
+    stems = tuple(name[:4] for name in names if len(name) > 3)
+    chapter, *verses = (int(n) for n in numbers.groups() if n)
+    return (set(verses) <= numerals(display) and chapter in numerals(display) | numerals(above)
+            and any(word in names or word.startswith(stems)
+                    for word in re.findall(r"[^\W\d_]+", f"{above} {display}".lower().replace("j", "i"))))
 
 
 def breaks_emphasis(text: str, candidate: Candidate) -> bool:
