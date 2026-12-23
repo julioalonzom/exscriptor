@@ -330,3 +330,13 @@ def test_the_aristotle_books_the_prints_cite_by_book_link_to_the_book():
     assert found("the Philosopher says (Polit. vii, 5)^[Leonine edition: Cf. lib. V, cap. II") == []
     assert found("Hooker on the *Communicatio idiomatum*, Ecc. Pol., Bk v. liii. 3") == []
     assert found("Vide Politic., cap. XXVI") == []  # Plato's
+
+
+def test_the_index_reads_each_work_once_and_never_whole(monkeypatch):
+    from exscriptor import snapshot
+    asked = []
+    outline = {"canonical_key": "summa", "sections": [{"id": 1, "canonical_locus": "pars.I", "children": []}]}
+    monkeypatch.setattr(C, "slugs", lambda: ["w"])
+    monkeypatch.setattr(snapshot, "get", lambda api, path: asked.append(path) or outline)
+    assert C.build("https://x") == {"w": {"key": "summa", "loci": ["pars.I"]}}
+    assert asked == ["/api/works/w/outline"]
