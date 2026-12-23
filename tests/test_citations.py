@@ -299,6 +299,10 @@ def test_the_aristotle_books_the_prints_cite_by_book_link_to_the_book():
                          ("Augustine says (De Trin. x, 12)", "de-trinitate:liber.10"),
                          ("Dionysius says (Div. Nom. iv)", "divine-names:caput.4"),
                          ("Philosophus, duodecimo Metaphysicae", "aristotelis-metaphysica:liber.12"),
+                         ("ut Philosophus dicit, in III *Polit.*^[Cap. 1, n. 9.", "aristotelis-politica:liber.3"),
+                         ("Aristoteles lib. III polit. c. 5", "aristotelis-politica:liber.3"),
+                         ("the Philosopher says (Polit. i, 3)", "aristotelis-politica:liber.1"),
+                         ("Aristotle, *Politics* III, 9, 1280b40", "aristotelis-politica:liber.3"),
                          ("lib. 2. de partibus animalium", "aristotelis-de-partibus-animalium:liber.2"),
                          ("1. de Generat. animal.", "aristotelis-de-generatione-animalium:liber.1")):
         assert [t for _, t in found(text)] == [target], text
@@ -322,3 +326,7 @@ def test_the_aristotle_books_the_prints_cite_by_book_link_to_the_book():
     assert found("Avicenna, 6 Metaph., c. 2") == []
     assert found("Cicero, lib. 2. Rhetoric., cap. 53") == []
     assert found("Caiet. 1. Meteor.") == []
+    assert found("Et Philosophus dicit, in VII *Polit.*^[Cf. lib. V, cap. II, n. 12.") == []  # the editor corrects the number
+    assert found("the Philosopher says (Polit. vii, 5)^[Leonine edition: Cf. lib. V, cap. II") == []
+    assert found("Hooker on the *Communicatio idiomatum*, Ecc. Pol., Bk v. liii. 3") == []
+    assert found("Vide Politic., cap. XXVI") == []  # Plato's
