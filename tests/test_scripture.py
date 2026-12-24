@@ -677,3 +677,20 @@ def test_a_numeral_printed_as_an_ordinal_and_a_book_in_the_genitive():
     ):
         assert [c.target for c in C.find(text, C.load())] == [target], text
     assert not C.find("s. Thomas 1a 2ae q. CXI. a. 2", C.load())
+
+
+def test_the_usual_english_abbreviations_of_the_books():
+    """« according to that of Ezek. 2 » (Torquemada's English) was no citation, so it stayed plain and its link was refused."""
+    for text, target in (
+        ("according to that of Ezek. 2: Son of man", "ezechiel:caput.2"),
+        ("as in Wisd. 8: she reacheth", "sapientia:caput.8"),
+        ("we read in Judg. 6. that", "iudices:caput.6"),
+        ("Zeph. 1:14 near", "sophonias:1:14"),
+        ("Zech. 9:9 rejoice", "zacharias:9:9"),
+        ("Hag. 2 the desired", "aggaeus:caput.2"),
+        ("as Mk. 10 says", "marcus:caput.10"),
+        ("as Lk. 22 says", "lucas:caput.22"),
+        ("1 Sam. 2:6 the Lord", "regum-i:2:6"),
+        ("2 Chr. 19 he said", "paralipomenon-ii:caput.19"),
+    ):
+        assert [c.target for c in C.find(text, C.load())] == [target], text
