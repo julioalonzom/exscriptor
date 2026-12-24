@@ -856,7 +856,7 @@ def _translation_pairs(
         if len(sb) != len(tb):
             continue
         for idx, (s_blk, t_blk) in enumerate(zip(sb, tb), 1):
-            p_sha = sha256_bytes(f"{sec_key}\0{idx}\0{s_blk}\0{t_blk}".encode("utf-8"))
+            p_sha = sha256_bytes(alignment.unnumbered(f"{sec_key}\0{idx}\0{s_blk}\0{t_blk}").encode("utf-8"))
             hash_map[f"{sec_key}#{idx}"] = p_sha
             s_toks = fold_tokens(s_blk)
             s_words = word_count(s_blk)
@@ -891,7 +891,9 @@ def _same_pair(task: dict, eligible: list[dict]) -> dict | None:
         if p["section_key"] != task["section_key"]:
             continue
         key = f"{task['section_key']}\0{task['block_index']}\0{p['source']}\0{p['target']}"
-        if sha256_bytes(key.encode("utf-8")) == task["pair_sha256"]:
+        # the second form is a hash taken while footnote numbers were part of it
+        if task["pair_sha256"] in (sha256_bytes(alignment.unnumbered(key).encode("utf-8")),
+                                   sha256_bytes(key.encode("utf-8"))):
             return p
     return None
 
