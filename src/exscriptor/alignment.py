@@ -246,10 +246,23 @@ def link_display(text: str) -> str:
     return "".join(out) + text[cursor:]
 
 
-def sha(text: str) -> str:
-    return hashlib.sha256(
-        "\n\n".join(link_display(block) for block in blocks(text)).encode("utf-8")
-    ).hexdigest()
+NOTE_NUMBER = re.compile(r"\^\[\d+\.\s")
+
+
+def unnumbered(text: str) -> str:
+    """The text without its footnote numbers. They are positional across a whole work, so one note
+    added renumbers every later one, and parity has its own gate: no reading is bound to them."""
+    return NOTE_NUMBER.sub("^[", text)
+
+
+def sha(text: str, *, numbered: bool = False) -> str:
+    """``numbered``: as recorded before footnote numbers were left out."""
+    joined = "\n\n".join(link_display(block) for block in blocks(text))
+    return hashlib.sha256((joined if numbered else unnumbered(joined)).encode("utf-8")).hexdigest()
+
+
+def _reads(recorded: str, text: str) -> bool:
+    return recorded in (sha(text), sha(text, numbered=True))
 
 
 def pairs_by_section(manifest: dict, source: str, target: str,
@@ -400,7 +413,7 @@ def screen(pairs: dict[str, tuple[str | None, str]], *, seed: int = 0, rate: flo
             for i in rng.sample(internal, min(len(internal), max(1, round(rate * len(sb))))):
                 kinds.setdefault(i, set()).add("sample")
         prev = previous.get(key, {})
-        same = prev.get("source_sha") == entry["source_sha"] and prev.get("target_sha") == entry["target_sha"]
+        same = _reads(prev.get("source_sha"), s) and _reads(prev.get("target_sha"), t)
         same_counts = prev.get("counts") == entry["counts"]
         old_by_idx = {f["index"]: f.get("disposition") for f in prev.get("flags", [])} if same else {}
         # Pair-hash carry-over: editing one block in a section keeps verified dispositions
@@ -419,11 +432,14 @@ def screen(pairs: dict[str, tuple[str | None, str]], *, seed: int = 0, rate: flo
         for i in sorted(kinds):
             a, b = sb[i - 1], tb[i - 1]
             ph = pair_hash(a, b)
-            disp = old_by_idx.get(i) if same else old_by_pair.get((i, ph))
+            disp = old_by_idx.get(i) if same else (
+                old_by_pair.get((i, ph)) or old_by_pair.get((i, pair_hash(a, b, numbered=True))))
             # the source's words are kept (packed): a spelling row added later must still apply to them
-            w = {"source": base64.b85encode(zlib.compress(" ".join(words(a)).encode("utf-8"), 9)).decode("ascii"),
-                 "target": hashlib.sha256(" ".join(words(b)).encode("utf-8")).hexdigest()[:10]}
-            found = old_by_words.get(reading_key(w))
+            w, w_numbered = ({
+                "source": base64.b85encode(zlib.compress(" ".join(words(x)).encode("utf-8"), 9)).decode("ascii"),
+                "target": hashlib.sha256(" ".join(words(y)).encode("utf-8")).hexdigest()[:10],
+            } for x, y in ((unnumbered(a), unnumbered(b)), (a, b)))
+            found = old_by_words.get(reading_key(w)) or old_by_words.get(reading_key(w_numbered))
             if found:  # one reading serves one pair: a repeated pair needs its own note
                 hit = found.pop(next((n for n, f in enumerate(found) if f["index"] == i), 0))
                 disp = disp or hit["disposition"]
@@ -448,7 +464,7 @@ def check(pairs: dict[str, tuple[str | None, str]], report: dict) -> list[str]:
         if s is None:
             problems.append(f"{key}: no source text to check against; pass the live snapshot with --source")
             continue
-        if entry["source_sha"] != sha(s) or entry["target_sha"] != sha(t):
+        if not (_reads(entry["source_sha"], s) and _reads(entry["target_sha"], t)):
             problems.append(f"{key}: text changed since the screen (re-run screen and re-read)")
             continue
         for f in entry["flags"]:
@@ -464,10 +480,9 @@ def check(pairs: dict[str, tuple[str | None, str]], report: dict) -> list[str]:
     return problems
 
 
-def pair_hash(source_block: str, target_block: str) -> str:
-    return hashlib.sha256(
-        f"{link_display(source_block)}\n\x00\n{link_display(target_block)}".encode("utf-8")
-    ).hexdigest()[:10]
+def pair_hash(source_block: str, target_block: str, *, numbered: bool = False) -> str:
+    pair = f"{link_display(source_block)}\n\x00\n{link_display(target_block)}"
+    return hashlib.sha256((pair if numbered else unnumbered(pair)).encode("utf-8")).hexdigest()[:10]
 
 
 def pair_key(section: str, index: int, source_block: str, target_block: str) -> str:
@@ -648,7 +663,7 @@ def dispose_cmd(
         print("\n".join("  " + line for line in unsourced))
         raise typer.Exit(1)
     given = json.loads(dispositions.read_text(encoding="utf-8"))
-    flags = {}
+    flags, former = {}, {}  # former: a key taken while footnote numbers were hashed
     for k, e in rep["sections"].items():
         if k not in pairs or pairs[k][0] is None:
             continue
@@ -656,7 +671,10 @@ def dispose_cmd(
         for f in e.get("flags", []):
             i = f["index"]
             if i <= len(sb) and i <= len(tb):
-                flags[pair_key(k, i, sb[i - 1], tb[i - 1])] = f
+                key = pair_key(k, i, sb[i - 1], tb[i - 1])
+                flags[key] = f
+                former[f"{k}#{i}@{pair_hash(sb[i - 1], tb[i - 1], numbered=True)}"] = key
+    given = {former.get(k, k): d for k, d in given.items()}
     stale = [k for k in given if k not in flags]
     if drop_stale:
         given = {k: v for k, v in given.items() if k in flags}

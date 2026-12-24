@@ -550,3 +550,30 @@ def test_a_numeral_exchanged_for_another_is_a_gap_wherever_it_stands():
 def test_caput_and_liber_are_not_numerals():
     # « c. » and « l. » after a period had read as 100 and 50, and a heading's CIVILI as a number.
     assert al.standing("Aug. c. 3. et l. 2. DE IURE CIVILI, CIVIL. MDCCCCII. 33. n. xxiv.") == {1902, 33, 24}
+
+
+def _noted(n: int, word: str = "seven"):
+    """Block 7 and the last block carry a footnote numbered ``n`` and ``n + 1``."""
+    la = LA.replace("numero 7 ", "numero 7^[%d. Nota.] " % n).replace("numero 40 ", "numero 40^[%d. Nota.] " % (n + 1))
+    en = EN.replace("number 7,", "number %s^[%d. Note.]," % (word, n)).replace("number 40,", "number 40^[%d. Note.]," % (n + 1))
+    return al.pairs_by_section(manifest(la=la, en=en), "la", "en")
+
+
+def test_renumbered_footnotes_keep_the_reading_and_a_changed_word_does_not():
+    rep = {"sections": al.screen(_noted(1), seed=3)}
+    for f in rep["sections"]["q1"]["flags"]:
+        f["disposition"] = {"verdict": "aligned", "note": f"block {f['index']}: same argument and the same closing boundary"}
+    assert al.check(_noted(5), rep) == []
+    assert al.pair_key("q1", 7, "a^[1. n.]", "b^[1. n.]") == al.pair_key("q1", 7, "a^[9. n.]", "b^[9. n.]")
+    assert all(f["disposition"] for f in al.screen(_noted(5), seed=3, previous=rep["sections"])["q1"]["flags"])
+    assert "changed" in al.check(_noted(5, "VII"), rep)[0]
+
+
+def test_a_report_read_under_the_numbered_hashes_still_holds():
+    pairs = _noted(1)
+    rep = {"sections": al.screen(pairs, seed=3)}
+    s, t = pairs["q1"]
+    rep["sections"]["q1"].update(source_sha=al.sha(s, numbered=True), target_sha=al.sha(t, numbered=True))
+    for f in rep["sections"]["q1"]["flags"]:
+        f["disposition"] = {"verdict": "aligned", "note": f"block {f['index']}: same argument and the same closing boundary"}
+    assert al.check(pairs, rep) == []

@@ -101,8 +101,8 @@ The page file preserves its printed origin and wording. At the first governing c
   A footnote cut at the page foot takes the note at the end of its `⟦CONTINUED-NOTE⟧` block (the
   last piece, if it runs over several pages).
   Adding or deleting any note renumbers every later note of the whole assembly (numbers are
-  positional, per section order): do it before translation alignment, never after — late notes
-  invalidate every downstream translation footnote number and every alignment disposition.
+  positional, per section order). A late note means renumbering the notes of the translation to
+  match; the alignment dispositions and translation reviews are not bound to the numbers and stay.
 - **An editor's note is the editor's own text, in its final form:** `expand` copies it verbatim.
   X is the print letter for letter; everything else (the explanation, a Latin quotation used as
   evidence) is written as it will be published.

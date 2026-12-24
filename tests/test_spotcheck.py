@@ -514,3 +514,23 @@ def test_a_translation_sample_holds_with_and_without_line_milestones(tmp_path):
     for seen in (m, sc.alignment.without_milestones(m)):
         errors = sc.verify_translation(wd, target="en", manifest=seen)["integrity_errors"]
         assert not any("stale" in e for e in errors), errors
+
+
+def test_renumbered_footnotes_keep_a_review_and_old_numbered_hashes_still_match(tmp_path):
+    wd, mp, m = _make_translated_manifest(tmp_path)
+    texts = m["works"][0]["sections"][0]["texts"]
+    la, en = texts[0]["content"].split("\n\n")[0], texts[1]["content"].split("\n\n")[0]
+    texts[0]["content"], texts[1]["content"] = f"{la}^[1. Nota.]", f"{en}^[1. Note.]"
+    mp.write_text(json.dumps(m))
+    first = sc.sample_translation(mp, count=1)["tasks"]
+    texts[0]["content"], texts[1]["content"] = f"{la}^[2. Nota.]", f"{en}^[2. Note.]"
+    mp.write_text(json.dumps(m))
+    assert sc.sample_translation(mp, count=1)["tasks"] == first
+    assert not any("stale" in e for e in sc.verify_translation(wd, manifest=m)["integrity_errors"])
+    pair = sc._translation_pairs(m, target="en")[0][0]
+    numbered = sc.sha256_bytes(f"{pair['section_key']}\0{pair['block_index']}\0{pair['source']}\0{pair['target']}".encode())
+    old = {"section_key": pair["section_key"], "block_index": pair["block_index"], "pair_sha256": numbered}
+    assert sc._same_pair(old, [pair]) == pair
+    texts[1]["content"] = f"{en} Changed.^[2. Note.]"
+    mp.write_text(json.dumps(m))
+    assert any("stale" in e for e in sc.verify_translation(wd, manifest=m)["integrity_errors"])
