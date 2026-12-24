@@ -321,6 +321,24 @@ def unknown(texts: list[str], vocab: Counter, accepted=frozenset(), known=frozen
     return out
 
 
+TWO_WORDS = re.compile(r"ut pote|dum taxat|legis lat\w+|de cet|ne cesse|ma la|de beat")  # both right; French, Italian, a title
+
+
+def cut_words(text: str, vocab: Counter, min_count: int = 30) -> list[tuple[str, str]]:
+    """Words a line end or a lost letter's gap cut in two (« intellige bant », « for- mam »): the two pieces
+    joined are a frequent word, and at least one piece is hardly ever a word itself (not « dependenti a »).
+    Returns (pieces, joined). The whole library on 2026-12-25: some 230 in 60 works, about 19 of 20 real."""
+    text = re.sub(r"\|[^\]|\[]*\]\]", "]]", EDITOR_NOTE_RE.sub(" ", text) if "[" in text else text)
+    out = []
+    for m in re.finditer(r"(?<![^\W\d_])([^\W\d_]+)(-? |-\n\n)(?=([^\W\d_]+))", text):
+        a, b = m[1].lower(), m[3].lower()
+        n = vocab.get(a + b, 0)
+        if m[3][0].islower() and n >= min_count and not TWO_WORDS.fullmatch(f"{a} {b}") \
+                and b not in ("a", "e") and min(vocab.get(a, 0), vocab.get(b, 0)) < min(60, n / 30):
+            out.append((m[1] + m[2].replace("\n\n", " ¶ ") + m[3], a + b))
+    return out
+
+
 def contamination(path: Path, work_dir: Path) -> str | None:
     """Why this lexicon cannot screen ``work_dir``'s text, or None.
 

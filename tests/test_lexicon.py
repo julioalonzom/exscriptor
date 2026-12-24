@@ -116,3 +116,13 @@ def test_build_records_verdicts_and_a_known_list(tmp_path):
     assert lx.unknown(["Lindanus monstrat Agrotare aegrotare digit"], vocab, accepted, k) == \
         {"agrotare": 1, "digit": 1}
     assert lx.confusion("agrotare", vocab) == "aegrotare"
+
+
+def test_cut_words():
+    lex = Counter({"intelligebant": 90, "formam": 5000, "for": 3, "mam": 2, "utpote": 900, "pote": 5, "ut": 90000,
+                   "legislatore": 200, "legis": 9000, "latore": 4, "dependentia": 400, "dependenti": 2, "a": 90000,
+                   "inter": 9000, "esse": 90000, "interesse": 300})
+    assert lx.cut_words("sic intellige bant, et for- mam", lex) == [("intellige bant", "intelligebant"), ("for- mam", "formam")]
+    assert lx.cut_words("tantam for-\n\nmam", lex) == [("for- ¶ mam", "formam")]
+    fine = "ut pote, a legis latore, dependenti a causa, inter esse et non esse, for^[Editor's note: for mam.]"
+    assert lx.cut_words(fine, lex) == []

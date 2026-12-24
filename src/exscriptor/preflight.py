@@ -23,6 +23,8 @@ Gates:
                URLs and descriptions keep within its lengths.
   orthography  the Latin texts and titles carry no print letterforms
                (``orthography_screen``; ``<work>/orthography-allow.txt``).
+  cut-words    no Latin word stands in two pieces (« intellige bant », « for- mam »): joined
+               they are a frequent word, and a piece is hardly one (``lexicon.cut_words``).
   breathing    no Greek word carries a breathing past its opening vowels: words run
                together (« ἔφη.ἀλλὰ ») or a displaced mark (« δοῦναἰ »); crasis and
                the medial rho breathing pass (``greek_screen``, after John H. Boyer). Nor the
@@ -2130,6 +2132,17 @@ def gate_unknown(manifest, vocab, judged: tuple, own: dict, *,
     return out
 
 
+def gate_cut_words(manifest, vocab) -> list[str]:
+    """No Latin word stands in two pieces, as a line end left it (« intellige bant », « for- mam »).
+
+    The unknown-word gate misses them: the pieces are short, or live already in the lexicon."""
+    if vocab is None:
+        return []
+    return [f"{label.removeprefix('text:')}: {pieces!r} is {joined!r} cut in two: join it on the page"
+            for label, t in manifest_units(manifest, "la") if label.startswith("text:")
+            for pieces, joined in lexicon.cut_words(t, vocab)]
+
+
 # an API host, or the import of a provider's SDK: a script that only names a provider in a comment is not a reader
 MODEL_API = re.compile(r"generativelanguage\.googleapis|api\.openai\.com|api\.anthropic\.com|openrouter\.ai|api\.deepinfra|api\.deepseek"
                        r"|^\s*(?:import|from)\s+(?:openai|anthropic|google\.genai|google\.generativeai|google\s+import\s+genai)", re.I | re.M)
@@ -3009,6 +3022,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         "omission": [] if edit_only else gate_omission(work_dir, lex),
         "unknown": gate_unknown(manifest, vocab, judged, own_verdicts, store=store, lex_sha=lex_sha, known_sha=known_sha,
                                 backed=backed) if judged else [],
+        "cut-words": gate_cut_words(manifest, vocab),
         "scripts": [] if edit_only else gate_scripts(work_dir),
         "voices": [] if edit_only else gate_voices(work_dir, dip_pages),
         "misreadings": misreadings + unreconciled_sites(
@@ -3053,6 +3067,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
                  "link-targets": gate_link_targets(bm),
                  "duplicates": gate_duplicates(bm), "gloss": gate_gloss(bm, source_language),
                  "translation": gate_translation(bm, source_language),
+                 "cut-words": gate_cut_words(bm, vocab),
                  **({"unknown": gate_unknown(bm, vocab, judged, own_verdicts, backed=backed)} if judged else {})}
         # a moved paragraph answers to the gates that read it alone; seams, parity and duplicates
         # depend on its neighbours, so a move earns nothing there
@@ -3062,7 +3077,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
                             ("orthography", gate_orthography(mm, allow)), ("breathing", gate_breathing(mm)),
                             ("spelling", gate_spelling(mm, spelling, allow)), ("quotes", gate_quotes(mm)),
                             ("scripture", links_moved[0]), ("library", links_moved[1]),
-                            ("link-targets", gate_link_targets(mm)),
+                            ("link-targets", gate_link_targets(mm)), ("cut-words", gate_cut_words(mm, vocab)),
                             *([("unknown", gate_unknown(mm, vocab, judged, own_verdicts, backed=backed))]
                               if judged else [])):
             prior[gate] = prior[gate] + found
