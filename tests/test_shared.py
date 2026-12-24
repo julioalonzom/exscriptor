@@ -210,6 +210,10 @@ def test_record_reads_writes_what_the_misreadings_gate_audits(tmp_path):
     assert len(rows) == 2 and rows[0]["crop"] == "tmp/crops/pg-012-m01.png"
     assert preflight.durable_blind_readings(w) == {"confessione": [("subagent-2", "confeſſione"),
                                                                    ("subagent-1", "confeſſione")]}
+    later = w / "tmp" / "later.jsonl"                           # a second batch reuses the id
+    later.write_text(sites.read_text().replace("confessione", "lectione"))
+    S.record_reads(w, sites_path=later, answers=answers, reader="subagent-1", prompt=prompt)
+    assert set(preflight.durable_blind_readings(w)) == {"confessione", "lectione"}
     answers.write_text("m01\t\nm99\tfoo\n")                     # an empty answer and an unknown site
     with pytest.raises(typer.Exit):
         S.record_reads(w, sites_path=sites, answers=answers, reader="subagent-3", prompt=prompt)

@@ -479,8 +479,9 @@ def sample(
                 f"of a one-column page, the {half} part of the {column} column of a two-column one; if "
                 f"it is not there, search the whole page). Transcribe the next {n} body words after it "
                 "verbatim from the scan, joining words broken at a line end and skipping footnotes, "
-                "marginalia and headings. Return JSON with keys: id, image_sha256, reading, reader, "
-                "confidence."
+                "marginalia and headings. A punctuation mark or dash standing alone is not a word; "
+                "words read past the count cost nothing, stopping short does. Return JSON with keys: "
+                "id, image_sha256, reading, reader, confidence."
             ),
         })
 
