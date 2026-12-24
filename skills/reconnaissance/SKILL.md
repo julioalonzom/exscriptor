@@ -303,7 +303,7 @@ Done when `SCOUT.md` states the u/v practice with its sample and the era.
   opener (as in Suárez's *Disputationes metaphysicae*); a `note` is a local
   label, citation or gloss, kept as a note at its anchor; a `numeral` becomes
   `**N.**`. No kind is ever omitted.
-- **`facsimile`**: `false` for a work that attaches no scan images (every page carries an apparatus or other text the project may not publish). Default true.
+- **`facsimile`**: `false` for a work that attaches no scan images (every page carries an apparatus or other text the project may not publish), with the reason in `facsimile_reason`: preflight refuses a new work without one. Default true.
 - **`reader`** is chosen on two or three sample pages, each read by the
   candidates and adjudicated by hand against the scan
   (`scan-transcription`, "The reader"); a paid route follows
