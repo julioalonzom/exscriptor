@@ -2426,3 +2426,13 @@ def test_a_live_works_page_list_is_one_request(monkeypatch):
         {"section_id": 1, "image_path": "w/pg-001.jpg"}, {"section_id": 2, "image_path": "w/pg-002.jpg"}])
     assert pf.live_leaves("w") == {"pg-001.jpg", "pg-002.jpg"}
     assert asked == ["/api/works/w/scans"]
+
+
+def test_a_new_work_without_scans_says_why(tmp_path):
+    from exscriptor.preflight import unexplained_no_facsimile
+    create, append = ({"works": [{"import_mode": m}]} for m in ("create", "append_texts"))
+    (tmp_path / "work.json").write_text(json.dumps({"facsimile": False}))
+    assert "facsimile_reason" in unexplained_no_facsimile(create, tmp_path)[0]
+    assert unexplained_no_facsimile(append, tmp_path) == []
+    (tmp_path / "work.json").write_text(json.dumps({"facsimile": False, "facsimile_reason": "apparatus in copyright"}))
+    assert unexplained_no_facsimile(create, tmp_path) == []

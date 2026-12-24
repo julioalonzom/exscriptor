@@ -2148,6 +2148,20 @@ def misplaced_work_fields(work_dir: Path) -> list[str]:
             for k in ("relations", "canonical_key", "commented_locus", "canonical_locus") if k in cfg]
 
 
+def unexplained_no_facsimile(manifest: dict, work_dir: Path) -> list[str]:
+    """``"facsimile": false`` on a new work says why. A flag set in scouting with no reason sent two
+    public-domain works up without their page scans, and each needed a second batch (2026-12-23)."""
+    try:
+        cfg = json.loads((work_dir / "work.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if (cfg.get("facsimile") is not False or str(cfg.get("facsimile_reason") or "").strip()
+            or not any(w.get("import_mode") == "create" for w in manifest.get("works") or [])):
+        return []
+    return ['work.json says "facsimile": false and gives no "facsimile_reason": a new work goes up with '
+            "its page scans (schola-facsimile-import); if it cannot, write why in facsimile_reason"]
+
+
 def gate_voices(work_dir: Path, pages: dict[str, str]) -> list[str]:
     """A work whose page files hold two voices and that drops one declares what tells them apart, and
     the page files keep to it (``layer_zones.voice_findings``). One dropped zone alone is matter kept
@@ -2958,7 +2972,8 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
     findings = {
         "residue": gate_residue(manifest, store=store),
         "text-screen": gate_text_screen(manifest, store=store),
-        "metadata": gate_metadata(manifest) + ([] if edit_only else misplaced_work_fields(work_dir)),
+        "metadata": gate_metadata(manifest) + ([] if edit_only else misplaced_work_fields(work_dir)
+                                               + unexplained_no_facsimile(manifest, work_dir)),
         "prose": gate_prose(manifest),
         "orthography": gate_orthography(manifest, allow, store=store),
         "breathing": gate_breathing(manifest, store=store),
