@@ -707,7 +707,8 @@ def record_reads(
     the durable form the misreadings gate audits: each read bound to its crop, page and
     prompt by hash. A reader that is not ``gemini_sites`` (a subagent, a person) writes its
     answers as a TSV; a site without a crop inside the work dir, or an empty answer, is
-    refused, never guessed. Rows already there for the same (site, reader) are replaced."""
+    refused, never guessed. Rows already there for the same (site, reader) are replaced; a site is
+    its id, page and words, so a later batch that reuses an id overwrites nothing."""
     from exscriptor import preflight as pf
     work = work.resolve()
     sites = {r["id"]: r for r in _load_jsonl(sites_path)}
@@ -730,7 +731,8 @@ def record_reads(
                     "crop_sha256": _sha(crop), "page_sha256": _sha(page), "prompt_sha256": _sha(prompt)})
     dest = work / "qa-reports" / "blind-readings.jsonl"
     keep = [r for r in (_load_jsonl(dest) if dest.exists() else [])
-            if (r.get("id"), r.get("reader")) not in {(n["id"], reader) for n in out}]
+            if (r.get("id"), r.get("reader"), r.get("unit"), r.get("edition"))
+            not in {(n["id"], reader, n["unit"], n["edition"]) for n in out}]
     _write_jsonl(dest, keep + out)
     typer.echo(f"recorded {len(out)} read(s) by {reader} -> {dest} ({len(keep) + len(out)} rows)")
     if refused:
