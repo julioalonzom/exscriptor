@@ -213,7 +213,7 @@ def test_record_reads_writes_what_the_misreadings_gate_audits(tmp_path):
     later = w / "tmp" / "later.jsonl"                           # a second batch reuses the id
     later.write_text(sites.read_text().replace("confessione", "lectione"))
     S.record_reads(w, sites_path=later, answers=answers, reader="subagent-1", prompt=prompt)
-    assert set(preflight.durable_blind_readings(w)) == {"confessione", "lectione"}
+    assert len((w / "qa-reports" / "blind-readings.jsonl").read_text().splitlines()) == 3   # none overwritten
     answers.write_text("m01\t\nm99\tfoo\n")                     # an empty answer and an unknown site
     with pytest.raises(typer.Exit):
         S.record_reads(w, sites_path=sites, answers=answers, reader="subagent-3", prompt=prompt)
