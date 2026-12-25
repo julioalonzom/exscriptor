@@ -134,6 +134,13 @@ Each of these was once a judgement call. Apply the rule; do not re-decide it.
    and the link goes where the corrected words say. Never link the print's
    numeral to another place: preflight's `link-targets` refuses a link whose
    words name another place or none.
+   **A plain typing slip in a Greek edition takes no note** (2026-12-25): a
+   wrong or missing accent or breathing, a letter dropped, doubled or
+   exchanged that leaves no Greek word (δεινύουσι for δεικνύουσι). Correct
+   it, list it in the work's `print-slips.tsv` (page and line, the word as
+   it now reads, what the print has), and give any ledger row the category
+   `normalization`, rung `scan`. A misprint that makes another real word,
+   changes the sense or alters a citation keeps the note above.
 5. **A missing full stop** at the end of a complete paragraph (typically a
    full, justified line at the foot of a column) is supplied, with a ledger
    row (`normalization`, rung `scan`), and no editor's note.

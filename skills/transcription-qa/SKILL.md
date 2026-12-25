@@ -261,6 +261,8 @@ for a mark.
 - *Suspected error*: keep the printed reading and add
   `^[Editor's note: so the print; probably …]`.
 - *A work with no footnotes*: the reasoning goes in the ledger only.
+- *A plain typing slip in a Greek edition* (an accent, a dropped letter):
+  corrected and listed, no note (house style, rule 4).
 
 **A note that stops short** (mid-word, `ap-]`, or mid-sentence at the foot
 of a page) was cut at the page foot; its rest is on a following page.
