@@ -15,6 +15,12 @@ UP = set(_C.get('up', []))                                   # pages where the r
 SCALE = _C.get('scale', .75)
 
 
+def head(band):
+    """The row where the running head begins, in the ink of a page's middle band. Above row 100 only what is as tall as a line of type counts, not a
+    speck or the scan's edge: Asclepius's head stands at row 60 to 90, and on 36 pages the first line of the text was cut off as the head."""
+    return next((y for y in range(40, 700) if band[y:y + 18].min() > 3 or y >= 100 and band[y:y + 6].min() > 3), 150)
+
+
 def body(p):
     import numpy as np
     im = Image.open(f'pages/pg-{p:03d}.jpg').convert('L'); a = np.asarray(im)[:, 60:-60]; H, W = a.shape
@@ -31,7 +37,7 @@ def body(p):
             i = int(runs.argmax()); x0, x1 = d[2 * i], d[2 * i + 1]
             if ink[y - 26:y - 10, x0:x1].sum() < 900 and ink[y + 12:y + 26, x0:x1].sum() < 900: cut = y - 10; break
     cut = CUT.get(p, cut)
-    y = next((y for y in range(100, 700) if band[y:y + 6].min() > 3), 150)               # the running head's line
+    y = head(band)
     while band[y:y + 14].max() > 3: y += 1
     if y > 300: y = 150
     if p in UP: y -= 55

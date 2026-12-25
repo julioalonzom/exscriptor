@@ -65,3 +65,15 @@ def test_boxes_read_on_a_smaller_copy_come_back_in_the_page_s_pixels():
     row = '5\t1\t1\t1\t1\t1\t75\t30\t150\t45\t96.1\tκαὶ'
     out = ocr.unscale(f'{head}\n{row}\n', .75)
     assert out == f'{head}\n' + row.replace('75\t30\t150\t45', '100\t40\t200\t60') + '\n'
+
+
+def test_running_head_near_the_top_edge():
+    import pytest
+    np = pytest.importorskip("numpy")
+    from exscriptor.greek_pages.ocr import head
+    band = np.zeros(900, int); band[195:225] = 40                      # the first line of the text
+    high = band.copy(); high[65:90] = 40                               # a head above row 100
+    speck = band.copy(); speck[50:58] = 40; speck[130:155] = 40        # a speck above the head
+    assert head(high) == 65
+    assert head(speck) == 130
+    assert head(np.zeros(900, int)) == 150
