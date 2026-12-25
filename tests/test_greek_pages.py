@@ -65,3 +65,14 @@ def test_boxes_read_on_a_smaller_copy_come_back_in_the_page_s_pixels():
     row = '5\t1\t1\t1\t1\t1\t75\t30\t150\t45\t96.1\tκαὶ'
     out = ocr.unscale(f'{head}\n{row}\n', .75)
     assert out == f'{head}\n' + row.replace('75\t30\t150\t45', '100\t40\t200\t60') + '\n'
+
+
+def test_running_head_near_the_top_edge():
+    from exscriptor.greek_pages.ocr import head
+
+    def band(*inked):
+        return [40 if any(a <= y < b for a, b in inked) else 0 for y in range(900)]
+    text = (195, 225)
+    assert head(band((65, 90), text)) == 65                            # a head above row 100
+    assert head(band((50, 58), (130, 155), text)) == 130               # a speck above the head
+    assert head(band()) == 150
