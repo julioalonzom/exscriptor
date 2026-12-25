@@ -18,7 +18,7 @@ SCALE = _C.get('scale', .75)
 def head(band):
     """The row where the running head begins, in the ink of a page's middle band. Above row 100 only what is as tall as a line of type counts, not a
     speck or the scan's edge: Asclepius's head stands at row 60 to 90, and on 36 pages the first line of the text was cut off as the head."""
-    return next((y for y in range(40, 700) if band[y:y + 18].min() > 3 or y >= 100 and band[y:y + 6].min() > 3), 150)
+    return next((y for y in range(40, 700) if min(band[y:y + 18]) > 3 or y >= 100 and min(band[y:y + 6]) > 3), 150)
 
 
 def body(p):

@@ -68,12 +68,11 @@ def test_boxes_read_on_a_smaller_copy_come_back_in_the_page_s_pixels():
 
 
 def test_running_head_near_the_top_edge():
-    import pytest
-    np = pytest.importorskip("numpy")
     from exscriptor.greek_pages.ocr import head
-    band = np.zeros(900, int); band[195:225] = 40                      # the first line of the text
-    high = band.copy(); high[65:90] = 40                               # a head above row 100
-    speck = band.copy(); speck[50:58] = 40; speck[130:155] = 40        # a speck above the head
-    assert head(high) == 65
-    assert head(speck) == 130
-    assert head(np.zeros(900, int)) == 150
+
+    def band(*inked):
+        return [40 if any(a <= y < b for a, b in inked) else 0 for y in range(900)]
+    text = (195, 225)
+    assert head(band((65, 90), text)) == 65                            # a head above row 100
+    assert head(band((50, 58), (130, 155), text)) == 130               # a speck above the head
+    assert head(band()) == 150
