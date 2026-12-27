@@ -175,6 +175,12 @@ def test_preflight_server_validate_gate_and_offline_resilience(validate_server, 
     assert any("text_offset 0" in f for f in rep_bad["gates"]["server-validate"]["findings"])
     assert any("split_word" in f for f in rep_bad["gates"]["server-validate"]["findings"])
 
+    # A manifest the server refuses outright (422) is a finding that names the field, not a crash
+    state["code"], state["body"] = 422, {"detail": [{"loc": ["body", "manifest", "sources", 1, "source_url"], "msg": "Field required"}]}
+    rep_refused = preflight.run(mpath, work_dir=work)
+    assert any("source_url: Field required" in f for f in rep_refused["gates"]["server-validate"]["findings"])
+    state["code"] = 200
+
     # No token: skips gracefully and never breaks offline preflight
     for env_name in validate.TOKEN_ENV_NAMES:
         monkeypatch.delenv(env_name, raising=False)

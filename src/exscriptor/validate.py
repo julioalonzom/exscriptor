@@ -258,7 +258,7 @@ def gate_server_validate(
         "errors": len(res["errors"]),
         "warnings": len(res["warnings"]),
         "screen_findings": len(res["screen_findings"]),
-        "seconds": res["seconds"],
+        "seconds": res.get("seconds"),  # a refused request (422, 401) carries no time
     }
     return findings, info
 
