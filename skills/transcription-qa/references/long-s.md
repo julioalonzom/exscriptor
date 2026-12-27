@@ -8,7 +8,20 @@ only, and both directions fail: also run
 python3 -m exscriptor.longs screen diplomatic --lexicon <lexicon without this work> --out tmp/fs-sites.tsv
 ```
 
-Settle each site on the
+**First the glyph classifier, where it runs** (`lector.fs`, github.com/julioalonzom/lector: free, macOS on Apple
+silicon). It looks at the printed letter and is never told which one the page file has, so it finds the pairs both of
+whose words are Latin (*ſit*/*fit*, *ſine*/*fine*, *aſſerit*/*afferit*), which no word list, reader or corrector does:
+
+```bash
+cd <lector> && uv run --extra mlx --extra macos python -m lector.fs check <page images> <work>/diplomatic --words sit,sine,assert > fs.tsv   # absolute paths; pg-NNN.jpg beside pg-NNN.md
+```
+
+Run it once the pages are read, before anybody looks at a crop. Read the sentence of every row marked `flag`; look at the
+page where the flag makes no sense. On Soto 1550, 56 of 58 flags from *ſit* to *fit* were right, and a search by grammar had
+found a third of them. From *f* to *ſ* it fails when the word stands at the end of a line. Rows marked `unsure` or
+`unlocated` are still open: they, and prints it cannot run on, go down the rungs below.
+
+Settle each remaining site on the
 cheapest rung that decides it:
 
 - **One reading is no Latin word** (`oov`: *Reſutatio*, *conſingunt*,

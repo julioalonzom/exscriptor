@@ -81,7 +81,7 @@ pages (`diplomatic/`; a legacy modern work without `page_files`:
 
 2. **The editor pass.** `expand run` leaves in `pending.tsv` what it cannot
    decide safely and, on a print with long s, f/ſ doubts in
-   `long-s.tsv` (for that, also `references/long-s.md`). With the
+   `long-s.tsv` (for that, first the glyph classifier, `references/long-s.md`). With the
    diplomatic page and its scan in hand, the editor answers each in
    `decisions.tsv`, one tab-separated row per decision:
 
@@ -365,7 +365,8 @@ QA is finished when all three hold:
 - `references/hard-sites.md`: hard sites (misreadings, second-reader
   disagreements): making them, the reader, what a reading decides, what
   counts as a recorded read.
-- `references/long-s.md`: a print with long s, both directions.
+- `references/long-s.md`: a print with long s: the f/ſ glyph classifier
+  (`lector.fs`), then what it leaves open, both directions.
 - `references/two-reader-waves.md`: proving a wave's decisions landed.
 - `references/screens.md`: screen structure, settling voice by complement,
   a digital edition as a fourth screen, the published text against a fresh
