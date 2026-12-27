@@ -39,6 +39,10 @@ Gates:
                (``seams.seam_violations``).
   parity       per section, every language has the same number of blocks,
                footnotes (``^[``) and citation links (``[[``).
+  completeness every language the batch adds to covers every section that holds text, and a
+               section it adds has every language of the work, counted on the live work plus
+               the batch as the reader counts them (``exscriptor.completeness``). A translation
+               staged in parts, or one that stops early, is waived with its reason.
   continuity   a text with reference milestones (Bekker's « {{632b14}} », Stephanus's
                « {{17a}} ») has no gap in their run: a whole work in a create or
                append_sections batch, else each section; read in the language with the
@@ -145,7 +149,7 @@ from pathlib import Path
 import typer
 from typing_extensions import Annotated
 
-from exscriptor import alignment, build, cache, facsimile, gloss, greek_screen, house, layer_zones, ledger, lexicon, page_gate, release, scripture, seams, second_witness, spotcheck, text_screen, validate, work_series
+from exscriptor import alignment, build, cache, completeness, facsimile, gloss, greek_screen, house, layer_zones, ledger, lexicon, page_gate, release, scripture, seams, second_witness, spotcheck, text_screen, validate, work_series
 from exscriptor.expand import DROP_CAP_SMALL
 from exscriptor.check_markers import NOTE_CUT, note_defects
 from exscriptor.orthography_screen import drop_editorial_notes, failing, manifest_units, read_allow_file, screen_text
@@ -2957,6 +2961,12 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         spot_check_tr_findings, spot_check_tr_info = spotcheck.translation_findings_for_preflight(
             manifest, work_dir, src_docs, source_language=source_language, command=command)
     sv_findings, sv_info = validate.gate_server_validate(sent, offline=offline)
+    complete_findings, complete_info = [], {"skipped": "offline"}
+    if not offline:
+        try:
+            complete_findings, complete_info = completeness.check(manifest, others)
+        except SystemExit as e:  # the platform unreadable
+            complete_info = {"skipped": str(e)}
     # Read shared work-dir artifacts once across gates.
     dip_dir = work_dir / "diplomatic"
     dip_pages = {p.stem: p.read_text(encoding="utf-8") for p in sorted(dip_dir.glob("*.md"))} if dip_dir.is_dir() else {}
@@ -2994,6 +3004,7 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         "quotes": gate_quotes(manifest, store=store),
         "seams": gate_seams(manifest, src_docs, store=store),
         "parity": gate_parity(manifest, src_docs, store=store),
+        "completeness": complete_findings,
         "continuity": gate_continuity(sent),  # the milestones are what it reads
         "scripture": (links := gate_links(manifest, src_docs, store=store))[0],
         "library": links[1],
@@ -3169,7 +3180,8 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
     if store.enabled:
         store.prune("ctx_waiver", live_ctx_w)
         store.save()
-    info = {"spelling-map": {"path": str(map_path), "sha": house.map_hash(map_path)}}
+    info = {"spelling-map": {"path": str(map_path), "sha": house.map_hash(map_path)},
+            "completeness": complete_info}
     if before:
         ratchet_info = {**ratchet_info, "live_texts": len(before),
                         "preexisting": {g: len(v["preexisting"]) for g, v in gates.items() if v.get("preexisting")}}
@@ -3302,6 +3314,9 @@ def verify(manifest_path: Path) -> str | None:
     if unscreened := misreadings_unscreened(json.loads(manifest_path.read_text(encoding="utf-8")), rep):
         return unscreened
     sv = (rep.get("info") or {}).get("server-validate") or {"skipped": "the report is older than the gate"}
+    after = (rep.get("info") or {}).get("completeness") or {}
+    if "skipped" in after and "skipped" not in sv:
+        return f"the languages' coverage after this batch was not measured ({after['skipped']}); run preflight again"
     if "skipped" in sv:  # the review page's warnings were never seen: they would reach the editor
         return (f"preflight did not reach the platform's /validate ({sv['skipped']}); run it online with "
                 "SCHOLA_IMPORT_TOKEN set (or DIGITIZATION_ENV naming the file that holds it)")
@@ -3479,6 +3494,8 @@ def main(
             print(f"       waiver refused ({why}): {str(f)[:100]}")
     waived = sum(len(g["waived"]) for g in rep["gates"].values())
     print(f"  info waivers      {waived} finding(s) passed by waiver: state the count in the closing report")
+    for slug, langs in rep["info"]["completeness"].items():
+        print("  info after batch  " + (f"coverage skipped ({langs})" if slug == "skipped" else completeness.line(slug, langs)))
     if "oov" in rep["info"]:
         o = rep["info"]["oov"]
         print(f"  info oov          refused: {o['refused']}" if "refused" in o else

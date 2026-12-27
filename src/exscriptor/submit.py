@@ -87,6 +87,13 @@ def record_staged(manifest_path: Path, batch: dict, after_batch_ids: list[int] |
         fh.write(json.dumps(line) + "\n")
 
 
+def coverage(manifest_path: Path) -> dict:
+    """What preflight measured: each work's languages after the batch (``exscriptor.completeness``)."""
+    path = preflight.report_path(manifest_path)
+    report = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    return (report.get("info") or {}).get("completeness") or {}
+
+
 def refusals(manifest_path: Path, manifest: dict, api: str) -> list[str]:
     """Everything that stops a batch before it is sent."""
     if refusal := preflight.verify(manifest_path):
@@ -205,7 +212,8 @@ def main(
                                       "validation_report", "supersedes_batch_id",
                                       "superseded_by_batch_id", "is_current_revision")}
     record_staged(path, batch, after_batch_id)
-    json.dump({"submitted": summarize(m), "batch": batch}, sys.stdout, ensure_ascii=False, indent=2)
+    json.dump({"submitted": summarize(m), "batch": batch, "after_batch": coverage(path)}, sys.stdout,
+              ensure_ascii=False, indent=2)
     sys.stdout.write("\n")
     # a page-list refresh that drops no leaf is no defect (validate.refreshes_pages)
     warnings = [w for w in (resp.get("validation_report") or {}).get("warnings") or []

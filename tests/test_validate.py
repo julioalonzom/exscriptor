@@ -256,6 +256,8 @@ def test_a_report_that_never_reached_the_platform_cannot_stage(validate_server, 
     monkeypatch.delenv("SCHOLA_ENV", raising=False)
     assert "SCHOLA_IMPORT_TOKEN" in report()
     monkeypatch.setenv("SCHOLA_IMPORT_TOKEN", "stci_validate_test")
+    assert "coverage after this batch was not measured" in report()  # the inventory did not answer
+    monkeypatch.setattr(preflight.completeness, "live_works", lambda api=None: {})
     assert report() is None
 
 

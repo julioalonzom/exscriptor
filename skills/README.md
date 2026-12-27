@@ -77,6 +77,13 @@ and a ledger row with `"escalate": true`. Stage it, and list those sites in
 your report. Stop and ask before staging only if they are dense (more than
 about one per 5,000 words) or touch structure or titles.
 
+**Say how much each language covers.** Preflight prints it for every work
+as the batch would leave it, and refuses a language left partial unless a
+waiver says why. A report that a work is ready gives those figures and names
+what is missing; after approval they come from the live work, with
+`python3 -m exscriptor.completeness <slug>`. The batch that finishes a
+translation is finished; the work may not be.
+
 **The print is the arbiter.** Its OCR layer is the second witness; Corpus
 Thomisticum and other digital editions are witnesses, never sources.
 
