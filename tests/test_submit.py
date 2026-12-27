@@ -398,3 +398,11 @@ def test_a_report_stands_when_only_a_module_preflight_does_not_import_changed(tm
     assert "spelling-map.tsv changed" in preflight.other_code(now, commit("spelling-map.tsv", "a\tc\n"), tmp_path)
     assert "run preflight again" in preflight.other_code(now + "+dirty", now, tmp_path)
     assert "run preflight again" in preflight.other_code("0" * 40, now, tmp_path)
+
+
+def test_what_is_staged_says_how_much_each_language_covers(tmp_path):
+    m = tmp_path / "w" / "manifests" / "x-v1.json"
+    m.parent.mkdir(parents=True)
+    after = {"w": {"en": {"percent": "88.8%", "lacks": ["liber-7-alter"]}}}
+    preflight.report_path(m).write_text(json.dumps({"info": {"completeness": after}}))
+    assert submit.coverage(m) == after

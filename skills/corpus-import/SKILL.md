@@ -103,8 +103,11 @@ unless production changes in between.
    or the digital source's collation for original text (`transcription-qa`),
    the critic's sample for every translation (`paragraph-alignment`). A
    genuinely acceptable finding is waived per finding, with its reason, in
-   `<work>/preflight-waivers.json`. Done when the report says passed
-   and the file is unchanged since.
+   `<work>/preflight-waivers.json`. The `completeness` gate counts every
+   language on the live work plus the batch: a section added in one
+   language only leaves the others partial, so bring its translation in the
+   same batch, or name the companion batch with `--with`. Done when the
+   report says passed and the file is unchanged since.
 
 6. **Submit:**
 

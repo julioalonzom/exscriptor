@@ -27,6 +27,12 @@ def no_live_text(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def nothing_live(monkeypatch):
+    """The completeness gate reads the live work; here nothing is live."""
+    monkeypatch.setattr(pf.completeness, "live_works", lambda api=None: {})
+
+
+@pytest.fixture(autouse=True)
 def no_accuracy_checks(request, monkeypatch):
     """These tests are about other gates: their batches owe no independent reading.
     The tests named « spot_check » or « independent_reading » run the real requirement."""
