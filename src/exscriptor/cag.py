@@ -124,6 +124,8 @@ def extract(xml: str, relabel: dict[int, int] | None = None) -> Extract:
             m = BEKKER.match(line.replace("ai9", "a19"))
             if m:
                 ref, line, para = "".join(m.groups()), line[m.end():].strip(), True
+                if not line:   # the number on a line of its own: the lemma is the next line
+                    continue
             if apparatus(line):
                 out.report.append(f"p. {page}: loose apparatus dropped: {line[:90]}")
                 continue

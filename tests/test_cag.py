@@ -22,6 +22,11 @@ def test_extract_strips_what_stands_round_the_text():
     assert "{{2}}" in got.lines and any("apparatus" in r for r in got.report)
 
 
+def test_a_bekker_number_on_a_line_of_its_own_marks_the_next_line():
+    got = cag.extract(XML.replace('<note type="marginal">p. 16a3</note><p>Ἔστι', '<p>p. 16 a 3\nἜστι'))
+    assert got.lines == cag.extract(XML).lines
+
+
 def test_a_wrong_page_number_can_be_relabelled():
     assert "{{4}}" in cag.extract(XML, {2: 4}).lines
 
