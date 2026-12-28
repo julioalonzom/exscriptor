@@ -2596,7 +2596,8 @@ TRANSLATION_KIND = re.compile(r"(.*?) block \d+: (still in Latin|a leaked prefix
 
 
 def latin_share(block: str) -> tuple[int, int]:
-    w = re.findall(r"[a-z]+", ITALIC.sub(" ", strip_notes(block)).lower())  # an italic Latin term is quoted
+    # an italic Latin term is quoted; bold marks go first, or « **I.** that *esse* » pairs the wrong stars
+    w = re.findall(r"[a-z]+", ITALIC.sub(" ", strip_notes(block).replace("**", "")).lower())
     return sum(x in LATIN_FUNCTION_WORDS for x in w), len(w)
 
 

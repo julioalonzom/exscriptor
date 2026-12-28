@@ -82,3 +82,12 @@ def test_the_ratchet_keys_a_seam_by_section_and_kind_not_by_its_quoted_words():
     before = pf._ratchet_key("seams", "section-10801 [la] block 18: LOWER-START: 'ergo neque etiam forma intentionalalis'")
     after = pf._ratchet_key("seams", "section-10801 [la] block 17: LOWER-START: 'ergo neque etiam forma intentionalis'")
     assert before == after == ("section-10801 [la]: LOWER-START", 1)
+
+
+def test_a_bold_number_does_not_unpair_the_italics_after_it():
+    """The live audit of 2026-12-28 called eight English paragraphs on *esse* « still in Latin »: the bold number's
+    stars paired with the italics', so the English went and the terms stayed."""
+    block = "**XVII.** The third reason is that things in one genus differ in *esse*, as the *esse* of a horse is one thing and " \
+            "the *esse* of a man another, and the *esse* of this man is one, and in God *esse* and essence do not differ, nor *esse* and act."
+    assert pf.latin_share(block)[0] == 0
+    assert pf.latin_share("**XVII.** Tertia ratio est quod ea quae sunt in genere non differunt.")[0] >= 4
