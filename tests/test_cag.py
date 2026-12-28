@@ -73,3 +73,7 @@ def test_spans_find_the_lemma_in_the_commented_text():
     got = cag.spans(cag.cut(TEXT), BASE)
     assert [s for _, s, _ in got] == [None, "16a1-16a3", "16a4"]
     assert "found at 16a3" in got[2][2] and not got[1][2]            # the number printed is not the lemma's line
+
+
+def test_a_main_division_typed_commentary_is_read_like_an_edition():
+    assert cag.extract(XML.replace('type="edition"', 'type="commentary"')) == cag.extract(XML)

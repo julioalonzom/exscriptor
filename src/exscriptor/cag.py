@@ -81,7 +81,7 @@ def extract(xml: str, relabel: dict[int, int] | None = None) -> Extract:
     """The text of the edition, print line by print line, and a report of everything dropped or doubtful."""
     out, relabel = Extract(), relabel or {}
     root = ET.fromstring(xml)
-    ed = root.find(f".//{TEI}div[@type='edition']")
+    ed = next(d for d in root.iter(TEI + 'div') if d.get('type') in ('edition', 'commentary'))  # First1K types some commentaries by genre
     flat: list[tuple[str, str]] = []                                     # ("text" | "page" | "para" | "verse" | "ref", value)
 
     def walk(el, verse=False):
