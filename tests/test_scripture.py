@@ -602,6 +602,20 @@ class Contradicted(unittest.TestCase):
             self.assertEqual(C.contradicted(text, index()), [])
             self.assertEqual(len(C.contradicted(text.replace(":2", ":1"), index())), 1)
 
+    def test_a_right_link_to_a_chapter_the_finder_would_not_guess(self):
+        """The live audit of 2026-12-28: 102 flags, nearly all of them right links."""
+        idx = {**index(), "epistula-ad-titum": {1: 16, 2: 15, 3: 15}, "apocalypsis-ioannis": {21: 27},
+               "epistula-i-ad-corinthios": {15: 58, 16: 24}, "epistula-ii-petri": {1: 21, 2: 22},
+               "osee": {9: 17}, "lamentationes": {5: 22}}
+        for text in ("the Apostle, [[Titus 1|epistula-ad-titum:caput.1]], says", "said in [[Apocalypse XXI|apocalypsis-ioannis:caput.21]]:",
+                     "([[I to Cor. XVI|epistula-i-ad-corinthios:caput.16]])", "in [[II Pet. I|epistula-ii-petri:caput.1]] v. 19: *We have",
+                     "Et [[Oseae 9|osee:caput.9]]. *Facti", "[[Thren. 5|lamentationes:caput.5]]. *Converte nos*"):
+            self.assertEqual(C.contradicted(text, idx), [], text)
+        for text in ("[[Titus 1|epistula-ad-titum:caput.2]]", "[[Titus 1|apocalypsis-ioannis:caput.21]]",
+                     "Pope [[Titus 1|epistula-ad-titum:caput.1]] wrote", "([[I to Cor. XVI|epistula-i-ad-corinthios:caput.15]])",
+                     "in [[II Pet. I|epistula-ii-petri:caput.2]] v. 19"):
+            self.assertEqual(len(C.contradicted(text, idx)), 1, text)
+
     def test_a_library_link_is_not_read(self):
         self.assertEqual(C.contradicted("ut [[Infra, art. 4|summa-theologiae:pars.III/quaestio.25/articulus.4]]", index()), [])
 

@@ -115,11 +115,11 @@ BOOKS: tuple[Book, ...] = (
                               "eccl", "eccle", "eccles")),
     Book("isaias", 0, ("is", "isa", "isai", "isaias", "isaiae", "isaiah", "esaias", "esa")),
     Book("ieremias", 0, ("jer", "ier", "jerem", "ierem", "jeremias", "ieremias", "ieremiae", "jeremiah")),
-    Book("lamentationes", 0, ("lam", "lament", "lamentationes", "lamentations")),
+    Book("lamentationes", 0, ("lam", "lament", "lamentationes", "lamentations", "thren", "threni")),
     Book("baruch", 0, ("bar", "baruch"), needs_verse=True),
     Book("ezechiel", 0, ("ez", "ezech", "ezechiel", "ezechielis", "ezek", "ezekiel")),
     Book("daniel", 0, ("dan", "daniel", "danielis")),
-    Book("osee", 0, ("os", "osee", "hosea"), needs_verse=True),
+    Book("osee", 0, ("os", "osee", "oseae", "oseas", "hosea"), needs_verse=True),
     Book("ioel", 0, ("joel", "ioel")),
     Book("amos", 0, ("am", "amos"), needs_verse=True),
     Book("abdias", 0, ("abd", "abdias", "obadiah", "obad")),
@@ -731,9 +731,40 @@ def contradicted(text: str, chapter_verses: dict[str, dict[int, int]]) -> list[t
         if target.split(":")[0] not in chapter_verses:
             continue
         here = [c for c in found if c.start < to and c.end > at]
-        if target not in [c.target for c in here] and (here or not _stands(display, target, _above_note(shown, at))):
+        if any(_same_place(c.target, target) for c in here):
+            continue
+        if here or not (_stands(display, target, _above_note(shown, at))
+                        or _names_chapter(display, target) and not _OFFICE.search(shown[max(0, at - 40):at])):
             out.append((display, target, here[0].target if here else ""))
     return out
+
+
+def _same_place(read: str, target: str) -> bool:
+    """The same place, or the chapter of it: « II Pet. I » linked, « v. 19 » after it; « 1. Io. 1. 3. 7 » read as chapter 1."""
+    if read == target:
+        return True
+    (book, _, a), (other, _, b) = read.partition(":"), target.partition(":")
+    whole = [p.startswith("caput.") for p in (a, b)]
+    return book == other and any(whole) and not all(whole) and a.removeprefix("caput.").split(":")[0] == b.removeprefix("caput.").split(":")[0]
+
+
+def _names_chapter(display: str, target: str) -> bool:
+    """Whether the link's own words name the book and the chapter it goes to, in a form the finder leaves alone because
+    it would guess (« Titus 1 », « Philipp. 2 »: a book whose bare chapter needs a verse) or has no pattern for
+    (« Apocalypse XXI », « cap. 5. ad Ephes. »). Finding a citation needs that caution; a link already made does not."""
+    key, _, place = target.partition(":")
+    chapter = re.fullmatch(r"caput\.(\d+)", place)
+    books = [b for b in BOOKS if b.key == key]
+    if not chapter or not books:
+        return False
+    if any(m["book"].lower() in _TOKENS for m in BOOK_RE.finditer(display)) and not any(b.needs_verse or b.ordinal for b in books):
+        return False
+    names = {t.replace("j", "i") for b in books for t in b.tokens + b.extra}
+    stems = tuple(n[:4] for n in names if len(n) > 3)
+    numbers = {to_number(n) for n in re.findall(rf"(?<!\w){_NUM}(?!\w)", re.sub(r"\bcc?\.", " ", display))}
+    wanted = {int(chapter[1])} | {b.ordinal for b in books if b.ordinal}
+    return wanted <= numbers and any(w in names or w.startswith(stems)
+                                     for w in re.findall(r"[^\W\d_]+", display.lower().replace("j", "i")))
 
 
 def _above_note(text: str, at: int) -> str:
