@@ -335,6 +335,13 @@ def test_a_correction_of_an_original_in_another_language_declares_its_role(tmp_p
     assert pf.run(path, work_dir=wd)["gates"]["alignment"]["passed"]
 
 
+def test_residue_refuses_a_workers_label():
+    edit = lambda s: {"sections": [{"section_key": "s1", "texts": [{"language": "en", "content": s}]}]}
+    [f] = pf.gate_residue(edit("=== LATIN\nIdemque patet.\n\n=== ENGLISH\nThe same is clear."))
+    assert "2 × worker's label" in f
+    assert pf.gate_residue(edit("The same is clear.\n\n===\n\nHeading\n===")) == []
+
+
 def test_residue_refuses_unclosed_doubled_and_nested_notes(tmp_path):
     ok = "Verba^[46. Verba Hugonis … censeas. [Editor's note: the print reads *Quiquid*; read *Quidquid*.]] sunt."
     assert pf.note_defects(ok) == []
