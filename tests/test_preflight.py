@@ -342,6 +342,13 @@ def test_residue_refuses_a_workers_label():
     assert pf.gate_residue(edit("The same is clear.\n\n===\n\nHeading\n===")) == []
 
 
+def test_residue_refuses_a_quotation_mark_inside_a_line():
+    edit = lambda s: {"sections": [{"section_key": "s1", "texts": [{"language": "la", "content": s}]}]}
+    [f] = pf.gate_residue(edit("Aut qui > putat fidem, > *non* esse donum."))
+    assert "2 × quotation mark" in f
+    assert pf.gate_residue(edit("> Aut qui\n> putat fidem: quia a + b > a.")) == []
+
+
 def test_residue_refuses_unclosed_doubled_and_nested_notes(tmp_path):
     ok = "Verba^[46. Verba Hugonis … censeas. [Editor's note: the print reads *Quiquid*; read *Quidquid*.]] sunt."
     assert pf.note_defects(ok) == []
