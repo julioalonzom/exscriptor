@@ -207,6 +207,13 @@ RESIDUE = {
     # TODO inside a run of capitals is the Spanish word («DE TODO GÉNERO»)
     "todo": re.compile(r"(?<![A-ZÁÉÍÓÚÜÑ] )\b(?:TODO|TBD|FIXME)\b(?! [A-ZÁÉÍÓÚÜÑ]{2})|" + XXX_PLACEHOLDER),
     "placeholder": re.compile(r"\[(?:Block|Translation|Paragraph) \d+[^\]]*\]"),
+    # the label of a worker's answer file (« === LATIN », the Latin, « === ENGLISH »): 21 English
+    # texts of Hurtado were live with it until 2026-12-30, 15 of them with the whole Latin inside
+    "worker's label": re.compile(r"^={3,}[ \t]*[A-Za-z].*$", re.M),
+    # a quotation's line mark left inside the line when lines were joined (« qui > putat »): 299 live
+    # in six works until 2026-12-30, every one real. A formula (« a + b > a ») has single letters.
+    "quotation mark (>) inside a line": re.compile(
+        r"[^\W\d_]{2}[*”»\"]*[.,;:?!)\]]*[*”»\"]* > (?=[“«*\[]*[^\W\d_]{2})"),
     # a LaTeX command left by a reader (« \mathrm{ », « \newpage »; lexicon audit 2026-12-06)
     "latex": re.compile(r"\\[A-Za-z]{2,}"),
     "stray asterisk": STRAY_ASTERISK,
