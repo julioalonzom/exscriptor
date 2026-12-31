@@ -97,3 +97,32 @@ def test_greek_elision_and_old_kappa_are_not_flags():
     print_ = ours.replace("ʼ", "᾽").replace("κ", "χ").replace("χαθ", "καθ")
     flags = sw.report(manifest(ours, digital_text="someone's copy"), print_)["flags"]
     assert [(f["ours"], f["witness"]) for f in flags] == [("κενόν", "χενόν")]  # a rare word is still looked at
+
+
+def test_required_passing_spotcheck_satisfies_witness_when_no_collation_exists(tmp_path, monkeypatch):
+    """A digital-source work verified by a passing blind page-image spot-check owes no second-witness OCR diff."""
+    from exscriptor import spotcheck
+
+    (tmp_path / "manifests").mkdir()
+    (tmp_path / "work.json").write_text(json.dumps({"spot_check": {"required": True}}), encoding="utf-8")
+    path = tmp_path / "manifests" / "m.json"
+    path.write_text(json.dumps(manifest(OURS, digital_text="x")), encoding="utf-8")
+
+    # Missing/failing spot-check: both spot-check and witness fail.
+    monkeypatch.setattr(spotcheck, "findings_for_preflight", lambda *a, **kw: (["spotcheck missing"], ""))
+    rep_fail = preflight.run(path, work_dir=tmp_path, offline=True)
+    assert not rep_fail["gates"]["spot-check"]["passed"]
+    assert not rep_fail["gates"]["witness"]["passed"]
+
+    # Passing spot-check with no collation report: witness passes.
+    monkeypatch.setattr(spotcheck, "findings_for_preflight", lambda *a, **kw: ([], "wer=0.001"))
+    rep_pass = preflight.run(path, work_dir=tmp_path, offline=True)
+    assert rep_pass["gates"]["spot-check"]["passed"]
+    assert rep_pass["gates"]["witness"]["passed"]
+
+    # If a collation report DOES exist with unsettled flags, witness still enforces it.
+    (tmp_path / "collation").mkdir()
+    unsettled = sw.report(manifest(OURS, digital_text="x"), PRINT)
+    (tmp_path / "collation" / "m.json").write_text(json.dumps(unsettled), encoding="utf-8")
+    rep_col = preflight.run(path, work_dir=tmp_path, offline=True)
+    assert not rep_col["gates"]["witness"]["passed"]
