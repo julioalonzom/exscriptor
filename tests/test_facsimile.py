@@ -318,3 +318,19 @@ def test_every_leaf_is_filed_from_the_page_files_without_ocr(tmp_path):
     m["works"][0]["facsimile"] = json.loads((wd / "facsimile-manifest.json").read_text())
     assert m["works"][0]["facsimile"][1]["text_offset"] == S1.index("tiam infusam")
     assert fx.gate(m, wd) == []
+
+
+def test_align_pages_supports_greek_script():
+    s1 = ("Ἐπειδὴ πηγῆς ἐθέλομεν ἀπολαύειν ἀγαθῶν σπουδὴ παρὰ ἡμῖν τῆς "
+          "Ἀριστοτέλους φιλοσοφίας ἀντέχεσθαι καὶ φωτεινὴν διάνοιαν ποδηγούσης "
+          "εἰς τὴν τῶν ζητουμένων ἀκρίβειαν φέρε πρὸς κατόρθωσιν τοῦ ποθουμένου.")
+    m = {"works": [{"sections": [{"slug": "sec-01", "texts": [{"language": "grc", "content": s1}]}]}]}
+    ocr = {
+        "pg-001.jpg": "Ἐπειδὴ πηγῆς ἐθέλομεν ἀπολαύειν ἀγαθῶν σπουδὴ παρὰ ἡμῖν τῆς Ἀριστοτέλους φιλοσοφίας ἀντέχεσθαι",
+        "pg-002.jpg": "καὶ φωτεινὴν διάνοιαν ποδηγούσης εἰς τὴν τῶν ζητουμένων ἀκρίβειαν φέρε πρὸς κατόρθωσιν τοῦ ποθουμένου.",
+    }
+    rep = fx.align_pages(m, ocr, language="grc", page_offset=0, min_words=5)
+    assert rep["unplaced"] == []
+    assert [r["filename"] for r in rep["entries"]] == ["pg-001.jpg", "pg-002.jpg"]
+    assert rep["entries"][0]["text_offset"] == 0
+    assert rep["entries"][1]["text_offset"] == s1.index("καὶ φωτεινὴν")

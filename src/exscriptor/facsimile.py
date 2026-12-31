@@ -288,8 +288,8 @@ def _group_ocr_leaves(ocr: dict[str, str], *, default_ext: str = ".jpg") -> list
 def _word_fold(word: str) -> str:
     chars = []
     for ch in unicodedata.normalize("NFKD", word.lower()):
-        ch = {"v": "u", "j": "i", "ſ": "s"}.get(ch, ch)
-        if "a" <= ch <= "z":
+        ch = {"v": "u", "j": "i", "ſ": "s", "ς": "σ"}.get(ch, ch)
+        if ("a" <= ch <= "z") or (ord(ch) >= 128 and unicodedata.category(ch).startswith("L")):
             chars.append(ch)
     return "".join(chars)
 
