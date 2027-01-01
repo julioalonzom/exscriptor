@@ -537,6 +537,19 @@ def test_a_man_with_a_book_s_name_and_a_number_is_not_a_chapter():
     assert whole("So in S. John xvii. 24, He willed") == [("ioannes:17:24", "John xvii. 24")]
 
 
+def test_a_pope_john_known_by_his_letter_or_decree():
+    """Bontempi, Álvarez, Frassen, Bellarmine, the Compendium: popes named John linked to the Gospel."""
+    assert whole("ex decreto Ioan. VIII. *cap. miror*, et in monasterium") == []
+    assert whole("citati. Ioannes I. *Epist. ad Episcopos Italiae.*") == []
+    assert whole("Ioann. II. Papa in epist. ad Valerium") == []
+    assert whole("Letter 86, and John III, in his sole Letter, with these words") == []
+    assert whole("Finally, John II, in a letter to certain noble senators") == []
+    assert whole("Ioannes III, in Epist. ad Episcopos per Germaniam") == []
+    assert whole("was crucified”; *Ioannes II* approved it.") == []
+    assert whole("as in John VI, in the discourse on the bread") == [("ioannes:caput.6", "in John VI")]
+    assert whole("ex Ioan. VI. et Epist. ad Romanos") == [("ioannes:caput.6", "ex Ioan. VI")]
+
+
 def test_a_summary_that_points_to_paragraphs_is_not_the_book_of_numbers():
     """Briceño: each entry of a question's summary closes on « Num. 7. », linked 68 times to Numbers."""
     summary = ("*Enodatio quaesiti; et refutatio Ludovici Molina. Num. 1.* *Opinio Maurini futura. Num. 2.*\n\n"

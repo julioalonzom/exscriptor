@@ -397,6 +397,11 @@ def _counts_paragraphs(match: re.Match[str], text: str) -> bool:
 _JOHN = {"jo", "jn", "joan", "ioan", "joann", "ioann", "ioannis", "joannis", "ioannes", "john", "joh", "io"}
 # The office of a man who bears a book's name and a number: « Pope John IV », « the deacon John. I pray… »
 _OFFICE = re.compile(r"(?i)\b(?:pope|papa[em]?|antipope|king|emperor|patriarch|bishop|abbot|deacon|under)\s+\(?$")
+# What only a pope does, after the name: « John III, in his sole Letter », « Ioannes I. *Epist. ad Episcopos* »,
+# « Ioann. II. Papa in epist. », « *Ioannes II* approved it »; and the decree before it: « ex decreto Ioan. VIII ».
+_POPE_AFTER = re.compile(
+    r"(?i)[.*,\s]*(?:papae?\b|(?:in\s+(?:an?|his|the)\s+(?:\w+\s+)?|in\s+)?(?:letter|ep\.|epist)|(?:eam\s+)?approv|(?:eam\s+)?approb)")
+_DECREE = re.compile(r"(?i)\b(?:decreto|decree\s+of)\s+$")
 _ANOTHER_WORK = (
     ({"act"}, re.compile(r"\b(?:Synod\w*|Concil\w*|Conc)\.?[\s*]*$")),  # « in VII. Synodo Act. 6 »: a council's session
     ({"rom"}, re.compile(r"\b(?:Synod\w*|Concil\w*|Conc)\.?[\s*]*$")),  # « Concil. Rom. V, can. XII »: a council held at Rome
@@ -467,6 +472,9 @@ def _candidate(
     if not match.group("verse") and not match.group("ord") and (_OFFICE.search(before) or re.search(
             rf"(?i)\b(?:pope|papa[em]?)\s+{re.escape(match.group('book'))}\.?\s+{re.escape(match.group('chap'))}(?![\w])", text)):
         return None  # « Pope John IV. », « papa Ioan. 2. in extravaganti », and « John IV. » wherever the text names that pope
+    if token in _JOHN and not match.group("verse") and not match.group("ord") and (
+            _DECREE.search(before) or _POPE_AFTER.match(text, match.end("chap"))):
+        return None
     if not match.group("verse") and re.match(r"[,.]?\s*lect(?:ure|\.)", text[match.end():]):
         return None  # « Sanctus Thomas I Cor. xi, lect. 3 », « In 1 Cor c. 13 lect. 4 »: his lecture on the chapter
     if _EDITION_TOME.search(text[max(0, match.start("book") - 20):match.start("book")]):
