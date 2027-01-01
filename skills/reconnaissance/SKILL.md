@@ -67,8 +67,15 @@ Render the pages yourself: `pdftoppm -jpeg -r 200`, with zero-padded names
 (`pages/pg-NNN.jpg`), all at one resolution. Keep the renders. They are the
 pages the reader gets, and later the pages a facsimile is registered against.
 
+**Look for missing leaves.** Compare the printed page number with the leaf's
+place in the scan through the whole range: the difference changes only where a
+plate, a blank or a doubled leaf explains it. Where the printed numbers jump
+ahead, leaves are missing, and nothing later can see it: the transcription
+agrees with its scan everywhere, and the text runs on across the gap. Find
+another copy for those pages before reading, and write the gap in `SCOUT.md`.
+
 Done when `SCOUT.md` names the item, the edition, its rights basis with
-evidence, and the text layer's accuracy.
+evidence, the text layer's accuracy, and the leaves missing (or that none is).
 
 ## 2. Scope: three scopes, never one range
 
