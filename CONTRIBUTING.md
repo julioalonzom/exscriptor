@@ -21,7 +21,7 @@ file's header says exactly how a row is read.
 |---|---|---|
 | change | `appraeh  appreh  tier 1: false ae …` | a printer's spelling, classicized (below) |
 | keep | `humor  humor  keep, tier 2: …` | a scholastic or ecclesiastical spelling a change row would otherwise touch, or a different real word that looks like a misspelling (`precis$`, the genitive of *prex*) |
-| pair | `quatuor\|quattuor  majority  both legitimate …` | two spellings both legitimate in this literature; each work writes its own majority |
+| pair | `a\|b  majority  both legitimate …` | two spellings both legitimate in this literature; each work writes its own majority. None is on the list today (*quatuor* was, until 2027-01-01) |
 
 A **change** row classicizes a printer's spelling, by these classes (the
 standard is Lewis & Short, the first spelling of the headword, at
@@ -43,10 +43,8 @@ standard is Lewis & Short, the first spelling of the headword, at
 A form outside these classes is not changed, however odd it looks. The
 standard is the headword's spelling: a variant Lewis & Short prints beside it
 is not exempt by that alone (it prints *cēterus (caet-)* and *caelum
-(coelum)* without comment). A **pair** is for a variant whose classical form
-is itself unusual in modern editions (*quatuor* beside *quattuor*): each work
-follows its print's majority. *sequutus* is not on the list yet, so it stays
-as printed.
+(coelum)* without comment). A **pair** is for a variant
+that carries a real difference of usage between prints; no row is one now.
 Scholastic and ecclesiastical spellings are kept even where
 classical Latin differs (*intelligere*, *conditio*, *poenitentia*,
 *obedientia*, *humidus*): they are the authors' own, not their printers'.
@@ -62,6 +60,11 @@ classical Latin differs (*intelligere*, *conditio*, *poenitentia*,
   is from *obex*, not *obiicere*.
 - **Give the evidence in the reason**: the class, and counts where you have
   them (`corpus presertim 2`, `Mastrius 1757, d. 1: tamquam 24 / tanquam 7`).
+- **Look for other languages.** Latin works quote French, Italian, German and
+  Spanish, and a row cannot tell: `autor` would also change *autorité*. Add a
+  keep row for a form that is only foreign.
+- **Record what you leave out.** A proposal not taken gets a `# not taken:` line
+  with its reason at the end of the list, so that no one has to guess later.
 - **Add a test and run them**: `python3 -m pytest tests/test_house.py`. The
   list must parse (a malformed row refuses the whole list), and
   `test_shipped_list_parses_and_guards_the_known_traps` holds the traps
