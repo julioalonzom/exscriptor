@@ -202,7 +202,63 @@ def test_shipped_list_parses_and_guards_the_known_traps():
                    "stomacus": "stomachus", "humidus": "humidus", "coeternus": "coeternus",
                    "Diffinitio": "Definitio", "inherentia": "inhaerentia",
                    "allii": "allii"}
-    assert {p.sides for p in house.read_pairs(path)} == {("quatuor", "quattuor")}
+    assert house.read_pairs(path) == []
+
+
+def test_rows_of_2026_12_31_change_what_they_name_and_spare_what_they_must():
+    path = house.default_map()
+    rows = house.read_map(path)
+
+    def edition(word):
+        return (house.respell(word, rows) or (word,))[0]
+
+    dated = [r for r in rows if "Renemann (2026-12-31)" in r.reason]
+    assert len(dated) == 304
+    # a longer or a keep row must not shadow a new one
+    assert [r.form for r in dated if not r.keep and edition(r.form).lower() != r.edition.lower()] == []
+    changed = {"quatuor": "quattuor", "vigintiquatuor": "vigintiquattuor", "Eamdem": "Eandem", "quemdam": "quendam",
+               "sequutus": "secutus", "transsubstantiatio": "transubstantiatio", "exstitit": "extitit",
+               "coherentia": "cohaerentia", "coherere": "cohaerere", "cohaeredes": "coheredes",
+               "cohercetur": "coercetur",
+               "autoritate": "auctoritate", "autoris": "auctoris", "carta": "charta", "adhesionis": "adhaesionis",
+               "caussa": "causa", "Zaphyra": "Sapphira", "substrahere": "subtrahere"}
+    assert {w: edition(w) for w in changed} == changed
+    spared = ["coheres", "coheredes", "coheredum", "cohereditatis", "feniculum", "Caussinus", "Causse", "Autun",
+              "chimerinus", "Adherbal", "convitio", "poenitentia", "quidquid", "imo", "nil", "giri",
+              "autorité", "autorités", "autorite", "autorità", "autorita", "Autorität", "autorisé", "autoriser",
+              "autorisierte", "scolastique", "Grecs", "Egypte", "Palestine", "Carta", "adhesion", "estime",
+              "accademiche", "celestiniens", "estimait", "denunciación", "transsubstantiation", "denunciazione",
+              "equivocada", "grecs", "celestial"]
+    assert [w for w in spared if edition(w) != w] == []
+
+
+QUOTED = [  # as the prints have them: Franzelin, Lennerz, Meyer
+    "«Le principe d'autorité ou de foi étant la base de la certitude même, la raison de chacun ne peut exister»",
+    "« che qualora il Papa ometta questa formola, è necessario che l'autore della teologia giudichi »",
+    "„Das Moralprinzip der kirchlichen Autorität, die Literatur und der Begriff des Rechts“",
+    "C'est se rejeter dans les inconvénients, les absurdités inhérentes à cette philosophie",
+    "*Studi di Filos. Neo-scolastica*",
+]
+
+
+@pytest.mark.parametrize("quoted", QUOTED)
+def test_no_latin_rule_touches_a_quotation_in_a_modern_language(quoted):
+    from collections import Counter
+    rows = house.read_map(house.default_map())
+    text = f"Quatuor autores dicunt: {quoted}. Sed autor noster quatuor rationes affert."
+    want = f"Quattuor auctores dicunt: {quoted}. Sed auctor noster quattuor rationes affert."
+    assert house.apply_spelling(text, rows)[0] == want
+    old = text.replace("Sed autor", "Sed ejus autor quòd")
+    got = ex.expand_text(old, "pg-001", rules=[], decisions=[], lexicon=Counter(), spelling=rows).text
+    assert got == want.replace("Sed auctor", "Sed eius auctor quod")
+
+
+def test_latin_is_not_taken_for_a_modern_language():
+    for latin in ["Quatuor sunt causae, et plus una die, dans operam per se, non est par ratio.",
+                  "Del. *lib. 4. disq. mag.* quatuor; And. Hostiens. quatuor.",
+                  "ut in 4. di. 1. q. 1. a. 2. ad 3. quatuor de re",
+                  "D. Th. in 4. di. 1. q. 1. quaestiunculâ tertiâ"]:
+        assert house.foreign_spans(latin) == [], latin
 
 
 def test_period_spellings_are_classical_in_every_work():
@@ -257,8 +313,11 @@ def test_expand_run_decides_a_pair_over_the_whole_work(tmp_path):
     d.mkdir()
     (d / "pg-001.md").write_text("quattuor primum, quattuor secundum.\n", encoding="utf-8")
     (d / "pg-002.md").write_text("quatuor tertium.\n", encoding="utf-8")
+    pair = tmp_path / house.MAP_NAME
+    pair.write_text("form\tedition\treason\nquatuor|quattuor\tmajority\tx\n", encoding="utf-8")
     res = CliRunner().invoke(ex.app, ["run", "--pages", str(d / "*.md"), "--out-dir", str(tmp_path / "edition"),
-                                      "--record", str(tmp_path / "expansions.tsv"), "--keep-uv"])
+                                      "--record", str(tmp_path / "expansions.tsv"), "--keep-uv",
+                                      "--spelling-map", str(pair)])
     assert res.exit_code == 0, res.output
     assert (tmp_path / "edition" / "pg-002.md").read_text() == "quattuor tertium.\n"
     assert "quattuor 2 / quatuor 1" in res.output

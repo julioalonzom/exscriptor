@@ -575,6 +575,8 @@ def expand_text(text: str, page: str, *, rules: list[Rule], decisions: list[Deci
             out_parts.append(part)
             continue
 
+        foreign = house.foreign_spans(part)
+
         def repl(m: re.Match) -> str:
             nonlocal total_seen
             tok = m.group(0)
@@ -589,6 +591,9 @@ def expand_text(text: str, page: str, *, rules: list[Rule], decisions: list[Deci
                 if d.edition != tok:
                     res.changes.append((tok, d.edition, d.method, d.evidence))
                 return d.edition
+            # A quotation in a modern language keeps its accents, j and v: no Latin rule reads it.
+            if foreign and not has_mark(tok) and not {"æ", "Æ"} & set(tok) and house.in_spans(m.start(), foreign):
+                return tok.replace("ſ", "s")
             cur, method = tok, None
             for r in rules:
                 # A lone letter is a siglum read from its citation (q. quaestio, p. pars),
