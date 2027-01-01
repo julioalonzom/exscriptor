@@ -60,9 +60,10 @@ classical Latin differs (*intelligere*, *conditio*, *poenitentia*,
   is from *obex*, not *obiicere*.
 - **Give the evidence in the reason**: the class, and counts where you have
   them (`corpus presertim 2`, `Mastrius 1757, d. 1: tamquam 24 / tanquam 7`).
-- **Look for other languages.** Latin works quote French, Italian, German and
-  Spanish, and a row cannot tell: `autor` would also change *autorité*. Add a
-  keep row for a form that is only foreign.
+- **Other languages are left alone.** Latin works quote French, Italian, German,
+  Spanish and English. The code finds such a passage by its function words and
+  applies no row in it. A short title without one (*Études philosophiques*) is not
+  seen: add a keep row for a form that is only foreign (*autorité*).
 - **Record what you leave out.** A proposal not taken gets a `# not taken:` line
   with its reason at the end of the list, so that no one has to guess later.
 - **Add a test and run them**: `python3 -m pytest tests/test_house.py`. The

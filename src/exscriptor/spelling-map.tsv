@@ -448,4 +448,4 @@ vigintiquatuor	vigintiquattuor	tier 1: class 6: spelling of the period (L&S quat
 # not taken: substent- -> sustent-: substent is also a form of substo. It waits for its places to be read.
 # not taken: idest, itaut, adhoc, eoquod, eoquia, adeout, adeoquod -> two words: a row can write only one word.
 # not taken: condicio -> conditio; substract- -> substrat-; pene -> paene; celo -> caelo; aque -> aquae: he proposed them for Mastrius alone, where every place was read. Elsewhere each is, or can be, a different word.
-# KNOWN LIMIT. A row cannot see the language of a passage. Forms that are both Latin and Italian, French or Spanish (autore, autori, scolastica, teologia, simbolo, denunciando) are changed in a foreign quotation too: read those places when a live work is corrected.
+# OTHER LANGUAGES. No row is applied inside a French, Italian, German, Spanish or English quotation (house.foreign_spans finds it by its function words). A title too short to hold one is not seen: the keep rows marked « quoted » cover the forms met so far.

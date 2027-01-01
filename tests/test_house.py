@@ -232,6 +232,35 @@ def test_rows_of_2026_12_31_change_what_they_name_and_spare_what_they_must():
     assert [w for w in spared if edition(w) != w] == []
 
 
+QUOTED = [  # as the prints have them: Franzelin, Lennerz, Meyer
+    "«Le principe d'autorité ou de foi étant la base de la certitude même, la raison de chacun ne peut exister»",
+    "« che qualora il Papa ometta questa formola, è necessario che l'autore della teologia giudichi »",
+    "„Das Moralprinzip der kirchlichen Autorität, die Literatur und der Begriff des Rechts“",
+    "C'est se rejeter dans les inconvénients, les absurdités inhérentes à cette philosophie",
+    "*Studi di Filos. Neo-scolastica*",
+]
+
+
+@pytest.mark.parametrize("quoted", QUOTED)
+def test_no_latin_rule_touches_a_quotation_in_a_modern_language(quoted):
+    from collections import Counter
+    rows = house.read_map(house.default_map())
+    text = f"Quatuor autores dicunt: {quoted}. Sed autor noster quatuor rationes affert."
+    want = f"Quattuor auctores dicunt: {quoted}. Sed auctor noster quattuor rationes affert."
+    assert house.apply_spelling(text, rows)[0] == want
+    old = text.replace("Sed autor", "Sed ejus autor quòd")
+    got = ex.expand_text(old, "pg-001", rules=[], decisions=[], lexicon=Counter(), spelling=rows).text
+    assert got == want.replace("Sed auctor", "Sed eius auctor quod")
+
+
+def test_latin_is_not_taken_for_a_modern_language():
+    for latin in ["Quatuor sunt causae, et plus una die, dans operam per se, non est par ratio.",
+                  "Del. *lib. 4. disq. mag.* quatuor; And. Hostiens. quatuor.",
+                  "ut in 4. di. 1. q. 1. a. 2. ad 3. quatuor de re",
+                  "D. Th. in 4. di. 1. q. 1. quaestiunculâ tertiâ"]:
+        assert house.foreign_spans(latin) == [], latin
+
+
 def test_period_spellings_are_classical_in_every_work():
     # decided 2026-12-19: these were per-work majority pairs; a print that writes only
     # tanquam (Thomas) or only loquut- (Alvarez) is classicized like any other

@@ -42,6 +42,7 @@ Usage:
 """
 from __future__ import annotations
 
+import bisect
 import csv
 import glob as globmod
 import hashlib
@@ -290,11 +291,85 @@ def _respell_cache(rows: list[Row]) -> dict[str, tuple[str, Row] | None]:
     return cache
 
 
+# A Latin work quotes French, Italian, German, Spanish and English, and no Latin rule may touch a
+# quotation (Franzelin lost the accents of his French and Italian; *autorité* is not *auctorité*).
+# Words no Latin text writes; one that Latin also has (die, dans, par, plus, una, non, est) is left out.
+_FOREIGN_WORDS = frozenset("""
+    le les du une cette ces aux avec mais ou où pas elle elles ils leur leurs sont être etre dont chez nous vous sur
+    il gli di della dello delle degli del nel nella nelle alla allo alle dal dalla che più piu sono questo questa
+    der das dem den und von vom zu zum zur mit ist nicht ein eine einer eines für auf auch sich nach wird oder wie über
+    el los las por para como muy pero
+    the of and to with from which this that""".split())
+_LATIN_WORDS = frozenset("""
+    quod cum sed enim ergo vel aut quia quae autem ac nec etiam sunt esse ad ex ab eius hoc id ut sit tamen quam seu
+    sive qui nam igitur idem ipse atque neque quo quibus eo ita sic ibi apud contra cap lib art quaest""".split())
+_ELISION = re.compile(r"(?:[cdjlmnst]|qu|dell|all|nell|dall|sull|un)['’]$", re.I)
+_BOUNDARY = re.compile(r"[*“”«»„\"()\[\]\n|]")
+
+
+def foreign_spans(text: str) -> list[tuple[int, int]]:
+    """The stretches of ``text`` in a modern language, as (start, end), in order.
+
+    ponytail: function words, not a language model. A title with none of them (« Études
+    philosophiques ») is not seen; a keep row in the list covers a form that is only foreign."""
+    spans: list[tuple[int, int]] = []
+
+    def close(run: list[tuple[int, int, int]]) -> None:
+        marks = [i for i, t in enumerate(run) if t[2]]
+        found = [i for i in marks if run[i][2] > 0]
+        if not found:
+            return
+        whole = len(found) == len(marks) and (len(found) > 1 or len(run) <= 12)
+        for i, (a, b, _) in enumerate(run):
+            near = [run[j][2] for j in (marks if len(run) <= 12 else [j for j in marks if abs(j - i) <= 8])]
+            f, latin = near.count(1), near.count(-1)
+            nearest = min(marks, key=lambda j: abs(j - i))
+            # outside its first and last sure word, a quotation ends at a stop: « dicunt: C'est … »
+            edge = (i < found[0] and re.search("[.:;]", text[b:run[found[0]][0]])
+                    or i > found[-1] and re.search("[.:;]", text[run[found[-1]][1]:a]))
+            if whole or f > latin and (f > 1 or len(run) <= 12) and run[nearest][2] > 0 and not edge:
+                if spans and not text[spans[-1][1]:a].strip(" \t'’,;:.-–"):
+                    spans[-1] = (spans[-1][0], b)
+                else:
+                    spans.append((a, b))
+
+    run: list[tuple[int, int, int]] = []
+    last = 0
+    for m in WORD.finditer(text):
+        a, b = m.span()
+        if _BOUNDARY.search(text, last, a):
+            close(run)
+            run = []
+        low = m[0].lower()
+        cut = text[b:b + 1] == "-" or text[a - 1:a] == "-"  # half a word is no evidence
+        if _ELISION.fullmatch(text[a:b + 1]):
+            kind = 1
+        elif cut or (text[b:b + 1] == "." and (m[0][0].isupper() or len(low) < 3)):  # « Del. » Delrio, « di. » distinctio
+            kind = 0
+        else:
+            kind = 1 if low in _FOREIGN_WORDS else -1 if low in _LATIN_WORDS else 0
+        run.append((a, b, kind))
+        last = b
+    close(run)
+    return spans
+
+
+def in_spans(pos: int, spans: list[tuple[int, int]]) -> bool:
+    i = bisect.bisect_right(spans, (pos, float("inf"))) - 1
+    return i >= 0 and spans[i][0] <= pos < spans[i][1]
+
+
 def apply_spelling(text: str, rows: list[Row], keep: set[str] = frozenset()) -> tuple[str, list]:
     """Apply the map outside comments, metadata markers and editor's notes
     (a note quotes the print). Returns the text and (old, new, row) changes."""
     changes = []
     cache = _respell_cache(rows)
+    spans: dict[str, list[tuple[int, int]]] = {}
+
+    def foreign(m) -> bool:
+        if m.string not in spans:
+            spans[m.string] = foreign_spans(m.string)
+        return in_spans(m.start(), spans[m.string])
 
     def sub(m):
         w = m.group(0)
@@ -304,7 +379,7 @@ def apply_spelling(text: str, rows: list[Row], keep: set[str] = frozenset()) -> 
             hit = cache[w]
         else:
             hit = cache[w] = respell(w, rows)
-        if hit is None:
+        if hit is None or foreign(m):
             return w
         changes.append((w, hit[0], hit[1]))
         return hit[0]
