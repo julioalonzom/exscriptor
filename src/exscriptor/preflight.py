@@ -2177,17 +2177,32 @@ def misplaced_work_fields(work_dir: Path) -> list[str]:
 
 
 def unexplained_no_facsimile(manifest: dict, work_dir: Path) -> list[str]:
-    """``"facsimile": false`` on a new work says why. A flag set in scouting with no reason sent two
-    public-domain works up without their page scans, and each needed a second batch (2026-12-23)."""
+    """A new work goes up with its page scans, or says why it cannot.
+
+    Checking only ``"facsimile": false`` without a reason let 11 public-domain works
+    with omitted ``facsimile`` and empty ``manifest.works[].facsimile`` pass green
+    with zero scans (2027-01-02).
+    """
+    creates = [w for w in manifest.get("works") or [] if w.get("import_mode") == "create"]
+    if not creates:
+        return []
     try:
         cfg = json.loads((work_dir / "work.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
+        cfg = {}
+    has_reason = cfg.get("facsimile") is False and bool(str(cfg.get("facsimile_reason") or "").strip())
+    if has_reason:
         return []
-    if (cfg.get("facsimile") is not False or str(cfg.get("facsimile_reason") or "").strip()
-            or not any(w.get("import_mode") == "create" for w in manifest.get("works") or [])):
-        return []
-    return ['work.json says "facsimile": false and gives no "facsimile_reason": a new work goes up with '
-            "its page scans (schola-facsimile-import); if it cannot, write why in facsimile_reason"]
+    if cfg.get("facsimile") is False:
+        return ['work.json says "facsimile": false and gives no "facsimile_reason": a new work goes up with '
+                "its page scans (schola-facsimile-import); if it cannot, write why in facsimile_reason"]
+    out = []
+    for w in creates:
+        if not (w.get("facsimile") or []):
+            slug = (w.get("create") or {}).get("slug") or w.get("slug") or "work"
+            out.append(f'{slug}: new work (create) has no facsimile rows: a new work goes up with its page scans '
+                       '(schola-facsimile-import); if it cannot, set "facsimile": false and "facsimile_reason" in work.json')
+    return out
 
 
 def gate_voices(work_dir: Path, pages: dict[str, str]) -> list[str]:
