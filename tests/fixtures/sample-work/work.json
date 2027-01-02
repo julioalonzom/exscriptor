@@ -16,6 +16,8 @@
   "dir": "diplomatic"
  },
  "uv": "normalize",
+ "facsimile": false,
+ "facsimile_reason": "synthetic CI sample fixture (no page images bundled in repository)",
  "manifest": {
   "batch_slug": "sample-v1",
   "title": "Domingo de Soto, De natura et gratia libri III, cum Apologia contra Catharinum (Antwerp 1550 + English)",
