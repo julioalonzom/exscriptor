@@ -1623,8 +1623,10 @@ def reads_as(word: str, form: str) -> bool:
     word, form = expand_que(word), expand_que(form)
     if _matches(word, form):
         return True
-    # the print's own spelling, as the edition's spelling map writes it (diffinirem -> definirem)
-    hit = house.respell(word, _map_rows())
+    # the print's own spelling, as the edition's spelling map writes it (diffinirem -> definirem;
+    # fold Unicode ligatures first so fœcundas -> foecundas -> fecundas, cæteram -> caeteram -> ceteram)
+    expanded = word.replace("œ", "oe").replace("Œ", "Oe").replace("æ", "ae").replace("Æ", "Ae")
+    hit = house.respell(word, _map_rows()) or (house.respell(expanded, _map_rows()) if expanded != word else None)
     # a critical edition in medieval spelling prints ci for ti before a vowel (senciencia -> sentientia, Leonine 45),
     # and e for ae and oe (salse -> salsae). One way only: a print's ti is never the edition's ci, nor its ae the edition's e
     if _matches(re.sub(r"(?<!s)c(?=i[aeiou])", "t", word, flags=re.I), re.sub(r"[ao]e|[æœ]", "e", form, flags=re.I)):
