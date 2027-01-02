@@ -2453,8 +2453,17 @@ def test_a_live_works_page_list_is_one_request(monkeypatch):
 def test_a_new_work_without_scans_says_why(tmp_path):
     from exscriptor.preflight import unexplained_no_facsimile
     create, append = ({"works": [{"import_mode": m}]} for m in ("create", "append_texts"))
+    with_fax = {"works": [{"import_mode": "create", "facsimile": [{"filename": "pg-001.jpg"}]}]}
+    # Omitted facsimile flag + empty facsimile rows must fail on create
+    assert "no facsimile rows" in unexplained_no_facsimile(create, tmp_path)[0]
+    assert unexplained_no_facsimile(with_fax, tmp_path) == []
+    assert unexplained_no_facsimile(append, tmp_path) == []
+    (tmp_path / "work.json").write_text(json.dumps({}))
+    assert "no facsimile rows" in unexplained_no_facsimile(create, tmp_path)[0]
+    # Explicit false without reason must ask for facsimile_reason
     (tmp_path / "work.json").write_text(json.dumps({"facsimile": False}))
     assert "facsimile_reason" in unexplained_no_facsimile(create, tmp_path)[0]
     assert unexplained_no_facsimile(append, tmp_path) == []
+    # Explicit false with reason passes
     (tmp_path / "work.json").write_text(json.dumps({"facsimile": False, "facsimile_reason": "apparatus in copyright"}))
     assert unexplained_no_facsimile(create, tmp_path) == []
