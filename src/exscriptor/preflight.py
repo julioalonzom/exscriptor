@@ -2176,6 +2176,40 @@ def misplaced_work_fields(work_dir: Path) -> list[str]:
             for k in ("relations", "canonical_key", "commented_locus", "canonical_locus") if k in cfg]
 
 
+COMMENTARY_TITLE = re.compile(
+    r"(?i)\b(?:commentari[iaoums]+|enarrati[oa]n?e?s?|expositio|lectura|postilla|scholia|paraphrasis)\s+(?:in|super|ad|per)\b"
+    r"|^\s*super\s+[a-z]"
+    r"|\bin\s+.+\s+(?:commentari[iaoums]+|expositio|dubitationes|lectura|scholia)\b"
+    r"|\bin\s+(?:\d\.\s+)?sententiarum\b"
+    r"|\b(?:comentario|commentary|commentaire)\s+(?:on|sobre|sur)\b"
+    r"|\bcommentarius\s+in\b"
+)
+
+
+def unlinked_commentary(manifest: dict) -> list[str]:
+    """A new work whose title names a commentary declares its ``commentary_on`` relation.
+
+    Eusebius *Commentarii in Psalmos* (Tom. III) passed preflight with ``relations: []``
+    because nothing checked commentary titles against ``create.relations`` (2027-01-02).
+    Waive in ``preflight-waivers.json`` only when the commented work is not in the library.
+    """
+    out = []
+    for w in manifest.get("works") or []:
+        if w.get("import_mode") != "create":
+            continue
+        cfg = w.get("create") or {}
+        title = str(cfg.get("title") or "")
+        if not COMMENTARY_TITLE.search(title):
+            continue
+        rels = cfg.get("relations") or []
+        if any(r.get("relation_type") == "commentary_on" and str(r.get("target_work_key") or "").strip() for r in rels):
+            continue
+        slug = cfg.get("slug") or w.get("slug") or "work"
+        out.append(f"{slug}: commentary title {title!r} has no 'commentary_on' relation in create.relations "
+                   "(add it under work.json manifest.work.relations, or waive if the target work is not in the library)")
+    return out
+
+
 def unexplained_no_facsimile(manifest: dict, work_dir: Path) -> list[str]:
     """``"facsimile": false`` on a new work says why. A flag set in scouting with no reason sent two
     public-domain works up without their page scans, and each needed a second batch (2026-12-23)."""
@@ -3008,7 +3042,8 @@ def run(manifest_path: Path, *, work_dir: Path, alignment_report=None,
         "residue": gate_residue(manifest, store=store),
         "text-screen": gate_text_screen(manifest, store=store),
         "metadata": gate_metadata(manifest) + ([] if edit_only else misplaced_work_fields(work_dir)
-                                               + unexplained_no_facsimile(manifest, work_dir)),
+                                               + unexplained_no_facsimile(manifest, work_dir)
+                                               + unlinked_commentary(manifest)),
         "prose": gate_prose(manifest),
         "orthography": gate_orthography(manifest, allow, store=store),
         "breathing": gate_breathing(manifest, store=store),
