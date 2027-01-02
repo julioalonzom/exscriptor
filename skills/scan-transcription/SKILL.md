@@ -108,12 +108,19 @@ stall is fixed with fewer agents, backoff and skip-if-exists.
   timeout that tracked prompt *length*, not image size (seven words
   answered in 4 s where twelve words, the same minute, timed out).
 - **A page-reading model you run yourself** (a fine-tuned small vision
-  model, such as the house's public `julioalonzom/lector-4b-v1` on Hugging
-  Face): its errors are fluent rather than garbled (low-resolution
-  misreadings, long s written as s), and it can skip a passage at a heading
-  or a column foot. Collate its draft against the scan's text layer for
-  omissions, then a text-only cleanup corrects the draft *to the print*,
-  normalizing nothing. A page it flags as looped or truncated goes to
+  model, such as the house's public `julioalonzom/lector-4b-v2` on Hugging
+  Face): its errors are fluent rather than garbled, and it can skip a passage
+  at a heading or a column foot. **Always ask it for token
+  log-probabilities** (vLLM: `"logprobs": true`, at no cost in time) and keep
+  each word's lowest: the corrector looks at the least certain words on the
+  page first, about 5% of the body's and 20% of the notes'. On 496 pages of a
+  1916 print the least certain 5% of body words held 76% of the body's errors,
+  and 10% of the notes' words 47% of theirs. The rest are confident (a
+  spelling silently normalized, one real word for another, lookalike figures)
+  or have no score at all (a skipped line, note or marginal number). So also
+  collate the draft against the scan's text layer for omissions and check
+  that note and section numbers run in sequence. Corrections go *to the
+  print*, normalizing nothing. A page it flags as looped or truncated goes to
   another reader.
 - **A paid batch vision API**, when the person paying has authorized that
   route for this job after reconnaissance quoted pages × price
