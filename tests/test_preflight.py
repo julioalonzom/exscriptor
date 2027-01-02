@@ -2458,3 +2458,19 @@ def test_a_new_work_without_scans_says_why(tmp_path):
     assert unexplained_no_facsimile(append, tmp_path) == []
     (tmp_path / "work.json").write_text(json.dumps({"facsimile": False, "facsimile_reason": "apparatus in copyright"}))
     assert unexplained_no_facsimile(create, tmp_path) == []
+
+
+def test_commentary_title_requires_commentary_on_relation():
+    from exscriptor.preflight import unlinked_commentary
+    bare = {"works": [{"import_mode": "create", "create": {"slug": "eusebius-ps", "title": "Commentarii in Psalmos (Tom. III)"}}]}
+    assert "commentary_on" in unlinked_commentary(bare)[0]
+    linked = {"works": [{"import_mode": "create", "create": {
+        "slug": "eusebius-ps", "title": "Commentarii in Psalmos (Tom. III)",
+        "relations": [{"relation_type": "commentary_on", "target_work_key": "psalmi"}]}}]}
+    assert unlinked_commentary(linked) == []
+    treatise = {"works": [{"import_mode": "create", "create": {"slug": "mariana", "title": "De rege et regis institutione"}}]}
+    assert unlinked_commentary(treatise) == []
+    edit = {"works": [{"import_mode": "edit", "create": {"slug": "eusebius-ps", "title": "Commentarii in Psalmos"}}]}
+    assert unlinked_commentary(edit) == []
+    assert unlinked_commentary({"works": [{"import_mode": "create", "create": {"slug": "s", "title": "Super Epistolam ad Ephesios"}}]})
+    assert unlinked_commentary({"works": [{"import_mode": "create", "create": {"slug": "a", "title": "In Aristotelis Categorias commentarius"}}]})
